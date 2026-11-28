@@ -6188,6 +6188,42 @@ void drawCameraFrustumOverlay(
 
   drawLine(camPos, center, outerColor, 1.0f);
 
+  bool poseValid = false;
+  const auto cameraToWorld = visual.viewMatrix.inverted(&poseValid);
+  if (poseValid) {
+    const auto &body = ArtifactCore::nukeStyleCameraBodyGuide();
+    const FloatColor bodyColor = activeCamera
+        ? FloatColor{0.99f, 0.72f, 0.37f, 1.0f}
+        : FloatColor{0.81f, 0.62f, 0.39f, 0.85f};
+    const FloatColor markColor{0.51f, 0.90f, 0.92f, 0.95f};
+    const float bodyScale = 100.0f / std::max(renderer->getZoom(), 0.001f);
+    const auto worldPoint = [&](const QVector3D &local) {
+      const auto offset = cameraToWorld.mapVector(local * bodyScale);
+      return ArtifactCore::Coordinates::WorldPoint3{
+          camPos.x + offset.x(), camPos.y + offset.y(), camPos.z + offset.z()};
+    };
+    const auto drawRings = [&](const auto &rings, std::size_t railStep) {
+      const auto drawEdge = [&](const QVector3D &a, const QVector3D &b) {
+        drawLine(worldPoint(a), worldPoint(b), bodyColor, 1.2f);
+      };
+      for (std::size_t ring = 0; ring < rings.size(); ++ring) {
+        const auto &points = rings[ring];
+        for (std::size_t i = 0; i < points.size(); ++i) {
+          drawEdge(points[i], points[(i + 1) % points.size()]);
+        }
+        if (ring > 0) {
+          for (std::size_t i = 0; i < points.size(); i += railStep) {
+            drawEdge(rings[ring - 1][i], points[i]);
+          }
+        }
+      }
+    };
+    drawRings(body.shell, 1);
+    drawRings(body.lens, 4);
+    drawLine(worldPoint(body.upMark[0]), worldPoint(body.upMark[1]), markColor, 1.6f);
+    drawLine(worldPoint(body.upMark[1]), worldPoint(body.upMark[2]), markColor, 1.6f);
+  }
+
   // Frustum lines are queued by PrimitiveRenderer3D and must be submitted
   // before their camera matrices are reset.
   renderer->flushGizmo3D();
