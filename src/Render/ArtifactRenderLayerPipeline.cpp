@@ -3608,7 +3608,8 @@ bool RenderPipeline::createTextures(IRenderDevice* device,
   {
    return false;
   }
-  if (!createTextureBundle(device, width, height, RenderConfig::MainRTVFormat,
+  if (!createTextureBundle(device, width, height,
+                           request.hdrLayerRaster ? format : RenderConfig::MainRTVFormat,
                            BIND_RENDER_TARGET | BIND_SHADER_RESOURCE,
                            "RenderPipeline.Layer", impl_->layer_))
   {

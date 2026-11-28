@@ -1,4 +1,5 @@
 module;
+#include <QVector3D>
 #include <utility>
 #include <array>
 #include <memory>
@@ -54,6 +55,17 @@ export namespace Artifact {
 
  using namespace ArtifactCore;
  enum class AppendLayerToCompositionError {
+ struct CompositionLocalFog {
+   bool enabled = false;
+   QVector3D minimum{-18.f, 0.f, -52.f};
+   QVector3D maximum{18.f, 4.f, -4.f};
+   QVector3D tint{0.46f, 0.59f, 0.72f};
+   float density = 0.12f;
+   float windSpeed = 0.f;
+   bool useSceneLight = false;
+   bool operator==(const CompositionLocalFog&) const = default;
+ };
+
   None = 0,
   CompositionNotFound,
   LayerNotFound,
@@ -398,6 +410,8 @@ struct CompositionTimelineTransitionDrawStep {
   void setLooping(bool loop);
   FrameRange frameRange() const;
   void setFrameRange(const FrameRange& range);
+   CompositionLocalFog localFog() const;
+   void setLocalFog(const CompositionLocalFog& fog);
   FrameRange workAreaRange() const;
   void setWorkAreaRange(const FrameRange& range);
   FrameRate frameRate() const;

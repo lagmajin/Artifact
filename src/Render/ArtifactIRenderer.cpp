@@ -1,4 +1,8 @@
 module;
+#include "ArtifactLocalFogShader.hpp"
+#include "../../include/Render/LocalFogConstants.hpp"
+#include "../../include/Render/HeightFogDeviceDepthPass.hpp"
+#include "../../include/Render/HeightFogPerspectiveCamera.hpp"
 #include <new>
 #include <cstdio>
 #include <utility>
@@ -1220,7 +1224,9 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   };
   std::vector<ShadowCaster> m_shadowCasters;
   bool m_shadowMapEnabled = false;
+  bool m_collectFogCasters = false;
   bool m_shadowMapReady = false;
+  bool m_shadowMapProducedThisFrame = false;
   static constexpr Uint32 kShadowMapResolution = 1024;
   ITextureView* m_overrideColorRTV = nullptr;
   ITextureView* m_overrideDepthDSV = nullptr;
@@ -1299,6 +1305,8 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   float m_canvasWidth = -1.0f;
   float m_canvasHeight = -1.0f;
   QMatrix4x4 meshViewMatrix_;
+  HeightFogDeviceDepthPass heightFogPass_;
+  FogComputePass<LocalFogConstants> localFogPass_;
   QMatrix4x4 meshProjMatrix_;
   QMatrix4x4 previousMeshViewMatrix_;
   QMatrix4x4 previousMeshProjMatrix_;
@@ -1643,12 +1651,15 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   }
 
   void beginShadowMapFrame(const QMatrix4x4& lightViewProjection,
-                           const ArtifactCore::Light* shadowLight)
+                           const ArtifactCore::Light* shadowLight,
+                           bool collectFogCasters)
   {
+    m_shadowMapProducedThisFrame = false;
     m_shadowLightViewProjection = lightViewProjection;
     m_shadowLight = shadowLight ? std::optional<ArtifactCore::Light>(*shadowLight)
                                 : std::nullopt;
     m_shadowMapEnabled = m_shadowLight.has_value();
+    m_collectFogCasters = m_shadowMapEnabled && collectFogCasters;
     m_shadowCasters.clear();
   }
 
@@ -1753,6 +1764,7 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
       }
     }
     m_shadowMapReady = true;
+    m_shadowMapProducedThisFrame = true;
     bindActiveRenderTargets(context);
     if (!m_renderViewportState_.enabled ||
         m_renderViewportState_.targetWidth == 0 ||
@@ -2975,7 +2987,7 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
     renderer->updateInstanceData(&instance, 1);
     }
     int shadowLightIndex = -1;
-    if (m_shadowMapEnabled && m_shadowLight) {
+    if (m_shadowMapEnabled && m_shadowLight && !m_collectFogCasters) {
       const auto targetPosition = m_shadowLight->position();
       const auto targetDirection = m_shadowLight->direction();
       for (size_t lightIndex = 0; lightIndex < m_sceneLights.size(); ++lightIndex) {
@@ -3004,7 +3016,8 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
                            (m_shadowLight && m_shadowLight->castsShadows())
                                ? m_shadowLight->shadowSoftness()
                                : 0.0f);
-    if (m_shadowMapEnabled && shadowLightIndex >= 0 && combinedAlpha >= 0.9999f &&
+    if (m_shadowMapEnabled && (shadowLightIndex >= 0 || m_collectFogCasters) &&
+        combinedAlpha >= 0.9999f &&
         !material.hasOpacityTexture()) {
       const bool usesMaterialSlots = multiMaterials && multiMaterials->size() > 1;
       // Re-registration updates the instance count rather than adding a second
@@ -5560,6 +5573,7 @@ void ArtifactIRenderer::Impl::setAuxiliaryChannelSource(
 
   void ArtifactIRenderer::Impl::destroy()
   {
+  m_shadowMapProducedThisFrame = false;
   if (auto context = deviceManager_.immediateContext()) {
    completeDeferredPacketRecording(context.RawPtr());
   }
@@ -5643,6 +5657,8 @@ void ArtifactIRenderer::Impl::setAuxiliaryChannelSource(
    shaderManager_.destroy();
    reportLiveD3D12Objects(deviceManager_.device().RawPtr());
   }
+  heightFogPass_ = {};
+  localFogPass_ = {};
   deviceManager_.destroy();
   deviceLossTeardown_ = false;
   widget_                = nullptr;
@@ -6650,6 +6666,160 @@ bool ArtifactIRenderer::isMeshBackfaceCulling() const {
     impl_->setViewportRect(x, y, w, h, renderTargetW, renderTargetH);
   }
   void ArtifactIRenderer::unbindColorTargetsForCompute() { impl_->unbindColorTargetsForCompute(); }
+  bool ArtifactIRenderer::prepareHeightFog()
+  {
+    auto dev = device();
+    return dev && impl_->heightFogPass_.initialize(*dev);
+  }
+  bool ArtifactIRenderer::prepareLocalFog()
+  {
+    auto dev = device();
+    return dev && impl_->localFogPass_.initialize(*dev, localFogShader, "LocalFogConstants", true);
+  }
+  bool ArtifactIRenderer::applySceneLocalFog(
+      Diligent::ITextureView* colorSRV, Diligent::ITextureView* depthSRV,
+      Diligent::ITextureView* outputUAV, const QMatrix4x4& view,
+      const QMatrix4x4& projection, const QVector3D& minimum,
+      const QVector3D& maximum, const QVector3D& tint, float density,
+      float windSpeed, float timeSeconds, bool useSceneLight,
+      ArtifactCore::SurfaceChannelOrder colorChannelOrder,
+      bool outputStraightRgba)
+  {
+    auto dev = device();
+    if (!dev || !colorSRV || density <= 0.f || !std::isfinite(timeSeconds))
+      return false;
+    if (colorChannelOrder != ArtifactCore::SurfaceChannelOrder::RGBA &&
+        colorChannelOrder != ArtifactCore::SurfaceChannelOrder::BGRA)
+      return false;
+    const auto& ndc = dev->GetDeviceInfo().NDC;
+    LocalFogConstants params{};
+    float maximumRayOriginOffset = 0.f;
+    if (!setLocalFogCamera(params, view, projection, ndc, 1.f,
+                           maximumRayOriginOffset))
+      return false;
+    const auto& target = colorSRV->GetTexture()->GetDesc();
+    params.w = target.Width;
+    params.h = target.Height;
+    params.mode = windSpeed == 0.f ? 0u : 1u;
+    params.time = timeSeconds;
+    params.premultiplied = 1;
+    params.outputStraightRgba = outputStraightRgba ? 1u : 0u;
+    params.sampleCount = 128;
+    params.extinctionAtFullDensity = density;
+    params.windSpeed = windSpeed;
+    float farthestAxis[3]{};
+    for (int axis = 0; axis < 3; ++axis) {
+      params.volumeLow[axis] = minimum[axis];
+      params.volumeHigh[axis] = maximum[axis];
+      // Keep the tint in the same value order as the source/output textures;
+      // the resource format name does not define their semantic channel order.
+      params.fogTint[axis] = colorChannelOrder ==
+              ArtifactCore::SurfaceChannelOrder::BGRA
+          ? tint[2 - axis]
+          : tint[axis];
+      farthestAxis[axis] = std::max(std::abs(minimum[axis] - params.cameraPosition[axis]),
+                                   std::abs(maximum[axis] - params.cameraPosition[axis]));
+    }
+    params.rayLimit = std::hypot(farthestAxis[0], farthestAxis[1], farthestAxis[2]) +
+                      maximumRayOriginOffset;
+    if (!std::isfinite(params.rayLimit) || params.rayLimit <= 0.f)
+      return false;
+
+    Diligent::ITextureView* lightDepth = nullptr;
+    if (useSceneLight && impl_->m_shadowLight) {
+      QMatrix4x4 lightViewProjection;
+      lightDepth = currentShadowMap(lightViewProjection);
+      if (lightDepth) {
+        const auto& light = *impl_->m_shadowLight;
+        const auto color = light.color();
+        const float intensity = std::max(0.f, light.intensity());
+        params.mode = 4;
+        params.beamTint[0] = color.x * intensity;
+        params.beamTint[1] = color.y * intensity;
+        params.beamTint[2] = color.z * intensity;
+        std::memcpy(params.worldToLightClip, lightViewProjection.constData(),
+                    sizeof(params.worldToLightClip));
+        params.lightClipToTexture[0] = 0.5f;
+        params.lightClipToTexture[1] = ndc.YtoVScale;
+        params.lightClipToTexture[2] = ndc.ZtoDepthScale;
+        params.lightClipToTexture[3] = ndc.GetZtoDepthBias();
+      }
+    }
+    return applyLocalFog(colorSRV, depthSRV, outputUAV, lightDepth, params);
+  }
+  bool ArtifactIRenderer::applyLocalFog(
+      Diligent::ITextureView* colorSRV, Diligent::ITextureView* depthSRV,
+      Diligent::ITextureView* outputUAV, Diligent::ITextureView* lightDepthSRV,
+      const LocalFogConstants& params)
+  {
+    using namespace Diligent;
+    auto context = immediateContext();
+    if (!context || !colorSRV || !depthSRV || !outputUAV ||
+        params.useDeviceDepth != 1 || params.mode > 4 ||
+        (params.mode >= 3 && !lightDepthSRV))
+      return false;
+    // The shader reads light depth only in shadowed mode. Bind the camera
+    // depth to the unused slot in other modes to keep the descriptor valid.
+    if (!lightDepthSRV)
+      lightDepthSRV = depthSRV;
+    const auto linearFloat = [](TEXTURE_FORMAT format) {
+      return format == TEX_FORMAT_RGBA16_FLOAT || format == TEX_FORMAT_RGBA32_FLOAT;
+    };
+    if (!linearFloat(colorSRV->GetDesc().Format) || !linearFloat(outputUAV->GetDesc().Format) ||
+        colorSRV->GetDesc().ViewType != TEXTURE_VIEW_SHADER_RESOURCE ||
+        depthSRV->GetDesc().ViewType != TEXTURE_VIEW_SHADER_RESOURCE ||
+        depthSRV->GetDesc().Format != TEX_FORMAT_R32_FLOAT ||
+        lightDepthSRV->GetDesc().ViewType != TEXTURE_VIEW_SHADER_RESOURCE ||
+        lightDepthSRV->GetDesc().Format != TEX_FORMAT_R32_FLOAT ||
+        outputUAV->GetDesc().ViewType != TEXTURE_VIEW_UNORDERED_ACCESS)
+      return false;
+    impl_->unbindColorTargetsForCompute();
+    return impl_->localFogPass_.dispatch(*context, *colorSRV, *depthSRV, *outputUAV,
+                                        params, lightDepthSRV);
+  }
+  bool ArtifactIRenderer::applyHeightFog(
+      Diligent::ITextureView* colorSRV, Diligent::ITextureView* depthSRV,
+      Diligent::ITextureView* outputUAV, const QMatrix4x4& view,
+      const QMatrix4x4& projection, const QVector3D& fogColor, float extinctionAtGround,
+      float heightFalloff, float groundHeight, float clearDepth, bool premultiplied)
+  {
+    using namespace Diligent;
+    if (!colorSRV || !depthSRV || !outputUAV || !std::isfinite(extinctionAtGround) ||
+        !std::isfinite(heightFalloff) || !std::isfinite(groundHeight) ||
+        !std::isfinite(clearDepth) || extinctionAtGround < 0.f || heightFalloff < 0.f ||
+        clearDepth < 0.f || clearDepth > 1.f || !std::isfinite(fogColor.x()) ||
+        !std::isfinite(fogColor.y()) || !std::isfinite(fogColor.z()))
+      return false;
+    const auto linearFloat = [](TEXTURE_FORMAT format) {
+      return format == TEX_FORMAT_RGBA16_FLOAT || format == TEX_FORMAT_RGBA32_FLOAT;
+    };
+    if (!linearFloat(colorSRV->GetDesc().Format) || !linearFloat(outputUAV->GetDesc().Format) ||
+        colorSRV->GetDesc().ViewType != TEXTURE_VIEW_SHADER_RESOURCE ||
+        depthSRV->GetDesc().ViewType != TEXTURE_VIEW_SHADER_RESOURCE ||
+        depthSRV->GetDesc().Format != TEX_FORMAT_R32_FLOAT ||
+        outputUAV->GetDesc().ViewType != TEXTURE_VIEW_UNORDERED_ACCESS)
+      return false;
+    auto dev = device();
+    auto context = immediateContext();
+    if (!dev || !context)
+      return false;
+    HeightFogDeviceDepthConstants params{};
+    if (!setHeightFogPerspectiveCamera(params, view, projection, dev->GetDeviceInfo().NDC))
+      return false;
+    const auto& desc = outputUAV->GetTexture()->GetDesc();
+    params.w = desc.Width;
+    params.h = desc.Height;
+    params.extinction = extinctionAtGround;
+    params.fog[0] = fogColor.x();
+    params.fog[1] = fogColor.y();
+    params.fog[2] = fogColor.z();
+    params.falloff = heightFalloff;
+    params.ground = groundHeight;
+    params.clearDepth = clearDepth;
+    params.premultiplied = premultiplied ? 1u : 0u;
+    impl_->unbindColorTargetsForCompute();
+    return impl_->heightFogPass_.dispatch(*context, *colorSRV, *depthSRV, *outputUAV, params);
+  }
   void ArtifactIRenderer::setDevicePixelRatio(float dpr) { impl_->primitiveRenderer_.setDevicePixelRatio(dpr); }
   void ArtifactIRenderer::setCanvasSize(float w, float h)        { impl_->setCanvasSize(w, h); }
  void ArtifactIRenderer::setPan(float x, float y)               { impl_->setPan(x, y); }
@@ -6810,10 +6980,18 @@ const std::vector<ArtifactCore::Light>& ArtifactIRenderer::getSceneLights() cons
 { return impl_->m_sceneLights; }
 void ArtifactIRenderer::beginShadowMapFrame(
     const QMatrix4x4& lightViewProjection,
-    const ArtifactCore::Light* shadowLight)
-{ impl_->beginShadowMapFrame(lightViewProjection, shadowLight); }
+    const ArtifactCore::Light* shadowLight, bool collectFogCasters)
+{ impl_->beginShadowMapFrame(lightViewProjection, shadowLight, collectFogCasters); }
 void ArtifactIRenderer::renderShadowMapFrame()
 { impl_->renderShadowMapFrame(); }
+Diligent::ITextureView* ArtifactIRenderer::currentShadowMap(
+    QMatrix4x4& lightViewProjection) const
+{
+  if (!impl_->m_shadowMapProducedThisFrame || !impl_->m_shadowMapSRV)
+    return nullptr;
+  lightViewProjection = impl_->m_shadowLightViewProjection;
+  return impl_->m_shadowMapSRV.RawPtr();
+}
 
  QMatrix4x4 ArtifactIRenderer::getViewMatrix() const { return impl_->primitiveRenderer_.getViewMatrix(); }
  QMatrix4x4 ArtifactIRenderer::getProjectionMatrix() const { return impl_->primitiveRenderer_.getProjectionMatrix(); }

@@ -66,6 +66,7 @@ export namespace Artifact
     bool albedo = false;
     bool position = false;
     bool uv = false;
+    bool hdrLayerRaster = false;
     bool operator==(const AuxiliaryTargetRequest&) const = default;
   };
 

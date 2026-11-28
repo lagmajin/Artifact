@@ -958,7 +958,9 @@ list(REMOVE_ITEM APP_MODULES
 list(REMOVE_ITEM APP_IMPL
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Widgets/Render/ViewportOverlay.cpp")
 
+include(cmake/ArtifactHeightFogShader.cmake)
 add_library(ArtifactRender STATIC)
+target_link_libraries(ArtifactRender PRIVATE ArtifactHeightFogShader)
 set_target_properties(ArtifactRender PROPERTIES
     CXX_STANDARD 23
     CXX_STANDARD_REQUIRED ON

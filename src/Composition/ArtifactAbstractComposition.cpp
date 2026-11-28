@@ -2389,6 +2389,7 @@ class ArtifactAbstractComposition::Impl {
   //PlaybackClock playbackClock_;  // 高精度再生クロック
   
   AppendLayerToCompositionResult appendLayerTop(ArtifactAbstractLayerPtr layer);
+  CompositionLocalFog localFog_;
   AppendLayerToCompositionResult appendLayerBottom(ArtifactAbstractLayerPtr layer);
   void invalidateThumbnailCache();
   bool containsLayerById(const LayerID& id) const;
@@ -5400,6 +5401,27 @@ bool ArtifactAbstractComposition::bakeLayerComponentSimulation(
         if (runtime != previousRuntime.cend()) {
           layer->restoreComponentRuntimeSnapshot(*runtime);
         }
+ CompositionLocalFog ArtifactAbstractComposition::localFog() const
+ {
+  return impl_->localFog_;
+ }
+
+ void ArtifactAbstractComposition::setLocalFog(const CompositionLocalFog& fog)
+ {
+  const auto finite = [](const QVector3D& v) {
+    return std::isfinite(v.x()) && std::isfinite(v.y()) && std::isfinite(v.z());
+  };
+  if (!finite(fog.minimum) || !finite(fog.maximum) || !finite(fog.tint) ||
+      fog.minimum.x() >= fog.maximum.x() || fog.minimum.y() >= fog.maximum.y() ||
+      fog.minimum.z() >= fog.maximum.z() || !std::isfinite(fog.density) || fog.density < 0.f ||
+      !std::isfinite(fog.windSpeed))
+    return;
+  if (impl_->localFog_ == fog)
+    return;
+  impl_->localFog_ = fog;
+  Q_EMIT changed();
+ }
+
         const auto state = previousSession.statesByLayerId.constFind(
             layer->id().toString());
         if (previousSession.valid &&
@@ -8565,3 +8587,29 @@ QImage ArtifactAbstractComposition::getThumbnailAtFrame(int64_t frameNumber,
 }
 
 };
+    const auto& fog = impl_->localFog_;
+    if (fog != CompositionLocalFog{}) {
+        obj["localFog"] = QJsonObject{
+            {"enabled", fog.enabled}, {"minimum", simulationVectorToJson(fog.minimum)},
+            {"maximum", simulationVectorToJson(fog.maximum)}, {"tint", simulationVectorToJson(fog.tint)},
+            {"density", fog.density}, {"windSpeed", fog.windSpeed}, {"useSceneLight", fog.useSceneLight}};
+    }
+    comp->impl_->suppressLayerChangedEvents_ = true;
+    if (obj["localFog"].isObject()) {
+        const auto stored = obj["localFog"].toObject();
+        CompositionLocalFog fog;
+        const auto readVector = [&](const char* name, const QVector3D& fallback) {
+            const auto values = stored[name].toArray();
+            if (values.size() == 3 && values[0].isDouble() && values[1].isDouble() && values[2].isDouble())
+                return simulationVectorFromJson(stored[name]);
+            return fallback;
+        };
+        fog.enabled = stored["enabled"].toBool();
+        fog.minimum = readVector("minimum", fog.minimum);
+        fog.maximum = readVector("maximum", fog.maximum);
+        fog.tint = readVector("tint", fog.tint);
+        fog.density = static_cast<float>(stored["density"].toDouble(fog.density));
+        fog.windSpeed = static_cast<float>(stored["windSpeed"].toDouble(fog.windSpeed));
+        fog.useSceneLight = stored["useSceneLight"].toBool();
+        comp->setLocalFog(fog);
+    }

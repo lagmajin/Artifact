@@ -92,6 +92,7 @@ module;
 #include <QVector>
 #include <opencv2/opencv.hpp>
 #include <Layer/ArtifactSolidGradientUtil.hpp>
+#include <Render/SceneShadowProjection.hpp>
 
 #include <deque>
 #include <cstdio>
@@ -43285,9 +43286,14 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
         type != ArtifactCore::LightType::Spot) {
       continue;
     }
-    const auto directionValue = entry.light.direction();
-    QVector3D direction(directionValue.x, directionValue.y, directionValue.z);
-    if (direction.lengthSquared() < 1.0e-6f) {
+    const auto direction = entry.light.direction();
+    const auto position = entry.light.position();
+    if (!buildSceneShadowProjection(
+            shadowLightViewProjection, QVector3D(position.x, position.y, position.z),
+            QVector3D(direction.x, direction.y, direction.z),
+            type == ArtifactCore::LightType::Spot,
+            entry.light.spotOuterCutoff().value * 2.f,
+            entry.source->coneLength().value)) {
       continue;
     }
     direction.normalize();
@@ -44557,6 +44563,27 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
     renderer_->setAuxiliaryChannelSource(
 
         ArtifactIRenderer::ChannelType::AlbedoG,
+    const auto localFog = comp ? comp->localFog() : CompositionLocalFog{};
+    const ArtifactAbstractLayer* fogModel = nullptr;
+    if (gpuBlendPathRequested && has3DCamera && localFog.enabled &&
+        localFog.density > 0.f) {
+      for (const auto& layer : layers) {
+        if (!layer || !isLayerEffectivelyVisible(layer) ||
+            !layer->isActiveAt(currentFrame) ||
+            dynamic_cast<const ArtifactCameraLayer*>(layer.get()) ||
+            dynamic_cast<const ArtifactLightLayer*>(layer.get()))
+          continue;
+        if (fogModel || !dynamic_cast<const Artifact3DLayer*>(layer.get())) {
+          fogModel = nullptr;
+          break;
+        }
+        fogModel = layer.get();
+      }
+      if (fogModel && !renderer_->prepareLocalFog())
+        fogModel = nullptr;
+    }
+    auxiliaryRequest.hdrLayerRaster = fogModel != nullptr;
+
 
         (gpuBlendPathRequested && renderPipeline.hasAlbedoTarget())
 
@@ -45939,7 +45966,7 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
           // MSAA is isolated per 3D layer.  A shared-depth scene and AOV
           // capture stay on the established single-sample path because their
           // depth/color attachments must remain mutually compatible.
-          const bool useLayerMsaa = postPassMask.antiAliasingMode == 2 && layer->is3D() && !preserveSceneDepth &&
+          const bool useLayerMsaa = layer.get() != fogModel && postPassMask.antiAliasingMode == 2 && layer->is3D() && !preserveSceneDepth &&
               !postPassMask.auxiliaryTargets && !postPassMask.motionBlurVelocity &&
                   ensurePreviewRenderPipelineMsaaSlot(
                       previewRenderSlot, passResolution.renderWidth,
@@ -46173,7 +46200,8 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
                     blendRetryNormalCount, blendFailureCount,
 
                     directBlendFallbackCount, convertedLayerToFloat,
-                    partialGpuRecomposeActive ? &gpuDamageRegion : nullptr);
+                    partialGpuRecomposeActive ? &gpuDamageRegion : nullptr,
+                    foggedLayer);
 
                 accumSRV = passResources.accumSRV;
 
@@ -46521,6 +46549,27 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
                   "pipeline=%d renderer=%d prepared=%d workerStarted=%d applied=%d\n",
                   fxaaRequested ? 1 : 0, postPassMask.antiAliasingMode,
                   hasVisible3DLayer ? 1 : 0, resources.pipeline ? 1 : 0,
+          bool foggedLayer = false;
+          if (layer.get() == fogModel && shared3DSceneDepthMember) {
+            if (localFog.useSceneLight && shadowMapLight) {
+              QMatrix4x4 producedLightProjection;
+              if (!renderer_->currentShadowMap(producedLightProjection))
+                renderer_->renderShadowMapFrame();
+            }
+            auto* depthSRV = renderer_->offscreenTextureShaderResourceView(
+                previewRenderSlot.depthTargetView);
+            // Composition's RGBA16F layer surfaces follow Artifact's image
+            // pipeline value order: BGRA. Keep fog tint in that same order.
+            foggedLayer = renderer_->applySceneLocalFog(
+                passResources.layerSRV, depthSRV, passResources.layerFloatUAV,
+                cameraViewMatrix, cameraProjMatrix, localFog.minimum,
+                localFog.maximum, localFog.tint, localFog.density,
+                localFog.windSpeed,
+                currentFrame.toSeconds(comp->frameRate().framerate()),
+                localFog.useSceneLight,
+                ArtifactCore::SurfaceChannelOrder::BGRA, true);
+          }
+
                   renderer_ ? 1 : 0, fxaaPrepared ? 1 : 0,
                   deferredRecordingStarted ? 1 : 0, fxaaApplied ? 1 : 0);
               ++deferredFxaaDecisionSamples;

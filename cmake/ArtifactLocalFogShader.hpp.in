@@ -1,0 +1,7 @@
+#pragma once
+
+namespace Artifact {
+inline constexpr char localFogShader[] = R"localfog(
+@ARTIFACT_LOCAL_FOG_SHADER_SOURCE@
+)localfog";
+}

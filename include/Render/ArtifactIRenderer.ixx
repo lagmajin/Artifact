@@ -1,4 +1,6 @@
 module;
+#include "LocalFogConstants.hpp"
+#include <QVector3D>
 #include <utility>
 // ArtifactIRenderer maintenance rule:
 // Do not rewrite the existing D3D12-specific path by guesswork.
@@ -357,6 +359,27 @@ public:
   void setViewportRect(float x, float y, float w, float h,
                        float renderTargetW, float renderTargetH);
   void unbindColorTargetsForCompute();
+  // Prepare outside the frame loop. The pass consumes matching, single-sample
+  // linear HDR color and device depth from the same perspective draw.
+  bool prepareHeightFog();
+  bool prepareLocalFog();
+  // colorChannelOrder describes the value order shared by colorSRV and
+  // outputUAV. tint is always logical RGB and is adapted to that order.
+  bool applySceneLocalFog(Diligent::ITextureView* colorSRV, Diligent::ITextureView* depthSRV,
+                          Diligent::ITextureView* outputUAV, const QMatrix4x4& view,
+                          const QMatrix4x4& projection, const QVector3D& minimum,
+                          const QVector3D& maximum, const QVector3D& tint,
+                          float density, float windSpeed, float timeSeconds, bool useSceneLight,
+                          ArtifactCore::SurfaceChannelOrder colorChannelOrder,
+                          bool outputStraightRgba = false);
+  bool applyLocalFog(Diligent::ITextureView* colorSRV, Diligent::ITextureView* depthSRV,
+                     Diligent::ITextureView* outputUAV, Diligent::ITextureView* lightDepthSRV,
+                     const LocalFogConstants& params);
+  bool applyHeightFog(Diligent::ITextureView* colorSRV, Diligent::ITextureView* depthSRV,
+                      Diligent::ITextureView* outputUAV, const QMatrix4x4& view,
+                      const QMatrix4x4& projection, const QVector3D& fogColor,
+                      float extinctionAtGround, float heightFalloff, float groundHeight,
+                      float clearDepth, bool premultiplied);
   void setDevicePixelRatio(float dpr);
 
   // ==== マルチチャンネルレンダリング ====
@@ -918,10 +941,14 @@ public:
   void drawEnvironmentSkybox();
   const std::vector<ArtifactCore::Light> &getSceneLights() const;
   void beginShadowMapFrame(const QMatrix4x4 &lightViewProjection,
-                           const ArtifactCore::Light *shadowLight);
+                           const ArtifactCore::Light *shadowLight,
+                           bool collectFogCasters = false);
   void renderShadowMapFrame();
 
 private:
+  // Borrow the current shadow SRV and the exact matrix used to render it.
+  // Call after renderShadowMapFrame() and before starting the next shadow frame.
+  Diligent::ITextureView* currentShadowMap(QMatrix4x4& lightViewProjection) const;
   using ParallelCommandRecorder = bool (*)(
       void *, std::size_t, std::size_t,
       RenderCommandBufferPool::WorkerBufferLease &);

@@ -1,0 +1,7 @@
+#pragma once
+
+namespace Artifact {
+inline constexpr char heightFogDeviceDepthShader[] = R"heightfog(
+@ARTIFACT_HEIGHT_FOG_SHADER_SOURCE@
+)heightfog";
+}

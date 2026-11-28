@@ -16,6 +16,7 @@ module;
 #include <QSize>
 #include <QSizeF>
 #include <QMatrix4x4>
+#include <Render/SceneShadowProjection.hpp>
 #include <QFile>
 #include <QDataStream>
 #include <QTextOption>
@@ -145,6 +146,7 @@ import Artifact.Layer.MpmSand2D;
 import Artifact.Layer.Camera;
 import Core.Camera;
 import Artifact.Layer.Light;
+import Core.Light;
 import Math.Vec;
 import Layer.Blend;
 import Color.Float;
@@ -7448,7 +7450,28 @@ namespace Artifact
                 }
                 has3DCamera = true;
             }
-            if (hasReveal || velocityTargetRequested) {
+            const auto localFog = snap.composition->localFog();
+            const Artifact3DLayer* fogModel = nullptr;
+            if (has3DCamera && localFog.enabled && localFog.density > 0.f &&
+                snap.composition->timelineTransitionCount() == 0 && !hasReveal &&
+                !snap.job.multiChannelExportEnabled && !snap.job.deepExportEnabled) {
+                for (const auto& layer : gpuLayers) {
+                    if (!shouldRenderGpuLayer(layer) || !layer->isVisible() ||
+                        !layer->isActiveAt(gpuPos) ||
+                        dynamic_cast<const ArtifactCameraLayer*>(layer.get()) ||
+                        dynamic_cast<const ArtifactLightLayer*>(layer.get()))
+                        continue;
+                    const auto* model = dynamic_cast<const Artifact3DLayer*>(layer.get());
+                    if (fogModel || !model || model->hasTransparentMaterial() ||
+                        layer->opacity() < 0.9999f || layer->maskCount() != 0 ||
+                        layer->layerBlendType() != ArtifactCore::LAYER_BLEND_TYPE::BLEND_NORMAL) {
+                        fogModel = nullptr;
+                        break;
+                    }
+                    fogModel = model;
+                }
+            }
+            if (hasReveal || velocityTargetRequested || fogModel) {
                 const auto context = renderer->immediateContext();
                 RenderPipeline::AuxiliaryTargetRequest auxiliaryTargets;
                 auxiliaryTargets.velocity = velocityTargetRequested;
@@ -7457,10 +7480,12 @@ namespace Artifact
                 if (!context || !revealPipeline.initialize(renderer->device(),
                     static_cast<Diligent::Uint32>(rendererWidth), static_cast<Diligent::Uint32>(rendererHeight),
                     Diligent::TEX_FORMAT_RGBA16_FLOAT, auxiliaryTargets) ||
-                    (hasReveal && !revealPipeline.prepareReveal(context.RawPtr()))) {
+                    (hasReveal && !revealPipeline.prepareReveal(context.RawPtr())) ||
+                    (fogModel && !renderer->prepareLocalFog())) {
                     failureReason = hasReveal
                         ? QStringLiteral("Reveal GPU resources could not be prepared")
-                        : QStringLiteral("Motion blur velocity resources could not be prepared");
+                        : fogModel ? QStringLiteral("Local fog GPU resources could not be prepared")
+                                   : QStringLiteral("Motion blur velocity resources could not be prepared");
                     return false;
                 }
                 if (hasReveal) {
@@ -7804,6 +7829,90 @@ namespace Artifact
                     const auto bottomRight = renderer->viewportToCanvas({static_cast<float>(rendererWidth),static_cast<float>(rendererHeight)});
                     renderer->drawSprite(topLeft.x,topLeft.y,bottomRight.x-topLeft.x,bottomRight.y-topLeft.y,
                         revealPipeline.layerFloatSRV(),1.0f);
+                    renderer->flush();
+                    continue;
+                }
+                if (layer.get() == fogModel) {
+                    auto* depthDSV = renderer->liveDepthStencilView();
+                    auto* depthSRV = renderer->liveDepthShaderResourceView();
+                    auto* compositionSRV = renderer->layerTextureView();
+                    if (!depthDSV || !depthSRV || !revealPipeline.accumRTV() ||
+                        !revealPipeline.tempUAV() || !compositionSRV) {
+                        failureReason = QStringLiteral("Local fog HDR or depth target is unavailable");
+                        return false;
+                    }
+                    renderer->flush();
+                    QMatrix4x4 lightViewProjection;
+                    ArtifactCore::Light shadowLight;
+                    bool hasFogShadow = false;
+                    if (localFog.useSceneLight) {
+                        for (const auto& candidate : gpuLayers) {
+                            const auto* light = dynamic_cast<const ArtifactLightLayer*>(
+                                candidate.get());
+                            if (!light || !light->isVisible() ||
+                                !light->isActiveAt(gpuPos) || !light->castsShadows())
+                                continue;
+                            const bool spot = light->lightType() == LightType::Spot;
+                            if (!spot && light->lightType() != LightType::Parallel)
+                                continue;
+                            const auto transform = light->getGlobalTransform4x4();
+                            const auto position = transform.map(QVector3D{});
+                            auto direction = transform.mapVector(QVector3D(0, 0, 1));
+                            if (direction.lengthSquared() <= 1.0e-6f)
+                                direction = QVector3D(0, 0, 1);
+                            if (!buildSceneShadowProjection(
+                                    lightViewProjection, position, direction, spot,
+                                    light->coneAngle().value, light->coneLength().value))
+                                continue;
+                            const auto color = light->color();
+                            shadowLight.setType(spot ? ArtifactCore::LightType::Spot
+                                                     : ArtifactCore::LightType::Directional);
+                            shadowLight.setColor({color.r(), color.g(), color.b()});
+                            shadowLight.setIntensity(std::max(0.f, light->intensity().value / 100.f));
+                            shadowLight.setCastsShadows(true);
+                            hasFogShadow = true;
+                            break;
+                        }
+                    }
+                    renderer->beginShadowMapFrame(
+                        lightViewProjection, hasFogShadow ? &shadowLight : nullptr, hasFogShadow);
+                    renderer->pushRenderTarget(revealPipeline.accumRTV(), depthDSV);
+                    renderer->flush();
+                    renderer->unbindColorTargetsForCompute();
+                    if (!renderer->convertLayerToFloat(gpuMattePipeline,
+                            compositionSRV, revealPipeline.accumUAV(),
+                            static_cast<Diligent::Uint32>(rendererWidth),
+                            static_cast<Diligent::Uint32>(rendererHeight))) {
+                        failureReason = QStringLiteral("Local fog background copy failed");
+                        return false;
+                    }
+                    renderer->clearDepthRenderTarget(depthDSV, 1.f);
+                    drawQueueGpuLayer(layer.get(), &matteSourceImages);
+                    renderer->flush();
+                    renderer->popRenderTarget();
+                    if (hasFogShadow)
+                        renderer->renderShadowMapFrame();
+                    const double fps = snap.composition->frameRate().framerate();
+                    const float time = static_cast<float>(
+                        snap.frameNumber / (fps > 0.0 ? fps : 30.0));
+                    // revealPipeline.accum is the canonical BGRA image buffer.
+                    const bool fogDispatched = renderer->applySceneLocalFog(
+                            revealPipeline.accumSRV(), depthSRV, revealPipeline.tempUAV(),
+                            cameraView, cameraProjection, localFog.minimum,
+                            localFog.maximum, localFog.tint, localFog.density,
+                            localFog.windSpeed, time, hasFogShadow,
+                            ArtifactCore::SurfaceChannelOrder::BGRA, true);
+                    renderer->beginShadowMapFrame(QMatrix4x4{}, nullptr);
+                    if (!fogDispatched) {
+                        failureReason = QStringLiteral("Local fog GPU dispatch failed");
+                        return false;
+                    }
+                    renderer->setOverrideRTV(mainRenderTarget);
+                    const auto topLeft = renderer->viewportToCanvas({0.f, 0.f});
+                    const auto bottomRight = renderer->viewportToCanvas(
+                        {static_cast<float>(rendererWidth), static_cast<float>(rendererHeight)});
+                    renderer->drawSprite(topLeft.x, topLeft.y, bottomRight.x - topLeft.x,
+                        bottomRight.y - topLeft.y, revealPipeline.tempSRV(), 1.f);
                     renderer->flush();
                     continue;
                 }
