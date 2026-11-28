@@ -36,6 +36,7 @@ import Artifact.Service.Project;
 import Artifact.Render.Queue.Service;
 import Artifact.Preview.Pipeline;
 import Artifact.Widgets.Gizmo3D;
+import Artifact.Layers.Model3D;
 import Math.Vec;
 import Artifact.Widgets.PieMenu;
 import Geometry.CameraGuide;
@@ -44,6 +45,38 @@ import Artifact.LOD.Manager;
 import Artifact.Widgets.TransformGizmo;
 import Artifact.Widgets.PointTrackerGizmo;
 import UI.View.Orientation.Navigator;
+
+namespace Artifact {
+
+enum class CompositionBackgroundMode;
+
+namespace CompositionFrameDebugPreview {
+QString previewPixelStats(const QImage& source);
+void addSnapshotPreview(ArtifactCore::FrameDebugSnapshot& snapshot,
+                        const QString& key, const QString& label,
+                        const QString& note, const QImage& beforeImage,
+                        const QImage& afterImage, const QImage& alphaImage);
+}
+
+QImage makeMayaGradientSprite(const ArtifactCore::FloatColor& baseColor);
+void drawViewportCheckerboardBackground(ArtifactIRenderer* renderer, float vw,
+                                        float vh, float tileSize);
+void drawCompositionBackgroundDirect(
+    ArtifactIRenderer* renderer, float cw, float ch,
+    const ArtifactCore::FloatColor& bgColor, CompositionBackgroundMode mode,
+    float checkerboardTileSize, const QImage& mayaGradientSprite,
+    const QMatrix4x4* viewportView = nullptr,
+    const QMatrix4x4* viewportProjection = nullptr);
+void drawViewportMayaGradientBackground(
+    ArtifactIRenderer* renderer, float vw, float vh,
+    const ArtifactCore::FloatColor& bgColor, const QImage& mayaGradientSprite);
+
+Ray pickingLegacyRayFromWorldRay(const WorldRay& ray) noexcept;
+bool intersectModelLayerPickingRay(
+    const Artifact3DLayer& layer, const WorldRay& ray,
+    ArtifactCore::Units::WorldLength& distance);
+
+} // namespace Artifact
 
 export namespace Artifact {
 
@@ -236,11 +269,14 @@ enum class CompositionViewportPresentationLayout {
   return {{rect.left(), rect.top()}, {rect.right(), rect.bottom()}};
  }
 
+ class CompositionRenderControllerImpl;
+
  class CompositionRenderController : public QObject
  {
  W_OBJECT(CompositionRenderController)
   private:
-   class Impl;
+   friend class CompositionRenderControllerImpl;
+   using Impl = CompositionRenderControllerImpl;
    Impl* impl_;
    ArtifactCore::SharedPtr<ArtifactImageLayer> selectedCropLayer() const;
   public:

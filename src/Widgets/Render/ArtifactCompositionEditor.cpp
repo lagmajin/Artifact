@@ -79,6 +79,7 @@ module;
 #include <QVBoxLayout>
 #include <QVariant>
 #include <QLabel>
+#include <QLocale>
 #include <QVector>
 #include <QPair>
 #include <QVector3D>
@@ -95,7 +96,9 @@ module;
 #include <QSlider>
 #include <QtSVG/QSvgRenderer>
 #include <algorithm>
+#include <optional>
 #include <cmath>
+#include <limits>
 #include <array>
 #include <atomic>
 #include <deque>
@@ -155,6 +158,9 @@ import Artifact.Tool.Brush;
 import Artifact.Tool.MotionSketchTool;
 import Artifact.Service.ActiveContext;
 import Artifact.Service.Project;
+import Artifact.Service.Effect;
+import Artifact.Effect.Abstract;
+import Property.Abstract;
 import Artifact.Template.Document;
 import Artifact.Service.Playback;
 
@@ -601,14 +607,29 @@ QImage selectedLayerDebugImage(const ArtifactAbstractLayerPtr& layer) {
 
 QString screenshotDefaultExtensionForFilter(const QString& selectedFilter)
 {
-  const QString filter = selectedFilter.toLower();
-  if (filter.contains(QStringLiteral("exr"))) {
-    return QStringLiteral("exr");
-  }
-  if (filter.contains(QStringLiteral("jpg")) || filter.contains(QStringLiteral("jpeg"))) {
-    return QStringLiteral("jpg");
+  // フィルタのパターンを能力表と突き合わせ、選択された形式の拡張子を返す。
+  const QString patterns = ArtifactCore::FileTypeDetector::suffixPatterns(
+      ArtifactCore::FileCapability::ImageExport);
+  for (const QString& pattern : patterns.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+    if (selectedFilter.contains(pattern, Qt::CaseInsensitive)) {
+      return pattern.mid(2);
+    }
   }
   return QStringLiteral("png");
+}
+
+QString screenshotImageFilter()
+{
+  const QString patterns = ArtifactCore::FileTypeDetector::suffixPatterns(
+      ArtifactCore::FileCapability::ImageExport);
+  QStringList filters;
+  for (const QString& pattern : patterns.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+    const QString extension = pattern.mid(2);
+    filters.append(QStringLiteral("%1 Image (*.%2)")
+                       .arg(extension.toUpper(), extension));
+  }
+  filters.append(QStringLiteral("All Files (*.*)"));
+  return filters.join(QStringLiteral(";;"));
 }
 
 QString ensureScreenshotSuffix(QString path, const QString& selectedFilter)
@@ -3067,6 +3088,10 @@ public:
         enabledStates.push_back(false);
       }
     };
+    const auto toggleLabel = [](const QString &label, bool checked) {
+      return QStringLiteral("%1  %2")
+          .arg(checked ? QStringLiteral("\u2713") : QStringLiteral(" "), label);
+    };
 
     const LayerID layerId = controller_->layerAtViewportPos(
         ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
@@ -3089,6 +3114,496 @@ public:
     const auto paintLayer = layer
                                 ? ArtifactCore::dynamicPointerCast<ArtifactPaintLayer>(layer)
                                 : ArtifactCore::SharedPtr<ArtifactPaintLayer>{};
+    const auto appendEffectControls = [&](const auto &effects,
+                                          const bool compositionEffectTarget) {
+      for (const auto &effect : effects) {
+        if (!effect) continue;
+        const bool effectEnabled = effect->isEnabled();
+        const auto properties = effect->editableProperties();
+        const auto findProperty = [&properties](const QString &name) {
+          const auto found = std::find_if(
+              properties.begin(), properties.end(), [&name](const auto &property) {
+                return property && property->getName().compare(
+                    name, Qt::CaseInsensitive) == 0;
+              });
+          if (found != properties.end()) return *found;
+          return ArtifactCore::SharedPtr<ArtifactCore::AbstractProperty>{};
+        };
+        const auto effectTargetIsCurrent =
+            [this, comp, layer, effect, compositionEffectTarget]() {
+          if (!comp || currentComposition() != comp) return false;
+          if (compositionEffectTarget) {
+            const auto compositionEffects = comp->getEffects();
+            return std::find(compositionEffects.begin(), compositionEffects.end(),
+                             effect) != compositionEffects.end();
+          }
+          return layer && comp->layerById(layer->id()) == layer &&
+              layer->getEffect(effect->effectID()) == effect;
+        };
+        const auto commitEffectProperty =
+            [layer, effect, compositionEffectTarget](
+                const QString &propertyName, const QVariant &value) {
+          if (auto *service = ArtifactEffectService::instance()) {
+            if (compositionEffectTarget) {
+              service->setCompositionEffectProperty(
+                  effect->effectID().toQString(), propertyName, value);
+            } else if (layer) {
+              service->setEffectProperty(
+                  layer->id(), effect->effectID().toQString(),
+                  propertyName, value);
+            }
+          }
+        };
+        bool effectHasControls = false;
+        const auto addEffectControl =
+            [&](const EffectScalarGizmoParameter &parameter,
+                const QString &propertyLabel) {
+          const auto property = findProperty(parameter.editablePropertyName);
+          if (!property || property->hasKeyFrames() || property->hasExpression() ||
+              property->hasEnvelopes()) {
+            return;
+          }
+          const auto propertyType = property->getType();
+          if (propertyType != ArtifactCore::PropertyType::Float &&
+              propertyType != ArtifactCore::PropertyType::Integer) {
+            return;
+          }
+          if (!std::isfinite(parameter.minimum) ||
+              !std::isfinite(parameter.maximum) ||
+              !std::isfinite(parameter.step) ||
+              !std::isfinite(parameter.unitsPerScreenPixel) ||
+              !std::isfinite(parameter.displayScale) ||
+              parameter.minimum > parameter.maximum || parameter.step <= 0.0 ||
+              parameter.unitsPerScreenPixel == 0.0 ||
+              parameter.displayScale == 0.0) {
+            return;
+          }
+          if (propertyType == ArtifactCore::PropertyType::Integer &&
+              (parameter.minimum < std::numeric_limits<int>::lowest() ||
+               parameter.maximum > std::numeric_limits<int>::max() ||
+               std::trunc(parameter.minimum) != parameter.minimum ||
+               std::trunc(parameter.maximum) != parameter.maximum ||
+               parameter.step < 1.0 || std::trunc(parameter.step) != parameter.step)) {
+            return;
+          }
+          const QVariant initialValue = property->getValue();
+          bool currentValueIsNumeric = false;
+          const double currentValue = initialValue.toDouble(&currentValueIsNumeric);
+          const double displayValue = currentValue * parameter.displayScale;
+          if (!currentValueIsNumeric || !std::isfinite(currentValue) ||
+              !std::isfinite(displayValue)) {
+            return;
+          }
+          const QString currentValueText = locale().toString(displayValue, 'g', 12);
+          const QString formattedCurrentValue = parameter.displayUnit.isEmpty()
+              ? currentValueText
+              : QStringLiteral("%1 %2").arg(currentValueText,
+                                            parameter.displayUnit);
+          const auto choiceCount = static_cast<std::size_t>(parameter.choiceCount);
+          constexpr std::size_t choiceCapacity = 10;
+          std::array<QString, choiceCapacity> localizedChoiceLabels{};
+          bool hasNamedChoices = choiceCount >= 2 && choiceCount <= choiceCapacity;
+          if (hasNamedChoices) {
+            const double expectedMaximum = parameter.minimum +
+                static_cast<double>(choiceCount - 1) * parameter.step;
+            const double maximumTolerance = parameter.step * 1e-6;
+            hasNamedChoices = std::isfinite(expectedMaximum) &&
+                std::abs(expectedMaximum - parameter.maximum) <= maximumTolerance;
+            for (std::size_t choiceIndex = 0;
+                 hasNamedChoices && choiceIndex < choiceCount; ++choiceIndex) {
+              const QString choiceTranslationKey = parameter.id +
+                  QStringLiteral(".choice.") +
+                  QString::number(static_cast<int>(choiceIndex));
+              localizedChoiceLabels[choiceIndex] =
+                  TranslationManager::instance().tr(choiceTranslationKey);
+              hasNamedChoices = !localizedChoiceLabels[choiceIndex].trimmed().isEmpty() &&
+                  localizedChoiceLabels[choiceIndex] != choiceTranslationKey;
+            }
+          }
+          if (hasNamedChoices) {
+            if (!effectHasControls) {
+              addSeparator();
+              effectHasControls = true;
+            }
+            const QString effectName = effect->displayName().toQString();
+            for (std::size_t choiceIndex = 0;
+                 choiceIndex < choiceCount; ++choiceIndex) {
+              const double choiceValue = parameter.minimum +
+                  static_cast<double>(choiceIndex) * parameter.step;
+              const bool selected = std::abs(currentValue - choiceValue) <=
+                  parameter.step * 1e-6;
+              const QVariant targetValue = propertyType == ArtifactCore::PropertyType::Integer
+                  ? QVariant(static_cast<int>(choiceValue))
+                  : QVariant(choiceValue);
+              const QString choicePropertyLabelKey = parameter.id +
+                  QStringLiteral(".label");
+              const QString localizedChoicePropertyLabel =
+                  TranslationManager::instance().tr(choicePropertyLabelKey,
+                                                    propertyLabel);
+              const QString choiceText = TranslationManager::instance().tr(
+                  QStringLiteral("viewport.effect_choice.option_label"),
+                  QStringLiteral("%1 (%2)"))
+                  .arg(localizedChoiceLabels[choiceIndex],
+                       locale().toString(choiceValue, 'g', 12));
+              const QString actionLabel = TranslationManager::instance().tr(
+                  QStringLiteral("viewport.effect_choice.action_label"),
+                  QStringLiteral("%1 · %2: %3"))
+                  .arg(effectName, localizedChoicePropertyLabel, choiceText);
+              add(toggleLabel(actionLabel, selected),
+                  [this, effect, property, initialValue, targetValue,
+                   effectTargetIsCurrent, commitEffectProperty,
+                   propertyName = parameter.editablePropertyName]() {
+                    finishEffectDrag(false);
+                    const auto currentProperty = effect->editableProperty(propertyName);
+                    if (!currentProperty || currentProperty != property ||
+                        currentProperty->getValue() != initialValue ||
+                        currentProperty->hasKeyFrames() ||
+                        currentProperty->hasExpression() ||
+                        currentProperty->hasEnvelopes() || !effect->isEnabled() ||
+                        !effectTargetIsCurrent()) {
+                      return;
+                    }
+                    commitEffectProperty(propertyName, targetValue);
+                  });
+            }
+            return;
+          }
+          const bool isBinaryChoice = parameter.step == 1.0 &&
+              parameter.maximum - parameter.minimum == 1.0 &&
+              (currentValue == parameter.minimum ||
+               currentValue == parameter.maximum);
+          if (isBinaryChoice) {
+            if (!effectHasControls) {
+              addSeparator();
+              effectHasControls = true;
+            }
+            const bool isMaximumSelected = currentValue == parameter.maximum;
+            const QVariant alternateValue = propertyType == ArtifactCore::PropertyType::Integer
+                ? QVariant(static_cast<int>(isMaximumSelected
+                                                ? parameter.minimum
+                                                : parameter.maximum))
+                : QVariant(isMaximumSelected ? parameter.minimum
+                                             : parameter.maximum);
+            const QString choiceLabel = tr("%1 · %2 (%3)")
+                .arg(effect->displayName().toQString(), propertyLabel,
+                     formattedCurrentValue);
+            add(toggleLabel(choiceLabel, isMaximumSelected),
+                [this, effect, property, initialValue, alternateValue,
+                 effectTargetIsCurrent, commitEffectProperty,
+                 propertyName = parameter.editablePropertyName]() {
+                  finishEffectDrag(false);
+                  const auto currentProperty = effect->editableProperty(propertyName);
+                  if (!currentProperty || currentProperty != property ||
+                      currentProperty->getValue() != initialValue ||
+                      currentProperty->hasKeyFrames() ||
+                      currentProperty->hasExpression() ||
+                      currentProperty->hasEnvelopes() || !effect->isEnabled() ||
+                      !effectTargetIsCurrent()) {
+                    return;
+                  }
+                  commitEffectProperty(propertyName, alternateValue);
+                });
+            return;
+          }
+          const QString actionLabel = tr("Drag %1 · %2 (%3)")
+              .arg(effect->displayName().toQString(), propertyLabel,
+                   formattedCurrentValue);
+          if (!effectHasControls) {
+            addSeparator();
+            effectHasControls = true;
+          }
+          add(actionLabel,
+              [this, comp, layer, effect, viewportPos, parameter, propertyLabel,
+               compositionEffectTarget, effectTargetIsCurrent]() {
+                finishEffectDrag(false);
+                if (!effectTargetIsCurrent()) return;
+                const auto property = effect->editableProperty(
+                    parameter.editablePropertyName);
+                if (!property || property->hasKeyFrames() ||
+                    property->hasExpression() || property->hasEnvelopes()) return;
+                effectDrag_ = EffectDrag{comp, layer, effect,
+                                         compositionEffectTarget, parameter,
+                                         effect->effectID(),
+                                         ArtifactCore::UniString::fromQString(
+                                             parameter.editablePropertyName)};
+                if (!effectDragHandle_) {
+                  effectDragHandle_ = new QLabel(this);
+                  effectDragHandle_->setTextFormat(Qt::PlainText);
+                  effectDragHandle_->setMargin(6);
+                  effectDragHandle_->setFrameStyle(QFrame::StyledPanel);
+                  effectDragHandle_->setAutoFillBackground(true);
+                  effectDragHandle_->setAttribute(Qt::WA_TransparentForMouseEvents);
+                }
+                effectDrag_->label = tr("← %1 · %2 → · Shift × 0.1 / Ctrl × 10")
+                    .arg(effect->displayName().toQString(), propertyLabel);
+                updateEffectDragHandle(property->getValue());
+                effectDragHandle_->move(
+                    std::clamp(qRound(viewportPos.x()), 0,
+                               std::max(0, width() - effectDragHandle_->width())),
+                    std::clamp(qRound(viewportPos.y()), 0,
+                               std::max(0, height() - effectDragHandle_->height())));
+                effectDragHandle_->raise();
+                effectDragHandle_->show();
+              });
+        };
+
+        bool hasEffectSpecificDescriptor = false;
+        for (unsigned int index = 0;; ++index) {
+          const auto parameter = effect->scalarGizmoParameter(index);
+          if (!parameter) break;
+          if (!effectEnabled) continue;
+          if (index > 0) hasEffectSpecificDescriptor = true;
+          const auto property = findProperty(parameter->editablePropertyName);
+          if (!property) continue;
+          const auto metadata = property->metadata();
+          const QString propertyLabel =
+              parameter->id == QStringLiteral("effect.common.mix")
+                  ? tr("Effect Mix")
+                  : metadata.displayLabel.isEmpty()
+                      ? parameter->editablePropertyName
+                      : metadata.displayLabel;
+          const QString localizedPropertyLabel = TranslationManager::instance().tr(
+              parameter->id + QStringLiteral(".label"), propertyLabel);
+          addEffectControl(*parameter, localizedPropertyLabel);
+        }
+
+        for (unsigned int index = 0;; ++index) {
+          const auto parameter = effect->viewportToggleParameter(index);
+          if (!parameter) break;
+          const auto property = findProperty(parameter->editablePropertyName);
+          if (!property ||
+              property->getType() != ArtifactCore::PropertyType::Boolean ||
+              property->hasKeyFrames() || property->hasExpression() ||
+              property->hasEnvelopes()) {
+            continue;
+          }
+          const bool isEffectEnabledToggle =
+              parameter->id == QStringLiteral("effect.common.enabled");
+          if (!isEffectEnabledToggle && !effectEnabled) continue;
+          const QVariant initialValue = property->getValue();
+          if (!initialValue.isValid()) continue;
+          if (!effectHasControls) {
+            addSeparator();
+            effectHasControls = true;
+          }
+
+          const auto metadata = property->metadata();
+          const QString effectName = effect->displayName().toQString();
+          const QString propertyLabel = metadata.displayLabel.isEmpty()
+              ? parameter->editablePropertyName : metadata.displayLabel;
+          const QString localizedPropertyLabel = TranslationManager::instance().tr(
+              parameter->id + QStringLiteral(".label"), propertyLabel);
+          add(toggleLabel(tr("%1 · %2").arg(effectName, localizedPropertyLabel),
+                          initialValue.toBool()),
+              [this, effect, property, propertyName =
+                   parameter->editablePropertyName, initialValue,
+               isEffectEnabledToggle, effectTargetIsCurrent,
+               commitEffectProperty]() {
+                finishEffectDrag(false);
+                const auto currentProperty = effect->editableProperty(propertyName);
+                if (!currentProperty || currentProperty != property ||
+                    currentProperty->getValue() != initialValue ||
+                    currentProperty->hasKeyFrames() ||
+                    currentProperty->hasExpression() ||
+                    currentProperty->hasEnvelopes() ||
+                    (!isEffectEnabledToggle && !effect->isEnabled()) ||
+                    !effectTargetIsCurrent()) {
+                  return;
+                }
+                commitEffectProperty(
+                    propertyName, QVariant(!initialValue.toBool()));
+              });
+        }
+
+        if (effectEnabled) {
+          const QString overscanPropertyName = QStringLiteral("Allow Overscan");
+          const auto overscanProperty = findProperty(overscanPropertyName);
+          if (overscanProperty &&
+              overscanProperty->getType() == ArtifactCore::PropertyType::Boolean &&
+              !overscanProperty->hasKeyFrames() &&
+              !overscanProperty->hasExpression() &&
+              !overscanProperty->hasEnvelopes()) {
+            const QVariant initialOverscanValue = overscanProperty->getValue();
+            if (initialOverscanValue.isValid()) {
+              const QString overscanLabel = TranslationManager::instance().tr(
+                  QStringLiteral("effect.common.allow_overscan.label"),
+                  overscanPropertyName);
+              add(toggleLabel(tr("%1 · %2").arg(effect->displayName().toQString(),
+                                                 overscanLabel),
+                              initialOverscanValue.toBool()),
+                  [this, effect, overscanProperty, overscanPropertyName,
+                   initialOverscanValue, effectTargetIsCurrent,
+                   commitEffectProperty]() {
+                    finishEffectDrag(false);
+                    const auto currentProperty =
+                        effect->editableProperty(overscanPropertyName);
+                    if (!currentProperty || currentProperty != overscanProperty ||
+                        currentProperty->getValue() != initialOverscanValue ||
+                        currentProperty->hasKeyFrames() ||
+                        currentProperty->hasExpression() ||
+                        currentProperty->hasEnvelopes() || !effect->isEnabled() ||
+                        !effectTargetIsCurrent()) {
+                      return;
+                    }
+                    commitEffectProperty(
+                        overscanPropertyName,
+                        QVariant(!initialOverscanValue.toBool()));
+                  });
+            }
+          }
+        }
+
+        if (hasEffectSpecificDescriptor) {
+          for (const auto &property : properties) {
+            if (!property || property->getType() != ArtifactCore::PropertyType::Float ||
+                property->hasKeyFrames() || property->hasExpression() ||
+                property->hasEnvelopes()) {
+              continue;
+            }
+
+            const QString propertyName = property->getName();
+            bool hasExplicitControl = false;
+            for (unsigned int index = 0;; ++index) {
+              const auto parameter = effect->scalarGizmoParameter(index);
+              if (!parameter) break;
+              if (parameter->editablePropertyName.compare(
+                      propertyName, Qt::CaseInsensitive) == 0) {
+                hasExplicitControl = true;
+                break;
+              }
+            }
+            if (hasExplicitControl) continue;
+
+            const auto metadata = property->metadata();
+            const QVariant minimumValue = metadata.hardMin.isValid()
+                ? metadata.hardMin : property->getMinValue();
+            const QVariant maximumValue = metadata.hardMax.isValid()
+                ? metadata.hardMax : property->getMaxValue();
+            bool minimumIsNumeric = false;
+            bool maximumIsNumeric = false;
+            const double minimum = minimumValue.toDouble(&minimumIsNumeric);
+            const double maximum = maximumValue.toDouble(&maximumIsNumeric);
+            const double hardRange = maximum - minimum;
+            if (!minimumIsNumeric || !maximumIsNumeric ||
+                !std::isfinite(minimum) || !std::isfinite(maximum) ||
+                !std::isfinite(hardRange) || hardRange <= 0.0) {
+              continue;
+            }
+
+            double dragMinimum = minimum;
+            double dragMaximum = maximum;
+            bool softMinimumIsNumeric = false;
+            bool softMaximumIsNumeric = false;
+            const double softMinimum = metadata.softMin.toDouble(&softMinimumIsNumeric);
+            const double softMaximum = metadata.softMax.toDouble(&softMaximumIsNumeric);
+            if (softMinimumIsNumeric && softMaximumIsNumeric &&
+                std::isfinite(softMinimum) && std::isfinite(softMaximum)) {
+              const double boundedSoftMinimum = std::clamp(softMinimum, minimum, maximum);
+              const double boundedSoftMaximum = std::clamp(softMaximum, minimum, maximum);
+              if (boundedSoftMinimum < boundedSoftMaximum) {
+                dragMinimum = boundedSoftMinimum;
+                dragMaximum = boundedSoftMaximum;
+              }
+            }
+
+            bool stepIsNumeric = false;
+            double step = metadata.step.toDouble(&stepIsNumeric);
+            if (!stepIsNumeric || !std::isfinite(step) || step <= 0.0) {
+              step = hardRange / 1000.0;
+            }
+            const double dragSpan = dragMaximum - dragMinimum;
+            if (!std::isfinite(dragSpan) || dragSpan <= 0.0 ||
+                !std::isfinite(step) || step <= 0.0) {
+              continue;
+            }
+
+            const double displayScale = metadata.unit == QStringLiteral("%") &&
+                    minimum >= -1.0 && maximum <= 1.0
+                ? 100.0 : 1.0;
+            const EffectScalarGizmoParameter parameter{
+                QStringLiteral("effect.property.%1.%2")
+                    .arg(effect->effectID().toQString(), propertyName),
+                propertyName, minimum, maximum, step, dragSpan / 400.0,
+                displayScale, metadata.unit};
+            const QString propertyLabel = metadata.displayLabel.isEmpty()
+                ? propertyName : metadata.displayLabel;
+            addEffectControl(parameter, propertyLabel);
+          }
+
+          for (const auto &property : properties) {
+            if (!property || property->getType() != ArtifactCore::PropertyType::Color ||
+                property->hasKeyFrames() || property->hasExpression() ||
+                property->hasEnvelopes()) {
+              continue;
+            }
+            const QVariant initialValue = property->getValue();
+            const QColor initialColor = property->getColorValue();
+            if (!initialColor.isValid()) continue;
+
+            const auto metadata = property->metadata();
+            const QString propertyName = property->getName();
+            const QString propertyLabel = metadata.displayLabel.isEmpty()
+                ? propertyName : metadata.displayLabel;
+            const QString effectName = effect->displayName().toQString();
+            add(tr("Edit %1 · %2 (%3)")
+                    .arg(effectName, propertyLabel,
+                         initialColor.name(QColor::HexArgb)),
+                [this, effect, property, propertyName, propertyLabel,
+                 effectName, initialValue, initialColor, effectTargetIsCurrent,
+                 commitEffectProperty]() {
+                  finishEffectDrag(false);
+                  if (!effect->isEnabled() || !effectTargetIsCurrent()) {
+                    return;
+                  }
+                  const auto currentProperty = effect->editableProperty(propertyName);
+                  if (!currentProperty || currentProperty != property ||
+                      currentProperty->getValue() != initialValue ||
+                      currentProperty->hasKeyFrames() ||
+                      currentProperty->hasExpression() ||
+                      currentProperty->hasEnvelopes()) {
+                    return;
+                  }
+
+                  const ArtifactCore::FloatColor pickerInitialColor(
+                      initialColor.redF(), initialColor.greenF(),
+                      initialColor.blueF(), initialColor.alphaF());
+                  ArtifactWidgets::FloatColorPicker picker(this);
+                  picker.setWindowTitle(tr("%1 · %2")
+                                            .arg(effectName, propertyLabel));
+                  picker.setColor(pickerInitialColor);
+                  picker.setInitialColor(pickerInitialColor);
+                  Artifact::configureFloatColorPicker(
+                      &picker, Artifact::ColorSelectionPurpose::Edit);
+                  if (picker.exec() != QDialog::Accepted) return;
+
+                  const ArtifactCore::FloatColor selected = picker.getColor();
+                  const QVariant selectedValue = QVariant::fromValue(
+                      QColor::fromRgbF(selected.r(), selected.g(),
+                                       selected.b(), selected.a()));
+                  const auto finalProperty = effect->editableProperty(propertyName);
+                  if (!finalProperty || finalProperty != property ||
+                      finalProperty->getValue() != initialValue ||
+                      finalProperty->hasKeyFrames() ||
+                      finalProperty->hasExpression() ||
+                      finalProperty->hasEnvelopes() ||
+                      !effect->isEnabled() || !effectTargetIsCurrent()) {
+                    return;
+                  }
+                  commitEffectProperty(propertyName, selectedValue);
+                });
+          }
+        }
+
+        if (effectHasControls) {
+          addSeparator();
+        }
+      }
+    };
+    if (layer) {
+      appendEffectControls(layer->getEffects(), false);
+    } else if (comp) {
+      appendEffectControls(comp->getEffects(), true);
+    }
     if (layer && comp && ArtifactRenderQueueService::instance()) {
       addSeparator();
       const auto addLayerRenderQueueAction =
@@ -4247,8 +4762,8 @@ public:
           return;
         }
         const QString path = QFileDialog::getOpenFileName(
-            this, QStringLiteral("Import SRT/WebVTT as Text Keyframes"), QString(),
-            QStringLiteral("Subtitles (*.srt *.vtt);;SubRip subtitles (*.srt);;WebVTT (*.vtt);;All Files (*.*)"));
+            this, QStringLiteral("Import Subtitles as Text Keyframes"), QString(),
+            QStringLiteral("Subtitles (*.srt *.vtt *.ass);;SubRip (*.srt);;WebVTT (*.vtt);;ASS/SSA (*.ass);;All Files (*.*)"));
         if (path.isEmpty()) {
           return;
         }
@@ -4267,12 +4782,15 @@ public:
         const auto subtitleText = QString::fromUtf8(subtitleFile.readAll());
         const auto timeBase = ArtifactCore::NLE::TimeBase{
             1, static_cast<int32_t>(compositionFrameRateScale(compNow)), false};
-        const auto cues = QFileInfo(path).suffix().compare(QStringLiteral("vtt"),
-                                                            Qt::CaseInsensitive) == 0
+        const QString subtitleSuffix = QFileInfo(path).suffix().toLower();
+        const auto cues = subtitleSuffix == QStringLiteral("vtt")
                               ? ArtifactCore::NLE::OtioAdapter::importWebVtt(
                                     subtitleText, timeBase, &warnings)
-                              : ArtifactCore::NLE::OtioAdapter::importSrt(
-                                    subtitleText, timeBase, &warnings);
+                              : subtitleSuffix == QStringLiteral("ass")
+                                  ? ArtifactCore::NLE::OtioAdapter::importAss(
+                                        subtitleText, timeBase, &warnings)
+                                  : ArtifactCore::NLE::OtioAdapter::importSrt(
+                                        subtitleText, timeBase, &warnings);
         if (cues.isEmpty()) {
           QMessageBox::warning(this, QStringLiteral("Subtitle Import"),
                                warnings.isEmpty()
@@ -4632,14 +5150,19 @@ public:
         if (!service) {
           return;
         }
+        // 単体画像は OIIO 経由で EXR/DPX/PSD も読めるため、QImageReader の
+        // canRead() で弾かず、Core の能力表を受理条件にする。
+        const QString imagePatterns = ArtifactCore::FileTypeDetector::suffixPatterns(
+            ArtifactCore::FileCapability::StillImage);
         const QString filePath = QFileDialog::getOpenFileName(
             this, QStringLiteral("画像を選択"), QString(),
-            QStringLiteral("Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tif *.tiff);;All Files (*.*)"));
+            QStringLiteral("Images (%1);;All Files (*.*)").arg(imagePatterns));
         if (filePath.isEmpty()) {
           return;
         }
-        QImageReader reader(filePath);
-        if (!reader.canRead()) {
+        if (!ArtifactCore::FileTypeDetector::supports(
+                QFileInfo(filePath).suffix(),
+                ArtifactCore::FileCapability::StillImage)) {
           QMessageBox::warning(this, QStringLiteral("Layer"),
                                QStringLiteral("画像を読み込めませんでした。"));
           return;
@@ -5140,6 +5663,7 @@ protected:
 
   void focusOutEvent(QFocusEvent *event) override {
     restoreTemporarySolo();
+    finishEffectDrag(false);
     restoreTemporaryPlayback();
     const bool controllerDragActive =
         isSpatialGizmoDragging() || nativeControllerDragActive_;
@@ -5198,6 +5722,12 @@ protected:
   }
 
   bool event(QEvent *event) override {
+    if (event && effectDrag_ &&
+        (event->type() == QEvent::WindowDeactivate ||
+         event->type() == QEvent::Hide ||
+         event->type() == QEvent::UngrabMouse)) {
+      finishEffectDrag(false);
+    }
     if (event &&
         (event->type() == QEvent::WindowDeactivate ||
          event->type() == QEvent::ApplicationDeactivate ||
@@ -5745,7 +6275,153 @@ protected:
     event->accept();
   }
 
+  struct EffectDrag {
+    ArtifactCompositionPtr composition;
+    ArtifactAbstractLayerPtr layer;
+    ArtifactAbstractEffectPtr effect;
+    bool compositionEffect = false;
+    EffectScalarGizmoParameter parameter;
+    ArtifactCore::UniString effectId;
+    ArtifactCore::UniString propertyName;
+    ArtifactCore::SharedPtr<ArtifactCore::AbstractProperty> property;
+    QVariant baseline;
+    QVariant previewValue;
+    QVariant presetBaseline;
+    double lastX = 0.0;
+    double accumulatedDelta = 0.0; // Pointer deltas with per-segment sensitivity applied.
+    QString label;
+  };
+  std::optional<EffectDrag> effectDrag_;
+  QLabel *effectDragHandle_ = nullptr;
+  QElapsedTimer effectDragReadoutClock_;
+
+  void updateEffectDragHandle(const QVariant &value) {
+    const auto &drag = *effectDrag_;
+    const double displayValue = value.toDouble() * drag.parameter.displayScale;
+    effectDragHandle_->setText(QStringLiteral("%1  %2 %3")
+        .arg(drag.label, locale().toString(displayValue, 'g', 12), drag.parameter.displayUnit));
+    effectDragHandle_->adjustSize();
+    if (effectDragHandle_->isVisible()) {
+      effectDragHandle_->move(
+          std::min(effectDragHandle_->x(), std::max(0, width() - effectDragHandle_->width())),
+          effectDragHandle_->y());
+    }
+  }
+
+  bool effectDragTargetIsCurrent(const EffectDrag &drag) const {
+    const auto composition = currentComposition();
+    if (!composition || composition != drag.composition || !drag.effect ||
+        !drag.effect->isEnabled()) return false;
+    if (drag.compositionEffect) return true;
+    return drag.layer && composition->layerById(drag.layer->id()) == drag.layer &&
+        drag.layer->getEffect(drag.effectId) == drag.effect;
+  }
+
+  bool effectDragTargetIsAttached(const EffectDrag &drag) const {
+    if (!effectDragTargetIsCurrent(drag)) return false;
+    if (!drag.compositionEffect) return true;
+    const auto effects = drag.composition->getEffects();
+    return std::find(effects.begin(), effects.end(), drag.effect) != effects.end();
+  }
+
+  void writeEffectDragPreview(const EffectDrag &drag, const QVariant &value) {
+    if (!drag.effect->setCommonPropertyValue(
+            drag.parameter.editablePropertyName, value)) {
+      drag.effect->setPropertyValue(drag.propertyName, value);
+    }
+    drag.property->setValue(value);
+    const QString effectId = drag.effectId.toQString();
+    if (value == drag.baseline && drag.presetBaseline.isValid() &&
+        (effectId == QStringLiteral("directional_glow") ||
+         effectId == QStringLiteral("white_balance") ||
+         effectId == QStringLiteral("effect.colorcorrection.tint"))) {
+      drag.effect->setPropertyValue(
+          ArtifactCore::UniString::fromQString(QStringLiteral("Preset")),
+          drag.presetBaseline);
+    }
+    if (drag.layer) drag.layer->setDirty(LayerDirtyFlag::Effect);
+    if (controller_) controller_->markRenderDirty();
+    update();
+  }
+
+  void finishEffectDrag(bool commit) {
+    if (!effectDrag_) return;
+    auto drag = std::move(*effectDrag_);
+    effectDrag_.reset();
+    if (effectDragHandle_) effectDragHandle_->hide();
+    unsetCursor();
+    if (!drag.property) return;
+    const auto currentProperty =
+        drag.effect->editableProperty(drag.parameter.editablePropertyName);
+    if (currentProperty != drag.property) return;
+    const auto finalValue = drag.property->getValue();
+    if (finalValue != drag.previewValue || finalValue == drag.baseline) return;
+    writeEffectDragPreview(drag, drag.baseline);
+    if (commit && effectDragTargetIsAttached(drag) &&
+        !currentProperty->hasKeyFrames() && !currentProperty->hasExpression() &&
+        !currentProperty->hasEnvelopes()) {
+      auto *projectService = ArtifactProjectService::instance();
+      if (!projectService ||
+          projectService->currentComposition().lock() != drag.composition) return;
+      if (auto *service = ArtifactEffectService::instance()) {
+        if (drag.compositionEffect) {
+          service->setCompositionEffectProperty(
+              drag.effectId.toQString(),
+              drag.parameter.editablePropertyName, finalValue);
+        } else if (drag.layer) {
+          service->setEffectProperty(
+              drag.layer->id(), drag.effectId.toQString(),
+              drag.parameter.editablePropertyName, finalValue);
+        }
+      }
+    }
+  }
+
   void mousePressEvent(QMouseEvent *event) override {
+    if (effectDrag_) {
+      const auto unsupportedModifiers =
+          event->modifiers() & ~(Qt::ShiftModifier | Qt::ControlModifier);
+      if (event->button() != Qt::LeftButton ||
+          unsupportedModifiers != Qt::NoModifier ||
+          !effectDragHandle_ || !effectDragHandle_->geometry().contains(event->position().toPoint()) ||
+          viewportNavigationActive() || isSpatialGizmoDragging() ||
+          (controller_ && controller_->isModalGizmoInteractionActive()) ||
+          !effectDragTargetIsCurrent(*effectDrag_)) {
+        finishEffectDrag(false);
+      } else {
+        auto &drag = *effectDrag_;
+        const auto property = drag.effect->editableProperty(drag.parameter.editablePropertyName);
+        auto *undo = UndoManager::instance();
+        const bool mutationAllowed = drag.compositionEffect ||
+            (undo && drag.layer && undo->areLayerMutationsAllowed(
+                QStringList{drag.layer->id().toQString()}));
+        if (!property || property->hasKeyFrames() || property->hasExpression() ||
+            property->hasEnvelopes() || !mutationAllowed) {
+          finishEffectDrag(false);
+        } else {
+          drag.property = property;
+          drag.baseline = property->getValue();
+          const QString effectId = drag.effectId.toQString();
+          if (effectId == QStringLiteral("directional_glow") ||
+              effectId == QStringLiteral("white_balance") ||
+              effectId == QStringLiteral("effect.colorcorrection.tint")) {
+            if (const auto preset =
+                    drag.effect->editableProperty(QStringLiteral("Preset"))) {
+              drag.presetBaseline = preset->getValue();
+            }
+          }
+          drag.previewValue = drag.baseline;
+          updateEffectDragHandle(drag.baseline);
+          drag.lastX = event->position().x();
+          drag.accumulatedDelta = 0.0;
+          effectDragReadoutClock_.restart();
+          setFocus(Qt::MouseFocusReason);
+          setCursor(Qt::SizeHorCursor);
+        }
+        event->accept();
+        return;
+      }
+    }
     if (viewportNavigationActive() && event &&
         (event->button() == Qt::LeftButton ||
          event->button() == Qt::RightButton ||
@@ -5972,6 +6648,50 @@ protected:
   }
 
   void mouseMoveEvent(QMouseEvent *event) override {
+    if (effectDrag_ && effectDrag_->property) {
+      if (!effectDragTargetIsCurrent(*effectDrag_) ||
+          effectDrag_->property->getValue() != effectDrag_->previewValue ||
+          effectDrag_->property->hasKeyFrames() ||
+          effectDrag_->property->hasExpression() ||
+          effectDrag_->property->hasEnvelopes()) {
+        finishEffectDrag(false);
+      } else {
+        auto &drag = *effectDrag_;
+        const double currentX = event->position().x();
+        const double delta = currentX - drag.lastX;
+        drag.lastX = currentX;
+        double sensitivity = 1.0;
+        if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+          sensitivity *= 0.1;
+        }
+        if (event->modifiers().testFlag(Qt::ControlModifier)) {
+          sensitivity *= 10.0;
+        }
+        drag.accumulatedDelta += delta * sensitivity;
+        QVariant value = drag.baseline;
+        if (drag.accumulatedDelta != 0.0) {
+          const double draggedValue = drag.parameter.valueForDrag(
+              drag.baseline.toDouble(), drag.accumulatedDelta);
+          value = drag.property->getType() == ArtifactCore::PropertyType::Integer
+              ? QVariant(static_cast<int>(std::round(draggedValue)))
+              : QVariant(draggedValue);
+        }
+        if (value != drag.previewValue) {
+          const auto previousPreview = drag.previewValue;
+          writeEffectDragPreview(drag, value);
+          drag.previewValue = drag.property->getValue();
+          if (drag.previewValue != previousPreview &&
+              effectDragReadoutClock_.elapsed() >= 100) {
+            // Keep the live numeric readout at 10 Hz. The property and image
+            // preview still update for every changed pointer value.
+            updateEffectDragHandle(drag.previewValue);
+            effectDragReadoutClock_.restart();
+          }
+        }
+      }
+      event->accept();
+      return;
+    }
     if (event && handleViewportNavigationMouseLook(event->position())) {
       updateViewportCursor(event->position());
       event->accept();
@@ -6085,6 +6805,12 @@ protected:
   }
 
   void mouseReleaseEvent(QMouseEvent *event) override {
+    if (effectDrag_ && effectDrag_->property && event->button() == Qt::LeftButton) {
+      mouseMoveEvent(event);
+      finishEffectDrag(true);
+      event->accept();
+      return;
+    }
     if (viewportNavigationLooking_ && event &&
         (event->button() == Qt::LeftButton ||
          event->button() == Qt::RightButton ||
@@ -6618,6 +7344,11 @@ protected:
 
   void keyPressEvent(QKeyEvent *event) override {
     if (viewportNavigationActive() && handleViewportNavigationKeyPress(event)) {
+      return;
+    }
+    if (effectDrag_ && event->key() == Qt::Key_Escape) {
+      finishEffectDrag(false);
+      event->accept();
       return;
     }
     if (event && event->key() == Qt::Key_Escape && !event->isAutoRepeat()) {
@@ -11712,7 +12443,7 @@ public:
         owner,
         QStringLiteral("スクリーンショットを保存"),
         QStringLiteral("composition_screenshot.png"),
-        QStringLiteral("PNG Image (*.png);;JPEG Image (*.jpg *.jpeg);;OpenEXR (*.exr);;All Files (*.*)"),
+        screenshotImageFilter(),
         &selectedFilter);
     if (rawPath.isEmpty()) {
       return false;

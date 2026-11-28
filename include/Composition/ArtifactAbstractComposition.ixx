@@ -54,7 +54,6 @@ import Artifact.Effect.Abstract;
 export namespace Artifact {
 
  using namespace ArtifactCore;
- enum class AppendLayerToCompositionError {
  struct CompositionLocalFog {
    bool enabled = false;
    QVector3D minimum{-18.f, 0.f, -52.f};
@@ -66,6 +65,7 @@ export namespace Artifact {
    bool operator==(const CompositionLocalFog&) const = default;
  };
 
+ enum class AppendLayerToCompositionError {
   None = 0,
   CompositionNotFound,
   LayerNotFound,

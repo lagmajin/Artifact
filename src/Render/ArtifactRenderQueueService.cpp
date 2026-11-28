@@ -125,6 +125,7 @@ import IO.ImageExporter;
 import IO.VectorExport;
 import Image.ExportOptions;
 import Artifact.Composition.Abstract;
+import Core.ArtifactArray;
 import Artifact.Layer.Abstract;
 import Artifact.Render.Pipeline;
 import Artifact.Render.MotionBlurPass;
@@ -1592,7 +1593,8 @@ namespace Artifact
                                         ext == QLatin1String("png") || ext == QLatin1String("exr") ||
                                         ext == QLatin1String("tiff") || ext == QLatin1String("tif") ||
                                         ext == QLatin1String("jpg") || ext == QLatin1String("jpeg") ||
-                                        ext == QLatin1String("bmp");
+                                        ext == QLatin1String("bmp") || ext == QLatin1String("dpx") ||
+                                        ext == QLatin1String("hdr") || ext == QLatin1String("tga");
                 
                 if (isSequence) {
                     // シーケンスの場合、各フレームの存在をチェック
@@ -2780,6 +2782,12 @@ namespace Artifact
                 }
             }
 
+            size_t mark() const noexcept { return cursor; }
+
+            void rewind(const size_t savedCursor) noexcept {
+                cursor = std::min(savedCursor, resourceSlots.size());
+            }
+
             GpuMatteResourceSlot* acquire(bool requireComputeTarget) {
                 if (!renderer || size.isEmpty()) {
                     return nullptr;
@@ -3368,8 +3376,9 @@ namespace Artifact
                 QStringLiteral("parity=on"));
         }
 
-        // Reserved until conversion can overlap encoding with bounded buffers.
-        // Do not launch a per-frame async task and immediately wait for it.
+        // XPU P3: bounded video encode lookahead (opt-in, output-invariant).
+        // Omit the per-frame async task that is awaited immediately in the same
+        // iteration; the encode handoff below uses one dedicated thread instead.
         static bool xpuPipelineEnabled()
         {
             static const QVariant direct = xpuStartupOverride(
@@ -3380,6 +3389,179 @@ namespace Artifact
             return xpuSpecString().toLower().contains(
                 QStringLiteral("pipeline=on"));
         }
+
+        // XPU P3: bounded, order-preserving video encode lookahead.
+        // The consumer hands a finished frame to one dedicated encode thread and
+        // continues with the next frame, so RGBA conversion, sws scaling and
+        // encoding overlap the consumer's preview/progress work and the next
+        // frame handoff. Submission order stays identical to the sequential path
+        // and the queue depth is fixed, so memory does not grow with the range.
+        // Only backends that do not own thread-affine Qt objects may be used;
+        // see IVideoEncodeBackend::encodeOnWorkerThread().
+        class XpuVideoEncodePipeline {
+        public:
+            XpuVideoEncodePipeline(IVideoEncodeBackend* backend, int depth)
+                : backend_(backend),
+                  capacity_(static_cast<size_t>(
+                      std::clamp(depth, 1, kMaxSlots)))
+            {
+                worker_ = std::thread([this]() { run(); });
+            }
+
+            ~XpuVideoEncodePipeline()
+            {
+                abort();
+            }
+
+            XpuVideoEncodePipeline(const XpuVideoEncodePipeline&) = delete;
+            XpuVideoEncodePipeline& operator=(const XpuVideoEncodePipeline&) = delete;
+
+            // Blocks while the bounded queue is full. Returns false once the
+            // encode thread has reported a failure; no frame is accepted then.
+            bool submit(QImage&& image, int frame)
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                spaceCv_.wait(lock, [this]() {
+                    return failed_.load(std::memory_order_relaxed) ||
+                           stopping_ || queued_ < capacity_;
+                });
+                if (failed_.load(std::memory_order_relaxed) || stopping_) {
+                    return false;
+                }
+                Slot& slot = slots_[tail_];
+                slot.image = std::move(image);
+                slot.frame = frame;
+                tail_ = (tail_ + 1) % capacity_;
+                ++queued_;
+                dataCv_.notify_one();
+                return true;
+            }
+
+            // Drains every queued frame in order and joins the encode thread.
+            // Returns false and fills failureReason when an encode failed.
+            bool finish(QString* failureReason)
+            {
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    stopping_ = true;
+                }
+                dataCv_.notify_all();
+                if (worker_.joinable()) {
+                    worker_.join();
+                }
+                if (!failed_.load(std::memory_order_relaxed)) {
+                    return true;
+                }
+                if (failureReason) {
+                    std::lock_guard<std::mutex> lock(failureMutex_);
+                    *failureReason = failure_;
+                }
+                return false;
+            }
+
+            // Records the reason the encode thread stopped, for the consumer's
+            // early-exit path (abort() discards the queue but keeps the reason).
+            QString failureMessage() const
+            {
+                std::lock_guard<std::mutex> lock(failureMutex_);
+                return failure_;
+            }
+
+            // Discards queued frames and joins; used on cancel or when the
+            // consumer already failed, so no extra encoding work is done.
+            void abort()
+            {
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    stopping_ = true;
+                    aborting_ = true;
+                    for (Slot& slot : slots_) {
+                        slot.image = QImage();
+                        slot.frame = 0;
+                    }
+                    head_ = 0;
+                    tail_ = 0;
+                    queued_ = 0;
+                }
+                dataCv_.notify_all();
+                spaceCv_.notify_all();
+                if (worker_.joinable()) {
+                    worker_.join();
+                }
+            }
+
+        private:
+            static constexpr int kMaxSlots = 4;
+
+            struct Slot {
+                QImage image;
+                int frame = 0;
+            };
+
+            void run()
+            {
+                for (;;) {
+                    QImage image;
+                    int frame = 0;
+                    {
+                        std::unique_lock<std::mutex> lock(mutex_);
+                        dataCv_.wait(lock, [this]() {
+                            return queued_ > 0 || stopping_;
+                        });
+                        if (aborting_ || queued_ == 0) {
+                            return;
+                        }
+                        Slot& slot = slots_[head_];
+                        image = std::move(slot.image);
+                        frame = slot.frame;
+                        slot.image = QImage();
+                        head_ = (head_ + 1) % capacity_;
+                        --queued_;
+                    }
+                    spaceCv_.notify_one();
+
+                    QString message;
+                    bool encoded = false;
+                    try {
+                        encoded = backend_ && backend_->addFrame(
+                            image, frame, &message);
+                    } catch (...) {
+                        message = QStringLiteral(
+                            "Video encode threw (frame %1)").arg(frame);
+                    }
+                    if (encoded) {
+                        continue;
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(failureMutex_);
+                        if (!failed_.exchange(true, std::memory_order_relaxed)) {
+                            failure_ = message.trimmed().isEmpty()
+                                ? QStringLiteral(
+                                      "Video encoder rejected frame %1").arg(frame)
+                                : message;
+                        }
+                    }
+                    spaceCv_.notify_all();
+                    return;
+                }
+            }
+
+            IVideoEncodeBackend* backend_ = nullptr;
+            std::array<Slot, kMaxSlots> slots_{};
+            size_t capacity_ = 1;
+            size_t head_ = 0;
+            size_t tail_ = 0;
+            size_t queued_ = 0;
+            std::mutex mutex_;
+            mutable std::mutex failureMutex_;
+            std::condition_variable dataCv_;
+            std::condition_variable spaceCv_;
+            std::thread worker_;
+            std::atomic<bool> failed_{false};
+            bool stopping_ = false;
+            bool aborting_ = false;
+            QString failure_;
+        };
 
         // XPU P5: bench JSON（出力不変・opt-in）。ARTIFACT_XPU_BENCH=on で
         // temp/ArtifactStudio/xpu-bench/ に job summary を JSON で残す。
@@ -3404,6 +3586,7 @@ namespace Artifact
             int primaryGpuFrames, double primaryGpuMs,
             double primaryGpuAvgMs,
             bool mixed, bool asyncSeq, bool useGpuBackend,
+            bool videoPipelineActive,
             size_t parityCombined, bool parityOn,
             const QString& primaryGpuBackend,
             const std::vector<XpuGpuWorkerFrameCount>& gpuWorkerFrameCounts,
@@ -3445,6 +3628,9 @@ namespace Artifact
             obj.insert(QStringLiteral("primaryGpuAvgMs"), primaryGpuAvgMs);
             obj.insert(QStringLiteral("mixed"), mixed);
             obj.insert(QStringLiteral("asyncSeq"), asyncSeq);
+            obj.insert(QStringLiteral("videoPipeline"),
+                       videoPipelineActive ? QStringLiteral("lookahead")
+                                          : QStringLiteral("off"));
             obj.insert(QStringLiteral("backend"), useGpuBackend ? QStringLiteral("gpu") : QStringLiteral("cpu"));
             obj.insert(QStringLiteral("parity"), parityOn
                 ? QString::number(parityCombined, 16) : QStringLiteral("off"));
@@ -4660,6 +4846,18 @@ namespace Artifact
             composition->buildTimelineTransitionDrawPlan(
                 frameNumber, transitionEvaluations, transitionDrawSteps);
             const auto& layers = composition->allLayerRef();
+            struct TransitionSourceSurface {
+                QImage image;
+                QRectF localBounds;
+                ArtifactAbstractLayer* layer = nullptr;
+            };
+            std::array<TransitionSourceSurface, 2> transitionSourceSurfaces;
+            int capturedTransitionIndex = -1;
+            constexpr int transitionTileSize = 256;
+            static thread_local cv::Mat transitionLeftTile;
+            static thread_local cv::Mat transitionRightTile;
+            transitionLeftTile.create(transitionTileSize, transitionTileSize, CV_8UC4);
+            transitionRightTile.create(transitionTileSize, transitionTileSize, CV_8UC4);
             const ArtifactCameraLayer* activeCamera = nullptr;
             for (const auto& layer : layers) {
                 const auto camera = ArtifactCore::dynamicPointerCast<ArtifactCameraLayer>(layer);
@@ -4741,8 +4939,118 @@ namespace Artifact
             }
 
             for (const auto& drawStep : transitionDrawSteps) {
+                if (drawStep.kind ==
+                    CompositionTimelineTransitionDrawStep::Kind::TransitionComposite) {
+                    if (drawStep.evaluationIndex < 0 ||
+                        drawStep.evaluationIndex >=
+                            static_cast<qint32>(transitionEvaluations.size()) ||
+                        capturedTransitionIndex != drawStep.evaluationIndex) {
+                        continue;
+                    }
+                    const auto& evaluation =
+                        transitionEvaluations[drawStep.evaluationIndex];
+                    const auto& leftSource = transitionSourceSurfaces[0];
+                    const auto& rightSource = transitionSourceSurfaces[1];
+                    if (!leftSource.layer || !rightSource.layer) {
+                        transitionSourceSurfaces = {};
+                        capturedTransitionIndex = -1;
+                        continue;
+                    }
+
+                    const auto makeSourceToComposition = [](
+                        const TransitionSourceSurface& source) {
+                        const auto bounds = source.localBounds;
+                        const auto& transform = source.layer->getGlobalTransform();
+                        const double scaleX = source.image.width() > 0
+                            ? bounds.width() / source.image.width() : 1.0;
+                        const double scaleY = source.image.height() > 0
+                            ? bounds.height() / source.image.height() : 1.0;
+                        const cv::Matx23d sourceToComposition(
+                            transform.m11() * scaleX,
+                            transform.m21() * scaleY,
+                            transform.m11() * bounds.x() +
+                                transform.m21() * bounds.y() + transform.m31(),
+                            transform.m12() * scaleX,
+                            transform.m22() * scaleY,
+                            transform.m12() * bounds.x() +
+                                transform.m22() * bounds.y() + transform.m32());
+                        return sourceToComposition;
+                    };
+
+                    const auto leftTransform = makeSourceToComposition(leftSource);
+                    const auto rightTransform = makeSourceToComposition(rightSource);
+                    const auto leftImage = !leftSource.image.isNull() &&
+                            leftSource.image.format() == QImage::Format_ARGB32_Premultiplied
+                        ? leftSource.image
+                        : leftSource.image.convertToFormat(
+                              QImage::Format_ARGB32_Premultiplied);
+                    const auto rightImage = !rightSource.image.isNull() &&
+                            rightSource.image.format() == QImage::Format_ARGB32_Premultiplied
+                        ? rightSource.image
+                        : rightSource.image.convertToFormat(
+                              QImage::Format_ARGB32_Premultiplied);
+                    const float progress = evaluation.hardCut
+                        ? (evaluation.progress < 0.5 ? 0.0f : 1.0f)
+                        : static_cast<float>(evaluation.progress);
+                    const auto blendMode = ArtifactCore::toBlendMode(
+                        leftSource.layer->layerBlendType());
+                    bool compositeSucceeded = true;
+                    painter.end();
+                    for (int tileY = 0; tileY < compH && compositeSucceeded;
+                         tileY += transitionTileSize) {
+                        for (int tileX = 0; tileX < compW; tileX += transitionTileSize) {
+                            const int tileWidth = std::min(
+                                transitionTileSize, compW - tileX);
+                            const int tileHeight = std::min(
+                                transitionTileSize, compH - tileY);
+                            transitionLeftTile.setTo(cv::Scalar(0, 0, 0, 0));
+                            transitionRightTile.setTo(cv::Scalar(0, 0, 0, 0));
+                            const auto renderTile = [tileX, tileY, tileWidth,
+                                                     tileHeight,
+                                                     tileSide = transitionTileSize](
+                                const QImage& sourceImage,
+                                const cv::Matx23d& sourceTransform,
+                                cv::Mat& output) {
+                                if (sourceImage.isNull()) return;
+                                cv::Mat sourceView(
+                                    sourceImage.height(), sourceImage.width(),
+                                    CV_8UC4,
+                                    const_cast<uchar*>(sourceImage.constBits()),
+                                    static_cast<std::size_t>(
+                                        sourceImage.bytesPerLine()));
+                                cv::Matx23d tileTransform = sourceTransform;
+                                tileTransform(0, 2) -= tileX;
+                                tileTransform(1, 2) -= tileY;
+                                cv::warpAffine(
+                                    sourceView, output, tileTransform,
+                                    cv::Size(tileSide, tileSide), cv::INTER_LINEAR,
+                                    cv::BORDER_CONSTANT, cv::Scalar(0, 0, 0, 0));
+                            };
+                            renderTile(leftImage, leftTransform, transitionLeftTile);
+                            renderTile(rightImage, rightTransform, transitionRightTile);
+                            compositeSucceeded = SoftwareRender::blendCrossfadeTile(
+                                canvas, transitionLeftTile.ptr<std::uint8_t>(),
+                                transitionLeftTile.step,
+                                transitionRightTile.ptr<std::uint8_t>(),
+                                transitionRightTile.step, tileX, tileY,
+                                tileWidth, tileHeight, progress,
+                                leftSource.layer->opacity(),
+                                rightSource.layer->opacity(), blendMode);
+                        }
+                    }
+                    painter.begin(&canvas);
+                    painter.setRenderHint(QPainter::Antialiasing, true);
+                    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+                    transitionSourceSurfaces = {};
+                    capturedTransitionIndex = -1;
+                    if (!compositeSucceeded) {
+                        // Keep the frame deterministic if a tile contract fails.
+                        // The source layers stay omitted rather than being
+                        // composited twice at their natural stack positions.
+                    }
+                    continue;
+                }
                 if (drawStep.kind != CompositionTimelineTransitionDrawStep::Kind::Layer) {
-                    // Reserved for the A/B temporary composite (P2/P3).
                     continue;
                 }
                 if (drawStep.layerIndex < 0 ||
@@ -4750,6 +5058,15 @@ namespace Artifact
                     continue;
                 }
                 const auto& layer = layers[drawStep.layerIndex];
+                const bool transitionSourceStep =
+                    drawStep.evaluationIndex >= 0 &&
+                    drawStep.evaluationIndex <
+                        static_cast<qint32>(transitionEvaluations.size());
+                if (transitionSourceStep &&
+                    capturedTransitionIndex != drawStep.evaluationIndex) {
+                    transitionSourceSurfaces = {};
+                    capturedTransitionIndex = drawStep.evaluationIndex;
+                }
                 if (!shouldRenderLayer(layer) || !layer->isVisible() ||
                     !layer->isActiveAt(currentPos)) {
                     continue;
@@ -4776,6 +5093,22 @@ namespace Artifact
                     matteReferences.end());
                 surface = applyLayerMatteReferencesToSurface(
                     surface, matteReferences, softwareMatteSources);
+
+                if (transitionSourceStep) {
+                    const auto& evaluation =
+                        transitionEvaluations[drawStep.evaluationIndex];
+                    const int sourceIndex = drawStep.layerIndex ==
+                            evaluation.leftLayerStackIndex ? 0 :
+                        drawStep.layerIndex == evaluation.rightLayerStackIndex ? 1 : -1;
+                    if (sourceIndex >= 0) {
+                        transitionSourceSurfaces[sourceIndex].image =
+                            std::move(surface);
+                        transitionSourceSurfaces[sourceIndex].localBounds =
+                            surfaceLocalBounds;
+                        transitionSourceSurfaces[sourceIndex].layer = layer.get();
+                    }
+                    continue;
+                }
 
                 const QSize layerSize(surface.size());
                 if (!surfaceLocalBounds.isValid() ||
@@ -4959,6 +5292,15 @@ namespace Artifact
             comp->buildTimelineTransitionDrawPlan(
                 job.startFrame, legacyGpuEvaluations, legacyGpuDrawSteps);
             const ArtifactCore::FramePosition currentPos(job.startFrame);
+            static thread_local ArtifactCore::ArtifactArray<
+                CompositionTimelineTransitionEvaluation> transitionEvaluations;
+            const auto requiredTransitionCapacity = static_cast<std::size_t>(
+                comp->timelineTransitionCount());
+            if (transitionEvaluations.capacity() < requiredTransitionCapacity) {
+                transitionEvaluations.reserve(requiredTransitionCapacity);
+            }
+            comp->evaluateTimelineTransitionsAtFrame(
+                job.startFrame, transitionEvaluations);
             const bool hasSoloLayer = std::any_of(
                 layers.begin(), layers.end(), [](const auto& layer) {
                     return layer && layer->isSolo();
@@ -5037,7 +5379,19 @@ namespace Artifact
                         continue;
                     }
                     layer->goToFrame(job.startFrame);
-                    drawLayerForCompositionView(layer.get(), gpuRenderer_.get(), 1.0f, nullptr,
+                    const bool transitionSource =
+                        CompositionTimelineTransitionEvaluation::
+                            containsSourceLayer(transitionEvaluations,
+                                                layer->idView());
+                    const float opacity = transitionSource
+                        ? static_cast<float>(layer->opacity()) *
+                              static_cast<float>(
+                                  CompositionTimelineTransitionEvaluation::
+                                      combinedOpacityMultiplierForLayer(
+                                          transitionEvaluations,
+                                          layer->idView()))
+                        : 1.0f;
+                    drawLayerForCompositionView(layer.get(), gpuRenderer_.get(), opacity, nullptr,
                                             &surfaceCache, &gpuTextureCacheManager,
                                             job.startFrame, true, DetailLevel::High,
                                             nullptr, &matteSourceImages);
@@ -6296,6 +6650,7 @@ namespace Artifact
             const int count = queueManager.jobCount();
             QList<ArtifactRenderJob> expanded;
             expanded.reserve(count);
+            bool replacedSelectedRanges = false;
             const auto rangeOutputPath = [](const QString& path, int start, int end) {
                 const QFileInfo info(path);
                 const QString base = info.completeBaseName().isEmpty()
@@ -6320,13 +6675,7 @@ namespace Artifact
                     // frame zero. Validate the half-open interval itself and
                     // let the composition range clamp it later.
                     if (range.second <= range.first) continue;
-                    if (!normalizedRanges.isEmpty() &&
-                        range.first <= normalizedRanges.last().second) {
-                        normalizedRanges.last().second = std::max(
-                            normalizedRanges.last().second, range.second);
-                    } else {
-                        normalizedRanges.append(range);
-                    }
+                    normalizedRanges.append(range);
                 }
                 std::sort(normalizedRanges.begin(), normalizedRanges.end(),
                           [](const auto& left, const auto& right) {
@@ -6358,13 +6707,14 @@ namespace Artifact
                     rangeJob.progress = 0;
                     expanded.append(rangeJob);
                     ++appendedRanges;
+                    replacedSelectedRanges = true;
                 }
                 if (appendedRanges == 0) {
                     expanded.append(job);
                 }
             }
 
-            if (expanded.size() == count) return;
+            if (!replacedSelectedRanges) return;
             queueManager.removeAllJobs();
             for (const auto& job : expanded) queueManager.addJob(job);
         }
@@ -6575,7 +6925,13 @@ namespace Artifact
             normalizedCodec == QStringLiteral("pcm_s24le") ||
             normalizedCodec == QStringLiteral("aac") ||
             normalizedCodec == QStringLiteral("mp3");
-        const bool codecAllowed = supportedCodec || supportedAudioCodec;
+        // 画像連番はコーデック名をコンテナ名から自動設定するため、
+        // コーデック一覧での検証は動画・音声ジョブに限定する。
+        const bool imageSequenceOutput =
+            isImageSequenceContainer(outputFormat) ||
+            outputFormat == QStringLiteral("svg");
+        const bool codecAllowed = imageSequenceOutput || supportedCodec ||
+            supportedAudioCodec;
         if (!codecAllowed && !externalRendererConfigured) {
             result.addDiagnostic(makePreflightDiagnostic(
                 ArtifactCore::DiagnosticSeverity::Error,
@@ -7355,6 +7711,37 @@ namespace Artifact
             }
             snap.composition->buildTimelineTransitionDrawPlan(
                 snap.frameNumber, gpuTransitionEvaluations, gpuTransitionDrawSteps);
+            if (!gpuTransitionEvaluations.isEmpty()) {
+                bool hasTransitionSourceMatte = false;
+                for (const auto& evaluation : gpuTransitionEvaluations) {
+                    for (const qint32 sourceIndex : {
+                             evaluation.leftLayerStackIndex,
+                             evaluation.rightLayerStackIndex}) {
+                        if (sourceIndex >= 0 && sourceIndex < gpuLayers.size() &&
+                            gpuLayers[sourceIndex]) {
+                            const auto references =
+                                gpuLayers[sourceIndex]->matteReferences();
+                            hasTransitionSourceMatte = hasTransitionSourceMatte ||
+                                std::any_of(
+                                    references.begin(), references.end(),
+                                    [](const LayerMatteReference& reference) {
+                                        return reference.enabled &&
+                                            !reference.sourceLayerId.isNil();
+                                    });
+                        }
+                    }
+                }
+                if (snap.job.multiChannelExportEnabled ||
+                    snap.job.deepExportEnabled || hasReveal ||
+                    hasTransitionSourceMatte) {
+                    failureReason = QStringLiteral(
+                        "GPU final transition compositing currently requires "
+                        "Beauty output without AOV/Deep, Reveal, or source mattes");
+                    return false;
+                }
+            }
+            const bool hasTimelineTransitions =
+                !gpuTransitionEvaluations.isEmpty();
             const ArtifactCore::FramePosition gpuPos(snap.frameNumber);
             const bool hasSoloGpuLayer = std::any_of(
                 gpuLayers.begin(), gpuLayers.end(), [](const auto& layer) {
@@ -7471,12 +7858,15 @@ namespace Artifact
                     fogModel = model;
                 }
             }
-            if (hasReveal || velocityTargetRequested || fogModel) {
+            if (hasReveal || velocityTargetRequested || hasTimelineTransitions ||
+                fogModel) {
                 const auto context = renderer->immediateContext();
                 RenderPipeline::AuxiliaryTargetRequest auxiliaryTargets;
                 auxiliaryTargets.velocity = velocityTargetRequested;
                 auxiliaryTargets.motionBlurScratch =
                     beautyMotionBlurRequested;
+                auxiliaryTargets.timelineTransition =
+                    hasTimelineTransitions;
                 if (!context || !revealPipeline.initialize(renderer->device(),
                     static_cast<Diligent::Uint32>(rendererWidth), static_cast<Diligent::Uint32>(rendererHeight),
                     Diligent::TEX_FORMAT_RGBA16_FLOAT, auxiliaryTargets) ||
@@ -7501,17 +7891,37 @@ namespace Artifact
                 }
             }
             QHash<ArtifactCore::Id, QImage> matteSourceImages;
+            static thread_local ArtifactCore::ArtifactArray<
+                CompositionTimelineTransitionEvaluation> transitionEvaluations;
+            const auto requiredTransitionCapacity = static_cast<std::size_t>(
+                snap.composition->timelineTransitionCount());
+            if (transitionEvaluations.capacity() < requiredTransitionCapacity) {
+                transitionEvaluations.reserve(requiredTransitionCapacity);
+            }
+            snap.composition->evaluateTimelineTransitionsAtFrame(
+                snap.frameNumber, transitionEvaluations);
             const auto drawQueueGpuLayer = [&](
                 ArtifactAbstractLayer* layer,
-                const QHash<ArtifactCore::Id, QImage>* matteImages) {
+                const QHash<ArtifactCore::Id, QImage>* matteImages,
+                bool applyTransitionOpacity) {
                 if (!layer) return;
                 if (has3DCamera) {
                     renderer->set3DCameraMatrices(cameraView, cameraProjection);
                     renderer->setPrevious3DCameraMatrices(
                         previousCameraView, previousCameraProjection);
                 }
+                const bool transitionSource = applyTransitionOpacity &&
+                    CompositionTimelineTransitionEvaluation::containsSourceLayer(
+                        transitionEvaluations, layer->idView());
+                const float opacity = transitionSource
+                    ? static_cast<float>(layer->opacity()) *
+                          static_cast<float>(
+                              CompositionTimelineTransitionEvaluation::
+                                  combinedOpacityMultiplierForLayer(
+                                      transitionEvaluations, layer->idView()))
+                    : 1.0f;
                 drawLayerForCompositionView(
-                    layer, renderer, 1.0f, nullptr,
+                    layer, renderer, opacity, nullptr,
                     snap.gpuSurfaceCache, snap.gpuTextureCacheManager,
                     snap.frameNumber, true, DetailLevel::High, nullptr,
                     matteImages);
@@ -7639,7 +8049,7 @@ namespace Artifact
                         renderer->setClearColor(FloatColor{0.0f, 0.0f, 0.0f, 0.0f});
                         renderer->clear();
                         sourceLayer->goToFrame(snap.frameNumber);
-                        drawQueueGpuLayer(sourceLayer.get(), nullptr);
+                        drawQueueGpuLayer(sourceLayer.get(), nullptr, false);
                         renderer->flush();
                         renderer->popRenderTarget();
                         matteSourceGpuViews.insert(matteRef.sourceLayerId, sourceSRV);
@@ -7647,10 +8057,195 @@ namespace Artifact
                 }
             }
 
-            for (const auto& layer : gpuLayers) {
+            auto* mainRenderTarget = renderer->layerRenderTargetView();
+            if (hasTimelineTransitions && !mainRenderTarget) {
+                failureReason = QStringLiteral(
+                    "GPU render target is unavailable for timeline transitions");
+                return false;
+            }
+            std::array<Diligent::ITextureView*, 2> transitionSourceViews{};
+            std::array<float, 2> transitionSourceOpacities{1.0f, 1.0f};
+            size_t transitionResourceMark = 0;
+            for (const auto& drawStep : gpuTransitionDrawSteps) {
+                if (drawStep.kind ==
+                    CompositionTimelineTransitionDrawStep::Kind::TransitionComposite) {
+                    if (drawStep.evaluationIndex < 0 ||
+                        drawStep.evaluationIndex >= static_cast<qint32>(
+                            gpuTransitionEvaluations.size())) {
+                        continue;
+                    }
+                    const auto& evaluation =
+                        gpuTransitionEvaluations[drawStep.evaluationIndex];
+                    const int leftIndex = evaluation.leftLayerStackIndex;
+                    if (leftIndex < 0 || leftIndex >= gpuLayers.size() ||
+                        !gpuLayers[leftIndex]) {
+                        transitionSourceViews = {};
+                        continue;
+                    }
+                    if (!revealPipeline.hasTimelineTransitionTargets() ||
+                        !gpuMattePipelineReady ||
+                        !revealPipeline.transitionLeftUAV() ||
+                        !revealPipeline.transitionRightUAV() ||
+                        !revealPipeline.transitionLeftSRV() ||
+                        !revealPipeline.transitionRightSRV() ||
+                        !revealPipeline.transitionOutputUAV() ||
+                        !revealPipeline.transitionOutputSRV() ||
+                        !revealPipeline.accumSRV() ||
+                        !revealPipeline.tempUAV()) {
+                        failureReason = QStringLiteral(
+                            "GPU timeline transition targets are unavailable");
+                        return false;
+                    }
+                    if (!transitionSourceViews[0] ||
+                        !transitionSourceViews[1]) {
+                        if (snap.gpuMatteResourcePool) {
+                            snap.gpuMatteResourcePool->rewind(
+                                transitionResourceMark);
+                        }
+                        continue;
+                    }
+
+                    const float progress = evaluation.hardCut
+                        ? (evaluation.progress < 0.5 ? 0.0f : 1.0f)
+                        : static_cast<float>(evaluation.progress);
+                    ArtifactCore::ComputeRegion transitionRegion;
+                    transitionRegion.width = static_cast<Diligent::Uint32>(
+                        rendererWidth);
+                    transitionRegion.height = static_cast<Diligent::Uint32>(
+                        rendererHeight);
+                    renderer->flush();
+                    renderer->unbindColorTargetsForCompute();
+                    if (!renderer->convertLayerToFloat(
+                            gpuMattePipeline, transitionSourceViews[0],
+                            revealPipeline.transitionLeftUAV(),
+                            static_cast<Diligent::Uint32>(rendererWidth),
+                            static_cast<Diligent::Uint32>(rendererHeight)) ||
+                        !renderer->convertLayerToFloat(
+                            gpuMattePipeline, transitionSourceViews[1],
+                            revealPipeline.transitionRightUAV(),
+                            static_cast<Diligent::Uint32>(rendererWidth),
+                            static_cast<Diligent::Uint32>(rendererHeight)) ||
+                        !renderer->crossfadeLayers(
+                            gpuMattePipeline,
+                            revealPipeline.transitionLeftSRV(),
+                            revealPipeline.transitionRightSRV(),
+                            revealPipeline.transitionOutputUAV(), progress,
+                            transitionRegion,
+                            transitionSourceOpacities[0],
+                            transitionSourceOpacities[1])) {
+                        failureReason = QStringLiteral(
+                            "GPU timeline transition crossfade dispatch failed");
+                        return false;
+                    }
+
+                    auto* destinationSRV = renderer->layerTextureView();
+                    if (!destinationSRV) {
+                        failureReason = QStringLiteral(
+                            "GPU timeline transition destination is not sampleable");
+                        return false;
+                    }
+                    const auto topLeft = renderer->viewportToCanvas({0.0f, 0.0f});
+                    const auto bottomRight = renderer->viewportToCanvas(
+                        {static_cast<float>(rendererWidth),
+                         static_cast<float>(rendererHeight)});
+                    if (!renderer->convertLayerToFloat(
+                            gpuMattePipeline, destinationSRV,
+                            revealPipeline.accumUAV(),
+                            static_cast<Diligent::Uint32>(rendererWidth),
+                            static_cast<Diligent::Uint32>(rendererHeight)) ||
+                        !renderer->blendLayers(
+                            gpuMattePipeline,
+                            revealPipeline.transitionOutputSRV(),
+                            revealPipeline.accumSRV(),
+                            revealPipeline.tempUAV(),
+                            ArtifactCore::toBlendMode(
+                                gpuLayers[leftIndex]->layerBlendType()),
+                            1.0f, transitionRegion)) {
+                        renderer->setOverrideRTV(mainRenderTarget);
+                        failureReason = QStringLiteral(
+                            "GPU timeline transition stack blend failed");
+                        return false;
+                    }
+                    revealPipeline.swapAccumAndTemp();
+
+                    renderer->setOverrideRTV(mainRenderTarget);
+                    renderer->clearRenderTarget(
+                        mainRenderTarget,
+                        FloatColor{0.0f, 0.0f, 0.0f, 0.0f});
+                    renderer->drawSprite(
+                        topLeft.x, topLeft.y, bottomRight.x - topLeft.x,
+                        bottomRight.y - topLeft.y,
+                        revealPipeline.accumSRV(), 1.0f);
+                    renderer->flush();
+                    if (snap.gpuMatteResourcePool) {
+                        snap.gpuMatteResourcePool->rewind(
+                            transitionResourceMark);
+                    }
+                    transitionSourceViews = {};
+                    continue;
+                }
+                if (drawStep.kind !=
+                        CompositionTimelineTransitionDrawStep::Kind::Layer ||
+                    drawStep.layerIndex < 0 ||
+                    drawStep.layerIndex >= gpuLayers.size()) {
+                    continue;
+                }
+                const auto& layer = gpuLayers[drawStep.layerIndex];
                 if (!shouldRenderGpuLayer(layer) || !layer->isVisible() ||
                     !layer->isActiveAt(gpuPos)) continue;
                 layer->goToFrame(snap.frameNumber);
+                const bool transitionSourceStep =
+                    drawStep.evaluationIndex >= 0 &&
+                    drawStep.evaluationIndex < static_cast<qint32>(
+                        gpuTransitionEvaluations.size());
+                if (transitionSourceStep) {
+                    const auto& evaluation =
+                        gpuTransitionEvaluations[drawStep.evaluationIndex];
+                    const bool isLeft = drawStep.layerIndex ==
+                        evaluation.leftLayerStackIndex;
+                    const bool isRight = drawStep.layerIndex ==
+                        evaluation.rightLayerStackIndex;
+                    if (!isLeft && !isRight) {
+                        continue;
+                    }
+                    if (!revealPipeline.hasTimelineTransitionTargets()) {
+                        failureReason = QStringLiteral(
+                            "GPU timeline transition targets were not initialized");
+                        return false;
+                    }
+                    if (isLeft) {
+                        transitionSourceViews = {};
+                        transitionSourceOpacities = {1.0f, 1.0f};
+                        transitionResourceMark = snap.gpuMatteResourcePool
+                            ? snap.gpuMatteResourcePool->mark() : 0;
+                    }
+                    auto* sourceResources = snap.gpuMatteResourcePool
+                        ? snap.gpuMatteResourcePool->acquire(false)
+                        : nullptr;
+                    void* sourceTarget = sourceResources
+                        ? sourceResources->colorTarget : nullptr;
+                    void* sourceDepth = sourceResources
+                        ? sourceResources->depthTarget : nullptr;
+                    auto* sourceSRV = renderer->offscreenTextureShaderResourceView(
+                        sourceTarget);
+                    if (!sourceTarget || !sourceDepth || !sourceSRV) {
+                        failureReason = QStringLiteral(
+                            "GPU timeline transition source target is unavailable");
+                        return false;
+                    }
+                    renderer->flush();
+                    renderer->pushRenderTarget(sourceTarget, sourceDepth);
+                    renderer->setClearColor(
+                        FloatColor{0.0f, 0.0f, 0.0f, 0.0f});
+                    renderer->clear();
+                    drawQueueGpuLayer(layer.get(), nullptr, false);
+                    renderer->flush();
+                    renderer->popRenderTarget();
+                    const int sourceIndex = isLeft ? 0 : 1;
+                    transitionSourceViews[sourceIndex] = sourceSRV;
+                    transitionSourceOpacities[sourceIndex] = layer->opacity();
+                    continue;
+                }
                 std::vector<LayerMatteReference> gpuMatteRefs;
                 const auto matteReferences = layer->matteReferences();
                 gpuMatteRefs.reserve(matteReferences.size());
@@ -7706,7 +8301,7 @@ namespace Artifact
                         renderer->pushRenderTarget(layerTarget, layerDepth);
                         renderer->setClearColor(FloatColor{0.0f, 0.0f, 0.0f, 0.0f});
                         renderer->clear();
-                        drawQueueGpuLayer(layer.get(), nullptr);
+                        drawQueueGpuLayer(layer.get(), nullptr, false);
                         renderer->flush();
                         renderer->popRenderTarget();
 
@@ -7793,7 +8388,7 @@ namespace Artifact
                     renderer->flush();
                     renderer->pushRenderTarget(revealPipeline.layerRTV(), nullptr);
                     renderer->setClearColor(FloatColor{0,0,0,0}); renderer->clear();
-                    drawQueueGpuLayer(layer.get(), &matteSourceImages);
+                    drawQueueGpuLayer(layer.get(), &matteSourceImages, true);
                     renderer->flush(); renderer->popRenderTarget();
                     renderer->unbindColorTargetsForCompute();
                     const QRectF bounds = layer->localBounds();
@@ -7887,7 +8482,8 @@ namespace Artifact
                         return false;
                     }
                     renderer->clearDepthRenderTarget(depthDSV, 1.f);
-                    drawQueueGpuLayer(layer.get(), &matteSourceImages);
+                    drawQueueGpuLayer(layer.get(), &matteSourceImages,
+                                      hasTimelineTransitions);
                     renderer->flush();
                     renderer->popRenderTarget();
                     if (hasFogShadow)
@@ -7916,7 +8512,8 @@ namespace Artifact
                     renderer->flush();
                     continue;
                 }
-                drawQueueGpuLayer(layer.get(), &matteSourceImages);
+                drawQueueGpuLayer(layer.get(), &matteSourceImages,
+                                  hasTimelineTransitions);
             }
             renderer->flush();
             if (velocityTargetRequested) {
@@ -9340,10 +9937,28 @@ namespace Artifact
         };
 
         // Consumer loop (shared by both paths; start may be checkpoint-adjusted)
+        // XPU P3: bounded encode lookahead (opt-in). Only backends that do not
+        // own thread-affine Qt objects may encode on the dedicated worker; the
+        // ffmpeg.exe pipe backend keeps the synchronous path because QProcess
+        // belongs to the thread that created it.
         const bool xpuPipelineRequested = isVideo && xpuPipelineEnabled();
+        std::unique_ptr<XpuVideoEncodePipeline> xpuEncodePipeline;
         if (xpuPipelineRequested) {
-            qWarning() << "[RenderQueue] XPU video pipeline requested but not active; "
-                          "the current consumer has no overlapped conversion stage";
+            if (!videoBackend) {
+                qWarning() << "[RenderQueue] XPU video pipeline requested without "
+                              "an encoder backend; using the synchronous path";
+            } else if (!videoBackend->encodeOnWorkerThread()) {
+                qWarning() << "[RenderQueue] XPU video pipeline requested but the "
+                              "selected encoder backend is thread-affine; using "
+                              "synchronous encode";
+            } else {
+                constexpr int kXpuPipelineDepth = 2;
+                xpuEncodePipeline = std::make_unique<XpuVideoEncodePipeline>(
+                    videoBackend, kXpuPipelineDepth);
+                qInfo() << "[RenderQueue] XPU video pipeline active"
+                        << "job=" << jobIndex
+                        << "depth=" << kXpuPipelineDepth;
+            }
         }
         for (int f = consumerStartF; f < endF; ++f) {
             FrameRenderOutput frameOutput;
@@ -9504,13 +10119,24 @@ namespace Artifact
             }
 
             if (isVideo) {
+                const QSize encodeSize = qimg.size();
+                const int encodeFormat = static_cast<int>(qimg.format());
+                const char* encodePipelineLabel = xpuEncodePipeline
+                    ? "lookahead" : "off";
                 qCDebug(renderQueueFrameLog)
                     << "[EncodeSession][Frame] encode begin"
                     << "job=" << jobIndex
                     << "frame=" << f
-                    << "size=" << qimg.size()
-                    << "pipeline=off";
-                const bool encodeOk = videoBackend->addFrame(qimg, f, &failureReason);
+                    << "size=" << encodeSize
+                    << "pipeline=" << encodePipelineLabel;
+                bool encodeOk = true;
+                if (xpuEncodePipeline) {
+                    // Handoff only. The encode thread reports the failure in
+                    // finish(); submit() returns false once it has failed.
+                    encodeOk = xpuEncodePipeline->submit(std::move(qimg), f);
+                } else {
+                    encodeOk = videoBackend->addFrame(qimg, f, &failureReason);
+                }
                 if (qEnvironmentVariableIsSet(
                         "ARTIFACT_UI_TEST_TEXT_ANIMATION_VIDEO")) {
                     const QString reportPath = qEnvironmentVariable(
@@ -9523,12 +10149,19 @@ namespace Artifact
                     }
                 }
                 if (!encodeOk) {
+                    if (xpuEncodePipeline) {
+                        const QString pipelineError =
+                            xpuEncodePipeline->failureMessage();
+                        if (!pipelineError.trimmed().isEmpty()) {
+                            failureReason = pipelineError;
+                        }
+                    }
                     qWarning() << "[EncodeSession][Frame] encoder rejected frame"
                                << "job=" << jobIndex
                                << "frame=" << f
-                               << "size=" << qimg.size()
-                               << "format=" << static_cast<int>(qimg.format())
-                               << "pipeline=off"
+                               << "size=" << encodeSize
+                               << "format=" << encodeFormat
+                               << "pipeline=" << encodePipelineLabel
                                << "reason=" << failureReason;
                     ArtifactCore::Logger::instance()->flushFile();
                     success.store(false, std::memory_order_relaxed);
@@ -9717,6 +10350,22 @@ namespace Artifact
             }, Qt::QueuedConnection);
         }
 
+        // XPU P3: stop the encode lookahead before producers are released.
+        // A successful run drains every queued frame in order; an early exit
+        // (cancel/encoder/consumer failure) discards them instead of encoding
+        // frames the job no longer needs.
+        if (xpuEncodePipeline) {
+            if (success.load(std::memory_order_relaxed)) {
+                QString pipelineFailure;
+                if (!xpuEncodePipeline->finish(&pipelineFailure)) {
+                    success.store(false, std::memory_order_relaxed);
+                    failureReason = pipelineFailure;
+                }
+            } else {
+                xpuEncodePipeline->abort();
+            }
+        }
+
         // 消費者ループが早期終了（エンコード失敗・キャンセル等）した場合、
         // 出力バッファ満杯で待機しているプロデューサを解放する。これが無いと
         // worker.join() が返らず、ジョブが進行しないまま shutdown まで固まる。
@@ -9880,6 +10529,8 @@ namespace Artifact
                      << "cpuScheduler="
                      << (useXpuMixed ? "sharedTbbArena" : "none")
                      << "asyncSeq=" << xpuAsyncSequence
+                     << "videoPipeline="
+                     << (xpuEncodePipeline ? "lookahead" : "off")
                      << "backend=" << (useGpuBackend ? "gpu" : "cpu")
                      << "parity=" << (xpuDoParity
                          ? QString::number(xpuParityCombined, 16)
@@ -9893,6 +10544,7 @@ namespace Artifact
                     primaryGpuAdapterId, primaryGpuN,
                     primaryGpuMs, primaryGpuAvgMs,
                     useXpuMixed, xpuAsyncSequence, useGpuBackend,
+                    xpuEncodePipeline != nullptr,
                     xpuParityCombined, xpuDoParity, primaryGpuBackend,
                     gpuWorkerFrameCounts, xpuPlan);
             }

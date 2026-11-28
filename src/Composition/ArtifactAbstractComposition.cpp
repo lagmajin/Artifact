@@ -5072,6 +5072,31 @@ ArtifactAbstractComposition::getEffect(const UniString& effectID) const
  {
   return impl_ ? impl_->revision_ : 0;
  }
+
+CompositionLocalFog ArtifactAbstractComposition::localFog() const
+{
+    return impl_->localFog_;
+}
+
+void ArtifactAbstractComposition::setLocalFog(const CompositionLocalFog& fog)
+{
+    const auto finite = [](const QVector3D& value) {
+        return std::isfinite(value.x()) && std::isfinite(value.y()) &&
+               std::isfinite(value.z());
+    };
+    if (!finite(fog.minimum) || !finite(fog.maximum) || !finite(fog.tint) ||
+        fog.minimum.x() >= fog.maximum.x() ||
+        fog.minimum.y() >= fog.maximum.y() ||
+        fog.minimum.z() >= fog.maximum.z() || !std::isfinite(fog.density) ||
+        fog.density < 0.0f || !std::isfinite(fog.windSpeed)) {
+        return;
+    }
+    if (impl_->localFog_ == fog) {
+        return;
+    }
+    impl_->localFog_ = fog;
+    Q_EMIT changed();
+}
  
  void ArtifactAbstractComposition::setFramePosition(const FramePosition& position)
  {
@@ -5401,27 +5426,6 @@ bool ArtifactAbstractComposition::bakeLayerComponentSimulation(
         if (runtime != previousRuntime.cend()) {
           layer->restoreComponentRuntimeSnapshot(*runtime);
         }
- CompositionLocalFog ArtifactAbstractComposition::localFog() const
- {
-  return impl_->localFog_;
- }
-
- void ArtifactAbstractComposition::setLocalFog(const CompositionLocalFog& fog)
- {
-  const auto finite = [](const QVector3D& v) {
-    return std::isfinite(v.x()) && std::isfinite(v.y()) && std::isfinite(v.z());
-  };
-  if (!finite(fog.minimum) || !finite(fog.maximum) || !finite(fog.tint) ||
-      fog.minimum.x() >= fog.maximum.x() || fog.minimum.y() >= fog.maximum.y() ||
-      fog.minimum.z() >= fog.maximum.z() || !std::isfinite(fog.density) || fog.density < 0.f ||
-      !std::isfinite(fog.windSpeed))
-    return;
-  if (impl_->localFog_ == fog)
-    return;
-  impl_->localFog_ = fog;
-  Q_EMIT changed();
- }
-
         const auto state = previousSession.statesByLayerId.constFind(
             layer->id().toString());
         if (previousSession.valid &&
@@ -7663,56 +7667,42 @@ void ArtifactAbstractComposition::buildTimelineTransitionDrawPlan(
 
     int cursor = 0;
     for (int layerIndex = 0; layerIndex < layerCount; ++layerIndex) {
-        if (useStableOrder) {
+        if (useStableOrder && canMoveSources) {
             while (cursor < orderedCount &&
                    evaluations[ordered[cursor]].insertionIndex < layerIndex) {
                 ++cursor;
             }
             while (cursor < orderedCount &&
                    evaluations[ordered[cursor]].insertionIndex == layerIndex) {
-                CompositionTimelineTransitionDrawStep step;
-                step.kind = CompositionTimelineTransitionDrawStep::Kind::TransitionComposite;
-                step.layerIndex = layerIndex;
-                step.evaluationIndex = ordered[cursor++];
-                outSteps.append(step);
-            }
-        } else {
-            for (qsizetype i = 0; i < static_cast<qsizetype>(evaluations.size()); ++i) {
-                if (evaluations[i].insertionIndex != layerIndex) continue;
-                CompositionTimelineTransitionDrawStep step;
-                step.kind = CompositionTimelineTransitionDrawStep::Kind::TransitionComposite;
-                step.layerIndex = layerIndex;
-                step.evaluationIndex = static_cast<int>(i);
-                outSteps.append(step);
-            }
-        }
-
-        if (canMoveSources) {
-            for (int k = 0; k < orderedCount; ++k) {
-                const auto& evaluation = evaluations[ordered[k]];
-                if (evaluation.insertionIndex != layerIndex) continue;
+                const int evaluationIndex = ordered[cursor++];
+                const auto& evaluation = evaluations[evaluationIndex];
                 const int sources[2] = {evaluation.leftLayerStackIndex,
                                         evaluation.rightLayerStackIndex};
-                for (int s = 0; s < 2; ++s) {
-                    const int sourceIndex = sources[s];
+                for (const int sourceIndex : sources) {
                     if (sourceIndex < 0 || sourceIndex >= layerCount ||
-                        sourceIndex == layerIndex ||
                         movedTarget[sourceIndex] != layerIndex ||
                         movedEmitted[sourceIndex]) {
                         continue;
                     }
                     movedEmitted[sourceIndex] = true;
-                    CompositionTimelineTransitionDrawStep step;
-                    step.kind = CompositionTimelineTransitionDrawStep::Kind::Layer;
-                    step.layerIndex = sourceIndex;
-                    step.evaluationIndex = ordered[k];
-                    outSteps.append(step);
+                    CompositionTimelineTransitionDrawStep sourceStep;
+                    sourceStep.kind = CompositionTimelineTransitionDrawStep::Kind::Layer;
+                    sourceStep.layerIndex = sourceIndex;
+                    sourceStep.evaluationIndex = evaluationIndex;
+                    outSteps.append(sourceStep);
                 }
+                CompositionTimelineTransitionDrawStep compositeStep;
+                compositeStep.kind = CompositionTimelineTransitionDrawStep::Kind::TransitionComposite;
+                compositeStep.layerIndex = layerIndex;
+                compositeStep.evaluationIndex = evaluationIndex;
+                outSteps.append(compositeStep);
             }
+        } else {
+            // Above the fixed ordering capacity, retain the ordinary stable
+            // layer walk. The transition composite is intentionally omitted.
         }
 
-        if (!canMoveSources || movedTarget[layerIndex] < 0 ||
-            movedTarget[layerIndex] == layerIndex) {
+        if (!canMoveSources || movedTarget[layerIndex] < 0) {
             CompositionTimelineTransitionDrawStep step;
             step.kind = CompositionTimelineTransitionDrawStep::Kind::Layer;
             step.layerIndex = layerIndex;
@@ -8103,6 +8093,17 @@ QJsonDocument ArtifactAbstractComposition::toJson() const{
     obj["isPlaying"] = impl_->isPlaying_;
     obj["name"] = impl_->settings_.compositionName().toQString();
     obj["compositionNote"] = impl_->compositionNote_;
+    const auto& fog = impl_->localFog_;
+    if (fog != CompositionLocalFog{}) {
+        obj["localFog"] = QJsonObject{
+            {"enabled", fog.enabled},
+            {"minimum", simulationVectorToJson(fog.minimum)},
+            {"maximum", simulationVectorToJson(fog.maximum)},
+            {"tint", simulationVectorToJson(fog.tint)},
+            {"density", fog.density},
+            {"windSpeed", fog.windSpeed},
+            {"useSceneLight", fog.useSceneLight}};
+    }
     obj["width"] = impl_->settings_.compositionSize().width();
     obj["height"] = impl_->settings_.compositionSize().height();
     QJsonObject backgroundColorObj;
@@ -8245,6 +8246,31 @@ ArtifactCompositionPtr ArtifactAbstractComposition::fromJson(const QJsonDocument
     }
     if (obj.contains("compositionNote")) {
         comp->setCompositionNote(obj["compositionNote"].toString());
+    }
+    if (obj.value("localFog").isObject()) {
+        const auto stored = obj.value("localFog").toObject();
+        CompositionLocalFog fog;
+        const auto readVector = [&stored](const char* name,
+                                          const QVector3D& fallback) {
+            const auto values = stored.value(QLatin1String(name)).toArray();
+            if (values.size() == 3 && values[0].isDouble() &&
+                values[1].isDouble() && values[2].isDouble()) {
+                return simulationVectorFromJson(
+                    stored.value(QLatin1String(name)));
+            }
+            return fallback;
+        };
+        fog.enabled = stored.value(QStringLiteral("enabled")).toBool();
+        fog.minimum = readVector("minimum", fog.minimum);
+        fog.maximum = readVector("maximum", fog.maximum);
+        fog.tint = readVector("tint", fog.tint);
+        fog.density = static_cast<float>(
+            stored.value(QStringLiteral("density")).toDouble(fog.density));
+        fog.windSpeed = static_cast<float>(
+            stored.value(QStringLiteral("windSpeed")).toDouble(fog.windSpeed));
+        fog.useSceneLight =
+            stored.value(QStringLiteral("useSceneLight")).toBool();
+        comp->setLocalFog(fog);
     }
     if (obj.contains("playbackSpeed")) {
         comp->setPlaybackSpeed(static_cast<float>(obj["playbackSpeed"].toDouble(1.0)));
@@ -8587,29 +8613,3 @@ QImage ArtifactAbstractComposition::getThumbnailAtFrame(int64_t frameNumber,
 }
 
 };
-    const auto& fog = impl_->localFog_;
-    if (fog != CompositionLocalFog{}) {
-        obj["localFog"] = QJsonObject{
-            {"enabled", fog.enabled}, {"minimum", simulationVectorToJson(fog.minimum)},
-            {"maximum", simulationVectorToJson(fog.maximum)}, {"tint", simulationVectorToJson(fog.tint)},
-            {"density", fog.density}, {"windSpeed", fog.windSpeed}, {"useSceneLight", fog.useSceneLight}};
-    }
-    comp->impl_->suppressLayerChangedEvents_ = true;
-    if (obj["localFog"].isObject()) {
-        const auto stored = obj["localFog"].toObject();
-        CompositionLocalFog fog;
-        const auto readVector = [&](const char* name, const QVector3D& fallback) {
-            const auto values = stored[name].toArray();
-            if (values.size() == 3 && values[0].isDouble() && values[1].isDouble() && values[2].isDouble())
-                return simulationVectorFromJson(stored[name]);
-            return fallback;
-        };
-        fog.enabled = stored["enabled"].toBool();
-        fog.minimum = readVector("minimum", fog.minimum);
-        fog.maximum = readVector("maximum", fog.maximum);
-        fog.tint = readVector("tint", fog.tint);
-        fog.density = static_cast<float>(stored["density"].toDouble(fog.density));
-        fog.windSpeed = static_cast<float>(stored["windSpeed"].toDouble(fog.windSpeed));
-        fog.useSceneLight = stored["useSceneLight"].toBool();
-        comp->setLocalFog(fog);
-    }
