@@ -75,6 +75,10 @@ public:
 
     void setMode(GizmoMode mode);
     GizmoMode mode() const { return mode_; }
+    // Display-only multiplier for handle size and hit radius. Does not affect
+    // the layer transform or the value reported by scale().
+    void setDisplayScale(float scale);
+    float displayScale() const;
     void setSpace(GizmoSpace space) { space_ = space; }
     GizmoSpace space() const { return space_; }
     // View-camera basis directions expressed in world coordinates.

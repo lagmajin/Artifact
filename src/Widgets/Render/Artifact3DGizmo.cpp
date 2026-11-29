@@ -94,6 +94,7 @@ struct Artifact3DGizmo::Impl {
     ArtifactCore::Coordinates::WorldVector3 viewAxisZ{0.0f, 0.0f, 1.0f};
     bool hasLocalBasis = false;
     float currentScale = 1.0f;
+    float displayScale = 1.0f;
 
     WorldRay dragStartRay;
     QVector3D dragStartPosition;
@@ -698,6 +699,23 @@ void Artifact3DGizmo::setMode(GizmoMode mode) {
     hoverScaleAxes_ = QVector3D();
     hoverScaleSigns_ = QVector3D(1.0f, 1.0f, 1.0f);
     fullModeDrag_ = false;
+}
+
+void Artifact3DGizmo::setDisplayScale(float scale) {
+    if (!std::isfinite(scale) || scale <= 0.0f) {
+        return;
+    }
+    const float clamped = std::clamp(scale, 0.05f, 20.0f);
+    if (impl_->displayScale == clamped) {
+        return;
+    }
+    impl_->displayScale = clamped;
+    // currentScale is recomputed from the projection on every draw(), so the
+    // next frame already picks up the new display size for drawing and picking.
+}
+
+float Artifact3DGizmo::displayScale() const {
+    return impl_->displayScale;
 }
 
 void Artifact3DGizmo::setTransform(
@@ -1914,9 +1932,9 @@ void Artifact3DGizmo::draw(ArtifactIRenderer* renderer, const QMatrix4x4& view, 
     // Keep the manipulator compact while preserving its existing world-space
     // hit-test contract. Orthographic view compensates for viewport zoom;
     // perspective view already derives its screen-space size from distance.
-    impl_->currentScale = orthographic
+    impl_->currentScale = (orthographic
         ? 72.0f / zoom
-        : std::max(distance * 0.14f, 0.1f);
+        : std::max(distance * 0.14f, 0.1f)) * std::max(impl_->displayScale, 0.05f);
 
     const bool rotate2D = !depthEnabled_ && mode_ == GizmoMode::Rotate &&
         !compactFull && !impl_->drawingFullOverlay;

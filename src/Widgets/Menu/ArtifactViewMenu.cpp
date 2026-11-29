@@ -926,6 +926,14 @@ namespace Artifact {
    QAction* showGuidesAction = nullptr;
    QAction* snapToGuidesAction = nullptr;
    QAction* showRulersAction = nullptr;
+   QAction* rulerPercentAction = nullptr;
+   QActionGroup* viewportOriginGroup = nullptr;
+   QAction* originTopLeftAction = nullptr;
+   QAction* originCenterAction = nullptr;
+   QAction* originBottomLeftAction = nullptr;
+   QAction* gizmoScaleUpAction = nullptr;
+   QAction* gizmoScaleDownAction = nullptr;
+   QAction* showCullingStatsAction = nullptr;
    QAction* showPixelGridAction = nullptr;
    QAction* showOutsideCompositionAction = nullptr;
    QAction* showRigOverlayAction = nullptr;
@@ -1181,6 +1189,84 @@ namespace Artifact {
                       editor->renderController()->setShowViewportRuler(checked);
                       QSettings settings;
                       settings.setValue(QStringLiteral("viewport/showRuler"), checked);
+                    });
+
+   rulerPercentAction = new QAction(
+       TranslationManager::instance().tr(
+           QStringLiteral("menu.view.ruler_percent"),
+           QStringLiteral("定規をパーセント表示")), menu);
+   rulerPercentAction->setCheckable(true);
+   rulerPercentAction->setToolTip(QStringLiteral("Ruler units: percent"));
+   rulerPercentAction->setStatusTip(
+       QStringLiteral("Show ruler labels as percentages of the composition"));
+   QObject::connect(rulerPercentAction, &QAction::toggled, menu,
+                    [this](bool checked) {
+                      auto *editor = activeCompositionEditor(
+                          mainWindow ? mainWindow : (menu_ ? menu_->window() : nullptr));
+                      if (!editor || !editor->renderController()) return;
+                      using Unit = CompositionRenderController::ViewportRulerUnit;
+                      editor->renderController()->setViewportRulerUnit(
+                          checked ? Unit::Percent : Unit::Pixels);
+                      QSettings settings;
+                      settings.setValue(QStringLiteral("viewport/rulerPercent"), checked);
+                    });
+
+   viewportOriginGroup = new QActionGroup(menu);
+   viewportOriginGroup->setExclusive(true);
+   const auto addOriginAction = [this](QString label, QString key, auto enumValue) {
+     QAction* action = new QAction(std::move(label), menu);
+     action->setCheckable(true);
+     action->setActionGroup(viewportOriginGroup);
+     action->setStatusTip(QStringLiteral("Viewport ruler origin"));
+     QObject::connect(action, &QAction::triggered, menu, [this, key, enumValue](bool) {
+       auto *editor = activeCompositionEditor(
+           mainWindow ? mainWindow : (menu_ ? menu_->window() : nullptr));
+       if (!editor || !editor->renderController()) return;
+       editor->renderController()->setViewportOriginMode(enumValue);
+       QSettings settings;
+       settings.setValue(QStringLiteral("viewport/rulerOrigin"), key);
+     });
+     return action;
+   };
+   originTopLeftAction = addOriginAction(QStringLiteral("Top Left"),
+       QStringLiteral("topLeft"), CompositionRenderController::ViewportOriginMode::TopLeft);
+   originCenterAction = addOriginAction(QStringLiteral("Center"),
+       QStringLiteral("center"), CompositionRenderController::ViewportOriginMode::Center);
+   originBottomLeftAction = addOriginAction(QStringLiteral("Bottom Left"),
+       QStringLiteral("bottomLeft"), CompositionRenderController::ViewportOriginMode::BottomLeft);
+
+   gizmoScaleUpAction = new QAction(QStringLiteral("Gizmo Handle Size +"), menu);
+   gizmoScaleUpAction->setToolTip(QStringLiteral("Increase gizmo display size"));
+   QObject::connect(gizmoScaleUpAction, &QAction::triggered, menu, [this]() {
+     auto *editor = activeCompositionEditor(
+         mainWindow ? mainWindow : (menu_ ? menu_->window() : nullptr));
+     if (!editor || !editor->renderController()) return;
+     auto *controller = editor->renderController();
+     controller->setGizmoScale(std::min(20.0f, controller->gizmoScale() * 1.25f));
+   });
+   gizmoScaleDownAction = new QAction(QStringLiteral("Gizmo Handle Size -"), menu);
+   gizmoScaleDownAction->setToolTip(QStringLiteral("Decrease gizmo display size"));
+   QObject::connect(gizmoScaleDownAction, &QAction::triggered, menu, [this]() {
+     auto *editor = activeCompositionEditor(
+         mainWindow ? mainWindow : (menu_ ? menu_->window() : nullptr));
+     if (!editor || !editor->renderController()) return;
+     auto *controller = editor->renderController();
+     controller->setGizmoScale(std::max(0.05f, controller->gizmoScale() / 1.25f));
+   });
+
+   showCullingStatsAction = new QAction(
+       QStringLiteral("Show 3D Culling Statistics"), menu);
+   showCullingStatsAction->setCheckable(true);
+   showCullingStatsAction->setStatusTip(
+       QStringLiteral("Show tested / culled / drawn 3D layer counts in the viewport"));
+   QObject::connect(showCullingStatsAction, &QAction::toggled, menu,
+                    [this](bool checked) {
+                      auto *editor = activeCompositionEditor(
+                          mainWindow ? mainWindow : (menu_ ? menu_->window() : nullptr));
+                      if (!editor || !editor->renderController()) return;
+                      editor->renderController()->setShowViewportCullingStats(checked);
+                      QSettings settings;
+                      settings.setValue(QStringLiteral("viewport/showCullingStats"), checked);
                     });
 
    viewportMagnifierAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.view.viewport_magnifier"), QStringLiteral("拡大鏡を表示(&M)")));
@@ -1922,6 +2008,22 @@ namespace Artifact {
    gridAndSnapMenu->addAction(showGuidesAction);
    gridAndSnapMenu->addAction(snapToGuidesAction);
    overlaysMenu->addAction(showRulersAction);
+   auto *rulerGizmoMenu = overlaysMenu->addMenu(
+       TranslationManager::instance().tr(
+           QStringLiteral("menu.view.ruler_gizmo"),
+           QStringLiteral("定規とギズモ(&U)")));
+   rulerGizmoMenu->setAccessibleName(QStringLiteral("Ruler and Gizmo"));
+   rulerGizmoMenu->setAccessibleDescription(
+       QStringLiteral("Ruler units, ruler origin and gizmo display size"));
+   rulerGizmoMenu->addAction(rulerPercentAction);
+   rulerGizmoMenu->addSeparator();
+   rulerGizmoMenu->addAction(originTopLeftAction);
+   rulerGizmoMenu->addAction(originCenterAction);
+   rulerGizmoMenu->addAction(originBottomLeftAction);
+   rulerGizmoMenu->addSeparator();
+   rulerGizmoMenu->addAction(gizmoScaleDownAction);
+   rulerGizmoMenu->addAction(gizmoScaleUpAction);
+   overlaysMenu->addAction(showCullingStatsAction);
    overlaysMenu->addAction(showPixelGridAction);
    overlaysMenu->addAction(showOutsideCompositionAction);
    overlaysMenu->addAction(showOnionSkinAction);
@@ -2225,6 +2327,13 @@ namespace Artifact {
   showGuidesAction->setEnabled(hasComp);
   snapToGuidesAction->setEnabled(hasComp);
   showRulersAction->setEnabled(hasComp);
+  rulerPercentAction->setEnabled(hasComp);
+  originTopLeftAction->setEnabled(hasComp);
+  originCenterAction->setEnabled(hasComp);
+  originBottomLeftAction->setEnabled(hasComp);
+  gizmoScaleUpAction->setEnabled(hasComp);
+  gizmoScaleDownAction->setEnabled(hasComp);
+  showCullingStatsAction->setEnabled(hasComp);
   showPixelGridAction->setEnabled(hasComp);
   showOutsideCompositionAction->setEnabled(hasComp);
   if (showRulersAction && hasViewport) {
@@ -2234,6 +2343,46 @@ namespace Artifact {
     editor->renderController()->setShowViewportRuler(showRuler);
     const QSignalBlocker blocker(showRulersAction);
     showRulersAction->setChecked(showRuler);
+
+    auto *controller = editor->renderController();
+    const bool rulerPercent = QSettings().value(
+        QStringLiteral("viewport/rulerPercent"),
+        controller->viewportRulerUnit() ==
+            CompositionRenderController::ViewportRulerUnit::Percent).toBool();
+    controller->setViewportRulerUnit(
+        rulerPercent ? CompositionRenderController::ViewportRulerUnit::Percent
+                     : CompositionRenderController::ViewportRulerUnit::Pixels);
+    {
+      const QSignalBlocker percentBlocker(rulerPercentAction);
+      rulerPercentAction->setChecked(rulerPercent);
+    }
+
+    const QString originKey = QSettings()
+        .value(QStringLiteral("viewport/rulerOrigin"), QStringLiteral("topLeft"))
+        .toString();
+    using Origin = CompositionRenderController::ViewportOriginMode;
+    const Origin origin =
+        originKey == QStringLiteral("center")      ? Origin::Center
+        : originKey == QStringLiteral("bottomLeft") ? Origin::BottomLeft
+                                                    : Origin::TopLeft;
+    controller->setViewportOriginMode(origin);
+    {
+      const QSignalBlocker topLeftBlocker(originTopLeftAction);
+      const QSignalBlocker centerBlocker(originCenterAction);
+      const QSignalBlocker bottomLeftBlocker(originBottomLeftAction);
+      originTopLeftAction->setChecked(origin == Origin::TopLeft);
+      originCenterAction->setChecked(origin == Origin::Center);
+      originBottomLeftAction->setChecked(origin == Origin::BottomLeft);
+    }
+
+    const bool showCull = QSettings().value(
+        QStringLiteral("viewport/showCullingStats"),
+        controller->isShowViewportCullingStats()).toBool();
+    controller->setShowViewportCullingStats(showCull);
+    {
+      const QSignalBlocker cullBlocker(showCullingStatsAction);
+      showCullingStatsAction->setChecked(showCull);
+    }
   }
   if (viewportMagnifierAction) {
     const auto *appSettings = ArtifactCore::ArtifactAppSettings::instance();

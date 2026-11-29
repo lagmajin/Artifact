@@ -81,7 +81,7 @@ ViewportTickStep ViewportTickCalculator::compute(float zoom, float targetPixels,
 std::vector<ViewportRulerTick> ViewportRulerData::generateTicks(
     float zoom, const QPointF& viewportOrigin, const QSizeF& viewportSize,
     const QSizeF& canvasSize, bool horizontal, float targetPixels,
-    const QString& unitName)
+    const QString& unitName, float valueScale, float originOffset)
 {
   const ViewportTickStep step =
       ViewportTickCalculator::compute(zoom, targetPixels, unitName);
@@ -142,7 +142,7 @@ std::vector<ViewportRulerTick> ViewportRulerData::generateTicks(
                                                      : 0;
     const QString label = major
                               ? QStringLiteral("%1 %2")
-                                    .arg(canvasPos, 0, 'f', labelDecimals)
+                                    .arg((canvasPos - originOffset) * valueScale, 0, 'f', labelDecimals)
                                     .arg(unitName)
                               : QString();
     const float viewportPos = (canvasPos - origin) * safeZoom(zoom);

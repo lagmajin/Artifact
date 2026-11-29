@@ -23,6 +23,9 @@ module;
 
 #include <QElapsedTimer>
 
+#include <algorithm>
+#include <cmath>
+
 #include <QFont>
 #include <QFontDatabase>
 
@@ -2010,6 +2013,46 @@ void CompositionRenderController::setGizmoMode(
 TransformGizmo::Mode CompositionRenderController::gizmoMode() const {
 
   return impl_ ? impl_->gizmoMode_ : TransformGizmo::Mode::All;
+
+}
+
+
+
+void CompositionRenderController::setGizmoScale(float scale) {
+
+  if (!impl_ || !std::isfinite(scale) || scale <= 0.0f) {
+
+    return;
+
+  }
+
+  const float clamped = std::clamp(scale, 0.05f, 20.0f);
+
+  if (impl_->gizmoDisplayScale_ == clamped) {
+
+    return;
+
+  }
+
+  impl_->gizmoDisplayScale_ = clamped;
+
+  if (impl_->gizmo3D_) {
+
+    impl_->gizmo3D_->setDisplayScale(clamped);
+
+  }
+
+  impl_->invalidateOverlayComposite();
+
+  markRenderDirty();
+
+}
+
+
+
+float CompositionRenderController::gizmoScale() const {
+
+  return impl_ ? impl_->gizmoDisplayScale_ : 1.0f;
 
 }
 

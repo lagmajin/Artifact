@@ -883,6 +883,8 @@ TransformGizmo* gizmo() const;
  // than one decision when a frame draws it through multiple passes. Culling is
  // skipped while ray tracing scene tracking is active, so all counts stay 0.
  ViewportCullingStats viewportCullingStats() const;
+  void setShowViewportCullingStats(bool show);
+  bool isShowViewportCullingStats() const;
 void setViewportOrientation(ArtifactCore::ViewOrientationHotspot hotspot);
 void clearViewportOrientation();
 ArtifactCore::ViewOrientationHotspot viewportOrientation() const;

@@ -1722,7 +1722,8 @@ namespace Artifact
                     const QString output = jobs[i].outputPath.trimmed();
                     const bool patternedOutput = output.contains('%')
                         || output.contains('*') || output.contains(QStringLiteral("####"));
-                    if (patternedOutput && reservedOutputs.contains(output)) {
+                    if (jobs[i].autoVersionOutput && patternedOutput &&
+                        reservedOutputs.contains(output)) {
                         int marker = output.indexOf('%');
                         const int hashMarker = output.indexOf(QStringLiteral("####"));
                         const int starMarker = output.indexOf('*');
@@ -1738,7 +1739,8 @@ namespace Artifact
                         jobs[i].outputPath = versioned;
                         if (jobUpdated) jobUpdated(i);
                     }
-                    if (!patternedOutput && (QFileInfo(output).isFile() || reservedOutputs.contains(output))) {
+                    if (jobs[i].autoVersionOutput && !patternedOutput &&
+                        (QFileInfo(output).isFile() || reservedOutputs.contains(output))) {
                         const QFileInfo info(output);
                         QString stem = info.path() + QLatin1Char('/') + info.completeBaseName();
                         const QString suffix = info.suffix().isEmpty()
@@ -4067,6 +4069,15 @@ namespace Artifact
                      << QStringLiteral("-pix_fmt") << ffmpegPixelFormatForJob(encodeJob);
             }
 
+            // Honour the job's video bitrate. The codec itself stays tied to
+            // the container above because this fallback path can only use the
+            // built-in FFmpeg encoders; selecting an unsupported codec here
+            // would silently produce an unplayable deliverable.
+            if (job.bitrate > 0) {
+                args << QStringLiteral("-b:v")
+                     << QString::number(job.bitrate) + QStringLiteral("k");
+            }
+
             args << finalOutputPath;
 
             QProcess process;
@@ -4350,6 +4361,10 @@ namespace Artifact
             worker.textureCache = std::make_unique<GPUTextureCacheManager>();
             worker.textureCache->setDevice(
                 worker.renderer->device(), worker.renderer->immediateContext());
+            // Match the preview cache policy: hidden resources retire gradually
+            // instead of staying resident for the whole render job.
+            worker.textureCache->setResourceExpirationFrames(600);
+            worker.textureCache->setMaxExpiredEvictionsPerFrame(8);
             worker.matteResourcePool =
                 std::make_unique<GpuMatteResourcePool>(worker.renderer.get());
             return true;
@@ -5267,6 +5282,8 @@ namespace Artifact
             GPUTextureCacheManager gpuTextureCacheManager;
             gpuTextureCacheManager.setDevice(
                 gpuRenderer_->device(), gpuRenderer_->immediateContext());
+            gpuTextureCacheManager.setResourceExpirationFrames(600);
+            gpuTextureCacheManager.setMaxExpiredEvictionsPerFrame(8);
 
             // AOV render targets must be enabled before layers are drawn.
             // In particular, ObjectId and MaterialId are populated during
@@ -5592,6 +5609,30 @@ namespace Artifact
                 archived.outputPath = item.value(QStringLiteral("outputPath")).toString();
                 archived.outputFormat = item.value(QStringLiteral("outputFormat")).toString();
                 archived.codec = item.value(QStringLiteral("codec")).toString();
+                archived.codecProfile = item.value(QStringLiteral("codecProfile")).toString();
+                archived.encoderBackend = item.value(QStringLiteral("encoderBackend")).toString(QStringLiteral("auto"));
+                archived.bitrate = std::clamp(item.value(QStringLiteral("bitrate")).toInt(8000), 0, 1000000);
+                archived.resolutionWidth = std::clamp(item.value(QStringLiteral("resolutionWidth")).toInt(1920), 1, 16384);
+                archived.resolutionHeight = std::clamp(item.value(QStringLiteral("resolutionHeight")).toInt(1080), 1, 16384);
+                const double historyFps = item.value(QStringLiteral("frameRate")).toDouble(30.0);
+                archived.frameRate = std::isfinite(historyFps)
+                    ? std::clamp(historyFps, 0.001, 240.0) : 30.0;
+                archived.bitDepth = item.value(QStringLiteral("bitDepth")).toInt(8);
+                bool historyAlphaKnown = false;
+                archived.alphaState = Artifact::alphaStateFromName(
+                    item.value(QStringLiteral("alphaState")).toString(QStringLiteral("auto")),
+                    &historyAlphaKnown);
+                if (!historyAlphaKnown) {
+                    archived.alphaState = ArtifactRenderJob::AlphaState::Auto;
+                }
+                archived.framePadding = std::clamp(item.value(QStringLiteral("framePadding")).toInt(4), 1, 10);
+                archived.audioCodec = item.value(QStringLiteral("audioCodec")).toString(QStringLiteral("aac"));
+                archived.audioBitrateKbps = std::clamp(item.value(QStringLiteral("audioBitrateKbps")).toInt(128), 0, 1000000);
+                archived.audioChannelMode = item.value(QStringLiteral("audioChannelMode")).toString(QStringLiteral("stereo"));
+                archived.audioSampleRate = item.value(QStringLiteral("audioSampleRate")).toInt(48000);
+                archived.multiChannelExportEnabled = item.value(QStringLiteral("multiChannelExportEnabled")).toBool(false);
+                archived.deepExportEnabled = item.value(QStringLiteral("deepExportEnabled")).toBool(false);
+                archived.autoVersionOutput = item.value(QStringLiteral("autoVersionOutput")).toBool(true);
                 archived.startFrame = item.value(QStringLiteral("startFrame")).toInt(archived.startFrame);
                 archived.endFrame = item.value(QStringLiteral("endFrame")).toInt(archived.endFrame);
                 archived.errorMessage = item.value(QStringLiteral("errorMessage")).toString();
@@ -6016,6 +6057,19 @@ namespace Artifact
                         .arg(dependencyErrors.join(QStringLiteral("; "))));
                 changed = true;
                 continue;
+            }
+
+            // Selective start bypasses the version walk in startAllJobs(); apply
+            // the same non-overwrite policy here so every start path agrees.
+            const auto selectiveJob = impl_->queueManager.getJob(index);
+            if (selectiveJob.autoVersionOutput &&
+                !selectiveJob.outputPath.trimmed().isEmpty() &&
+                QFileInfo::exists(selectiveJob.outputPath.trimmed())) {
+                const QString versioned =
+                    versionedOutputPath(selectiveJob.outputPath);
+                if (versioned != selectiveJob.outputPath) {
+                    impl_->queueManager.setJobOutputPath(index, versioned);
+                }
             }
 
             const auto preflight = preflightRenderQueueAt(index);
@@ -8641,6 +8695,48 @@ namespace Artifact
             }
             const bool requiresChannels = snap.job.multiChannelExportEnabled ||
                 snap.job.deepExportEnabled;
+            if (!requiresChannels && snap.gpuRevealPipeline &&
+                snap.composition && renderer) {
+                const auto appSettings =
+                    ArtifactCore::ArtifactAppSettings::instance();
+                const bool fxaaRequested = appSettings &&
+                    appSettings->compositionAntiAliasingMode() == 1;
+                const bool hasVisible3DLayer = std::any_of(
+                    snap.composition->allLayerRef().begin(),
+                    snap.composition->allLayerRef().end(),
+                    [](const auto& layer) {
+                        return layer && layer->isVisible() && layer->is3D();
+                    });
+                if (fxaaRequested && hasVisible3DLayer) {
+                    auto* sourceColor = renderer->layerTextureView();
+                    auto* destinationColor =
+                        snap.gpuRevealPipeline->tempUAV();
+                    const auto context = renderer->immediateContext();
+                    renderer->flush();
+                    renderer->unbindColorTargetsForCompute();
+                    if (!sourceColor || !destinationColor || !context ||
+                        !snap.gpuRevealPipeline
+                             ->applyFastApproximateAntiAliasing(
+                                 context.RawPtr(), sourceColor,
+                                 destinationColor)) {
+                        failureReason = QStringLiteral(
+                            "Render Queue FXAA dispatch failed");
+                        return false;
+                    }
+                    renderer->setOverrideRTV(mainRenderTarget);
+                    renderer->clearRenderTarget(
+                        FloatColor{0.0f, 0.0f, 0.0f, 0.0f});
+                    const auto topLeft = renderer->viewportToCanvas({0.0f, 0.0f});
+                    const auto bottomRight = renderer->viewportToCanvas(
+                        {static_cast<float>(rendererWidth),
+                         static_cast<float>(rendererHeight)});
+                    renderer->drawSprite(
+                        topLeft.x, topLeft.y, bottomRight.x - topLeft.x,
+                        bottomRight.y - topLeft.y,
+                        snap.gpuRevealPipeline->tempSRV(), 1.0f);
+                    renderer->flush();
+                }
+            }
             if (requiresChannels) {
                 output.channels = renderer->readbackToMultiChannelImage();
                 const QStringList missing = missingRequestedMultiChannelChannels(
@@ -10897,7 +10993,7 @@ namespace Artifact
                 std::unique_ptr<IVideoEncodeBackend> videoBackend;
                 if (isVideo) {
                     QString backendName;
-                    ArtifactRenderJob backendJob = job;
+                    ArtifactRenderJob backendJob = effectiveJob;
                     backendJob.outputPath = videoRenderPath;
                     videoBackend = createVideoEncodeBackend(backendJob, &backendName, &failureReason);
                     if (!videoBackend) {
@@ -10948,6 +11044,10 @@ namespace Artifact
                                  std::max(16, job.resolutionHeight));
                 };
                 const QSize effectiveSize = effectiveOutputSize();
+                // Propagate the resolved frame size so the video backend and
+                // HTML player declare the same dimensions as the rendered PNGs.
+                effectiveJob.resolutionWidth = effectiveSize.width();
+                effectiveJob.resolutionHeight = effectiveSize.height();
                 const bool requiresGeneratorGpu =
                     (*compositionForRender) &&
                     std::any_of(
@@ -11077,7 +11177,8 @@ namespace Artifact
                                            std::max(1.0, job.frameRate));
                     const QString html = ArtifactCore::HtmlPlayerWriter::generateFrameSequencePlayer(
                         job.compositionName,
-                        QSize(job.resolutionWidth, job.resolutionHeight),
+                        QSize(effectiveJob.resolutionWidth,
+                              effectiveJob.resolutionHeight),
                         htmlFrameFiles,
                         htmlDuration);
                     QFile htmlFile(outputPath);
@@ -11282,6 +11383,7 @@ namespace Artifact
             obj["integratedRenderEnabled"] = job.integratedRenderEnabled;
             obj["multiChannelExportEnabled"] = job.multiChannelExportEnabled;
             obj["deepExportEnabled"] = job.deepExportEnabled;
+            obj["autoVersionOutput"] = job.autoVersionOutput;
             obj["multiChannelExportChannels"] =
                 QJsonArray::fromStringList(
                     sanitizeMultiChannelExportChannelKeys(
@@ -11357,6 +11459,22 @@ namespace Artifact
                 {QStringLiteral("outputPath"), job.outputPath},
                 {QStringLiteral("outputFormat"), job.outputFormat},
                 {QStringLiteral("codec"), job.codec},
+                {QStringLiteral("codecProfile"), job.codecProfile},
+                {QStringLiteral("encoderBackend"), job.encoderBackend},
+                {QStringLiteral("bitrate"), job.bitrate},
+                {QStringLiteral("resolutionWidth"), job.resolutionWidth},
+                {QStringLiteral("resolutionHeight"), job.resolutionHeight},
+                {QStringLiteral("frameRate"), job.frameRate},
+                {QStringLiteral("bitDepth"), job.bitDepth},
+                {QStringLiteral("alphaState"), Artifact::alphaStateName(job.alphaState)},
+                {QStringLiteral("framePadding"), job.framePadding},
+                {QStringLiteral("audioCodec"), job.audioCodec},
+                {QStringLiteral("audioBitrateKbps"), job.audioBitrateKbps},
+                {QStringLiteral("audioChannelMode"), job.audioChannelMode},
+                {QStringLiteral("audioSampleRate"), job.audioSampleRate},
+                {QStringLiteral("multiChannelExportEnabled"), job.multiChannelExportEnabled},
+                {QStringLiteral("deepExportEnabled"), job.deepExportEnabled},
+                {QStringLiteral("autoVersionOutput"), job.autoVersionOutput},
                 {QStringLiteral("startFrame"), job.startFrame},
                 {QStringLiteral("endFrame"), job.endFrame},
                 {QStringLiteral("progress"), job.progress},
@@ -11505,6 +11623,7 @@ namespace Artifact
             job.integratedRenderEnabled = obj["integratedRenderEnabled"].toBool(false);
             job.multiChannelExportEnabled = obj["multiChannelExportEnabled"].toBool(false);
             job.deepExportEnabled = obj["deepExportEnabled"].toBool(false);
+            job.autoVersionOutput = obj["autoVersionOutput"].toBool(true);
             if (job.deepExportEnabled) {
                 job.multiChannelExportEnabled = true;
             }

@@ -959,7 +959,9 @@ EffectContext makeLayerEffectContext(ArtifactAbstractLayer* layer,
 {
   EffectContext ctx;
   ctx.roi = roi;
-  ctx.isInteractive = true;
+  // These surface helpers are used for offscreen rasterization and final
+  // output. Effects must keep their configured quality in this path.
+  ctx.isInteractive = false;
   ctx.layerFrame = layer ? layer->currentFrame() : 0;
   if (auto* composition =
           layer ? dynamic_cast<ArtifactAbstractComposition*>(
@@ -989,7 +991,9 @@ EffectContext makeCompositionEffectContext(ArtifactAbstractComposition* composit
 {
   EffectContext ctx;
   ctx.roi = roi;
-  ctx.isInteractive = true;
+  // Composition effects evaluated by the offscreen final-effect path use
+  // their full quality settings.
+  ctx.isInteractive = false;
   ctx.compositionFrame =
       composition ? composition->framePosition().framePosition() : 0;
   ctx.layerFrame = ctx.compositionFrame;

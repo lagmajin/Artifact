@@ -3109,12 +3109,34 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
         std::abs(viewportRulerCacheCanvasWidth_ - cw) > 0.5f ||
         std::abs(viewportRulerCacheCanvasHeight_ - ch) > 0.5f;
     if (rulerCacheDirty) {
+      const bool percentUnits =
+          viewportRulerUnit_ == CompositionRenderController::ViewportRulerUnit::Percent;
+      const bool centerOrigin =
+          viewportOriginMode_ == CompositionRenderController::ViewportOriginMode::Center;
+      const bool bottomLeftOrigin =
+          viewportOriginMode_ == CompositionRenderController::ViewportOriginMode::BottomLeft;
+      const float rulerWidth = std::max(1.0f, cw);
+      const float rulerHeight = std::max(1.0f, ch);
+      const QString rulerUnit = percentUnits ? QStringLiteral("%") : QStringLiteral("px");
+      // In percent mode aim for roughly one tick every 10% of the composition.
+      const float horizontalTarget = percentUnits
+          ? std::max(24.0f, rulerWidth * 0.1f * safeZoom) : 100.0f;
+      const float verticalTarget = percentUnits
+          ? std::max(24.0f, rulerHeight * 0.1f * safeZoom) : 100.0f;
+      const float horizontalScale = percentUnits ? 100.0f / rulerWidth : 1.0f;
+      const float verticalScale = percentUnits ? 100.0f / rulerHeight : 1.0f;
+      const float horizontalOffset =
+          percentUnits && centerOrigin ? rulerWidth * 0.5f : 0.0f;
+      const float verticalOffset = percentUnits
+          ? (centerOrigin ? rulerHeight * 0.5f
+                          : (bottomLeftOrigin ? rulerHeight : 0.0f))
+          : 0.0f;
       viewportRulerHorizontalTicks_ = ViewportRulerData::generateTicks(
           safeZoom, viewportOrigin, viewportSize, QSizeF(cw, ch), true,
-          100.0f, QStringLiteral("px"));
+          horizontalTarget, rulerUnit, horizontalScale, horizontalOffset);
       viewportRulerVerticalTicks_ = ViewportRulerData::generateTicks(
           safeZoom, viewportOrigin, viewportSize, QSizeF(cw, ch), false,
-          100.0f, QStringLiteral("px"));
+          verticalTarget, rulerUnit, verticalScale, verticalOffset);
       viewportRulerCacheZoom_ = safeZoom;
       viewportRulerCachePanX_ = panX;
       viewportRulerCachePanY_ = panY;
@@ -5122,6 +5144,14 @@ void CompositionRenderController::Impl::drawViewportGhostOverlay(
 
       statusParts << QStringLiteral("Cursor");
 
+    }
+
+    if (showViewportCullingStats_) {
+      const auto& cullStats = viewportCullingStats_;
+      statusParts << QStringLiteral("CULL %1/%2/%3")
+                         .arg(cullStats.tested3DLayers)
+                         .arg(cullStats.culled3DLayers)
+                         .arg(cullStats.drawn3DLayers);
     }
 
     const QString statusText = statusParts.join(QStringLiteral("  •  "));

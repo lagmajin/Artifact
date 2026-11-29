@@ -42,7 +42,9 @@ public:
       float zoom, const QPointF& viewportOrigin, const QSizeF& viewportSize,
       const QSizeF& canvasSize, bool horizontal = true,
       float targetPixels = 80.0f,
-      const QString& unitName = QStringLiteral("px"));
+      const QString& unitName = QStringLiteral("px"),
+      float valueScale = 1.0f,
+      float originOffset = 0.0f);
 };
 
 struct ViewportScaleBarData {

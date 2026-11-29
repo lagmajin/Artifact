@@ -86,6 +86,17 @@ bool CompositionRenderController::isShowViewportRuler() const {
   return impl_->showViewportRuler_;
 }
 
+void CompositionRenderController::setShowViewportCullingStats(bool show) {
+  if (impl_->showViewportCullingStats_ == show) return;
+  impl_->showViewportCullingStats_ = show;
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+}
+
+bool CompositionRenderController::isShowViewportCullingStats() const {
+  return impl_->showViewportCullingStats_;
+}
+
 void CompositionRenderController::setViewportRulerUnit(ViewportRulerUnit unit) {
   if (impl_->viewportRulerUnit_ == unit) return;
   impl_->viewportRulerUnit_ = unit;

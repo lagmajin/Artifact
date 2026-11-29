@@ -4567,6 +4567,15 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
             ? frameTimer.nsecsElapsed()
             : 0;
         renderer_->unbindColorTargetsForCompute();
+        const QString giCameraId =
+            activeCamera ? activeCamera->id().toString() : QString();
+        const qint64 giFrame = currentFrame.framePosition();
+        if (giFrame != impl_->lastGiFrame_ + 1 ||
+            giCameraId != impl_->lastGiCameraId_) {
+          renderPipeline.resetScreenSpaceGlobalIlluminationHistory();
+        }
+        impl_->lastGiFrame_ = giFrame;
+        impl_->lastGiCameraId_ = giCameraId;
         auto* depthSRV = renderer_->offscreenTextureShaderResourceView(
             previewRenderSlot.depthTargetView);
         const auto giInputs =

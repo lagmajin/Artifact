@@ -1733,6 +1733,7 @@ public:
   LayerDragMode dragMode_ = LayerDragMode::None;
 
   TransformGizmo::Mode gizmoMode_ = TransformGizmo::Mode::All;
+  float gizmoDisplayScale_ = 1.0f;
 
   QPointF dragStartCanvasPos_;
 
@@ -1821,6 +1822,11 @@ public:
   bool showCameraFrustumOverlay_ = false;
 
   CompositionRenderController::ViewportCullingStats viewportCullingStats_;
+  bool showViewportCullingStats_ = false;
+  // SSGI temporal history is only valid across consecutive frames of the
+  // same active camera. A cut or seek must reset it before dispatch.
+  QString lastGiCameraId_;
+  qint64 lastGiFrame_ = -1;
 
   QImage referenceOverlayImage_;
 
