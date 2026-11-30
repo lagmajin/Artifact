@@ -242,6 +242,7 @@ import Artifact.Layers.Selection.Manager;
 import Artifact.Service.ActiveContext;
 
 import Artifact.Widgets.TransformGizmo;
+import Artifact.Core.SmartGuidesManager;
 
 import Artifact.Widgets.TextGizmo;
 
@@ -471,6 +472,51 @@ CompositionRenderController::CompositionRenderController(QObject *parent)
                  QColor(28, 40, 56).blueF(), 1.0f};
 
   impl_->gizmo_ = std::make_unique<TransformGizmo>();
+  impl_->gizmo_->setGridSnapFunction([this](QPointF canvasPoint) {
+    const auto snapped = snapCanvasToGrid(
+        {static_cast<float>(canvasPoint.x()),
+         static_cast<float>(canvasPoint.y())});
+    return QPointF(snapped.x, snapped.y);
+  });
+  impl_->gizmo_->setGuideSnappingEnabled(impl_->snapToGuides_);
+  const auto& guideSettings = SmartGuidesManager::instance()->settings();
+  impl_->projectedFrameGuideSettings_ = guideSettings;
+  impl_->gizmo_->setSnapSensitivity(guideSettings.snapSensitivity);
+  impl_->gizmo_->setSnapReleaseMultiplier(guideSettings.snapReleaseMultiplier);
+  for (const GuideType type : {GuideType::LayerEdge, GuideType::LayerCenter,
+                               GuideType::CompEdge, GuideType::CompCenter,
+                               GuideType::Spacing, GuideType::CustomGuide,
+                               GuideType::SafeArea}) {
+    impl_->gizmo_->setSnapPriority(type, guideSettings.priorityForType(type));
+  }
+  impl_->gizmo_->setSnapTargetEnabled(
+      GuideType::LayerEdge, guideSettings.isTypeEnabled(GuideType::LayerEdge));
+  impl_->gizmo_->setSnapTargetEnabled(
+      GuideType::LayerCenter, guideSettings.isTypeEnabled(GuideType::LayerCenter));
+  impl_->gizmo_->setSnapTargetEnabled(
+      GuideType::CompEdge, guideSettings.isTypeEnabled(GuideType::CompEdge));
+  impl_->gizmo_->setSnapTargetEnabled(
+      GuideType::CompCenter, guideSettings.isTypeEnabled(GuideType::CompCenter));
+  impl_->gizmo_->setSnapTargetEnabled(
+      GuideType::Spacing, guideSettings.isTypeEnabled(GuideType::Spacing));
+  impl_->gizmo_->setSnapTargetEnabled(
+      GuideType::CustomGuide, guideSettings.isTypeEnabled(GuideType::CustomGuide));
+  impl_->gizmo_->setSnapTargetEnabled(
+      GuideType::SafeArea, guideSettings.isTypeEnabled(GuideType::SafeArea));
+  const auto applySnapGuideColor = [this](GuideType type, const QColor& color) {
+    impl_->gizmo_->setSnapGuideColor(
+        type, FloatColor{static_cast<float>(color.redF()),
+                         static_cast<float>(color.greenF()),
+                         static_cast<float>(color.blueF()),
+                         static_cast<float>(color.alphaF())});
+  };
+  applySnapGuideColor(GuideType::LayerEdge, guideSettings.layerEdgeColor);
+  applySnapGuideColor(GuideType::LayerCenter, guideSettings.layerCenterColor);
+  applySnapGuideColor(GuideType::CompEdge, guideSettings.compEdgeColor);
+  applySnapGuideColor(GuideType::CompCenter, guideSettings.compCenterColor);
+  applySnapGuideColor(GuideType::Spacing, guideSettings.spacingColor);
+  applySnapGuideColor(GuideType::CustomGuide, guideSettings.customGuideColor);
+  applySnapGuideColor(GuideType::SafeArea, guideSettings.safeAreaColor);
   impl_->gizmo_->setAutoKeyPredicate(
       [](const ArtifactAbstractLayerPtr& layer, const QString& propertyPrefix) {
         return gizmoAutoKeyApplies(layer, propertyPrefix);

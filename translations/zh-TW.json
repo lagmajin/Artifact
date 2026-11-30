@@ -32,7 +32,29 @@
       "zoom_in": "放大",
       "zoom_out": "縮小",
       "fit_to_view": "適應視窗",
-      "reset_layout": "重置版面"
+      "reset_layout": "重置版面",
+      "snap_targets": "吸附目標",
+      "snap_layer_edges": "圖層邊緣",
+      "snap_layer_centers": "圖層中心",
+      "snap_composition_edges": "合成邊緣",
+      "snap_composition_centers": "合成中心",
+      "snap_equal_spacing": "等距",
+      "snap_construction_guides": "建構參考線",
+      "snap_safe_areas": "安全邊界",
+      "snap_tolerance": "吸附容差：%1 px",
+      "snap_tolerance_accessible": "以螢幕像素為單位的吸附容差",
+      "snap_guide_color": "吸附參考線顏色",
+      "snap_guide_color_accessible": "選擇吸附參考線顏色",
+      "snap_priority_raise_accessible": "提高吸附優先順序",
+      "snap_priority_lower_accessible": "降低吸附優先順序",
+      "snap_priority_rank": "優先順序：%1",
+      "snap_hysteresis": "解除距離：%1×",
+      "snap_hysteresis_accessible": "吸附解除距離倍率",
+      "grid_major_interval": "變更主間距…",
+      "grid_major_interval_value": "變更主間距… (%1)",
+      "grid_major_spacing": "主網格間距：",
+      "grid_unit_pixels": "像素",
+      "grid_unit_percent": "合成尺寸百分比"
     },
     "composition": {
       "label": "合成",
@@ -216,6 +238,11 @@
     "added_to_queue": "已加入佇列 ({0}):"
   },
   "dialog": {
+    "grid": {
+      "major_interval": "網格主間距",
+      "interval_unit": "網格間距單位：",
+      "major_interval_percent": "主間距（佔合成尺寸百分比）："
+    },
     "confirm_delete_layer": "確定要刪除此圖層嗎？",
     "confirm_delete_item": "確定要刪除此項目嗎？",
     "confirm_delete_footage": "確定要刪除此素材嗎？\n（不會刪除原始檔案）",

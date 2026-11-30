@@ -6,7 +6,7 @@
     "translators": [
       "Artifact Team"
     ],
-    "lastUpdated": "2026-11-25"
+    "lastUpdated": "2026-11-30"
   },
   "app": {
     "name": "Artifact",
@@ -165,6 +165,23 @@
       "show_guides": "ガイドを表示",
       "snap_to_composition": "コンポジション／ガイドにスナップ",
       "snap_tooltip": "正面ビューでコンポジションとレイヤーの端・中心に吸着。Altで一時解除",
+      "snap_targets": "スナップ先",
+      "snap_layer_edges": "レイヤー境界",
+      "snap_layer_centers": "レイヤー中心",
+      "snap_composition_edges": "コンポジション境界",
+      "snap_composition_centers": "コンポジション中心",
+      "snap_equal_spacing": "等間隔",
+      "snap_construction_guides": "構築ガイド",
+      "snap_safe_areas": "セーフエリア",
+      "snap_tolerance": "許容距離: %1 px",
+      "snap_tolerance_accessible": "スナップ許容距離（画面ピクセル）",
+      "snap_guide_color": "スナップガイド色",
+      "snap_guide_color_accessible": "スナップガイド色を選択",
+      "snap_priority_raise_accessible": "スナップ優先度を上げる",
+      "snap_priority_lower_accessible": "スナップ優先度を下げる",
+      "snap_priority_rank": "優先順位: %1",
+      "snap_hysteresis": "解除幅: %1×",
+      "snap_hysteresis_accessible": "スナップ解除幅の倍率",
       "show_rulers": "定規を表示(&R)",
       "show_composition_bounds": "コンポジション境界を表示",
       "show_safe_margins": "セーフマージンを表示",
@@ -196,6 +213,8 @@
       "grid_settings": "グリッド設定",
       "grid_major_interval": "主間隔を変更…",
       "grid_major_interval_value": "主間隔を変更… (%1)",
+      "grid_unit_pixels": "ピクセル",
+      "grid_unit_percent": "コンポジションに対する割合",
       "grid_major_divisions": "主グリッドの分割数:",
       "grid_major_spacing": "主グリッド間隔:",
       "grid_subdivisions": "分割数を変更…",
@@ -1361,6 +1380,8 @@
     },
     "grid": {
       "major_interval": "グリッド主間隔",
+      "interval_unit": "グリッド間隔の単位:",
+      "major_interval_percent": "主間隔（コンポジションに対する割合）:",
       "subdivisions": "グリッド分割数",
       "target_spacing": "ビューポート上の目標間隔 (px):"
     },

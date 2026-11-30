@@ -11,6 +11,7 @@ module;
 #include <QFileDialog>
 #include <QImage>
 #include <QCursor>
+#include <QColor>
 #include <QPointer>
 #include <QPointF>
 #include <QRectF>
@@ -95,6 +96,8 @@ import Artifact.Render.IRenderer;
 import Artifact.Render.CompositionRenderer;
 import Artifact.Preview.Pipeline;
 import Artifact.Widgets.TransformGizmo;
+import Artifact.Core.SmartGuidesManager;
+import Color.Float;
 import Memory.SharedPtr;
 
 namespace Artifact {
@@ -293,6 +296,7 @@ ArtifactCore::Coordinates::CompositionExtent2 compositionExtentFromQSize(
   void drawShapeOverlay(const ArtifactAbstractLayerPtr& layer);
   void drawTransformOverlay(const ArtifactAbstractLayerPtr& layer);
   void syncTransformGizmo(const ArtifactAbstractLayerPtr& layer);
+  void syncSmartGuideSettings();
 
   LayerEditorShapeParameterController shapeParameterController_;
 
@@ -334,6 +338,7 @@ ArtifactCore::Coordinates::CompositionExtent2 compositionExtentFromQSize(
 ArtifactLayerEditorWidget::Impl::Impl()
 {
  transformGizmo_ = std::make_unique<TransformGizmo>();
+ syncSmartGuideSettings();
  interactionStateController_.bind({
      .draggingMaskVertex = &isDraggingMaskVertex_,
      .draggingMaskHandle = &isDraggingMaskHandle_,
@@ -364,6 +369,47 @@ ArtifactLayerEditorWidget::Impl::Impl()
      .maskHover = &maskHoverController_,
      .shapeHover = &shapeHoverController_,
      .shapeParameter = &shapeParameterController_});
+}
+
+void ArtifactLayerEditorWidget::Impl::syncSmartGuideSettings()
+{
+ const auto& guideSettings = SmartGuidesManager::instance()->settings();
+ transformGizmo_->setSnapSensitivity(guideSettings.snapSensitivity);
+ transformGizmo_->setSnapReleaseMultiplier(guideSettings.snapReleaseMultiplier);
+ for (const GuideType type : {GuideType::LayerEdge, GuideType::LayerCenter,
+                              GuideType::CompEdge, GuideType::CompCenter,
+                              GuideType::Spacing, GuideType::CustomGuide,
+                              GuideType::SafeArea}) {
+  transformGizmo_->setSnapPriority(type, guideSettings.priorityForType(type));
+ }
+ transformGizmo_->setSnapTargetEnabled(
+     GuideType::LayerEdge, guideSettings.isTypeEnabled(GuideType::LayerEdge));
+ transformGizmo_->setSnapTargetEnabled(
+     GuideType::LayerCenter, guideSettings.isTypeEnabled(GuideType::LayerCenter));
+ transformGizmo_->setSnapTargetEnabled(
+     GuideType::CompEdge, guideSettings.isTypeEnabled(GuideType::CompEdge));
+ transformGizmo_->setSnapTargetEnabled(
+     GuideType::CompCenter, guideSettings.isTypeEnabled(GuideType::CompCenter));
+ transformGizmo_->setSnapTargetEnabled(
+     GuideType::Spacing, guideSettings.isTypeEnabled(GuideType::Spacing));
+ transformGizmo_->setSnapTargetEnabled(
+     GuideType::CustomGuide, guideSettings.isTypeEnabled(GuideType::CustomGuide));
+ transformGizmo_->setSnapTargetEnabled(
+     GuideType::SafeArea, guideSettings.isTypeEnabled(GuideType::SafeArea));
+ const auto applySnapGuideColor = [this](GuideType type, const QColor& color) {
+  transformGizmo_->setSnapGuideColor(
+      type, FloatColor{static_cast<float>(color.redF()),
+                       static_cast<float>(color.greenF()),
+                       static_cast<float>(color.blueF()),
+                       static_cast<float>(color.alphaF())});
+ };
+ applySnapGuideColor(GuideType::LayerEdge, guideSettings.layerEdgeColor);
+ applySnapGuideColor(GuideType::LayerCenter, guideSettings.layerCenterColor);
+ applySnapGuideColor(GuideType::CompEdge, guideSettings.compEdgeColor);
+ applySnapGuideColor(GuideType::CompCenter, guideSettings.compCenterColor);
+ applySnapGuideColor(GuideType::Spacing, guideSettings.spacingColor);
+ applySnapGuideColor(GuideType::CustomGuide, guideSettings.customGuideColor);
+ applySnapGuideColor(GuideType::SafeArea, guideSettings.safeAreaColor);
 }
 
  ArtifactLayerEditorWidget::Impl::~Impl()
@@ -1498,6 +1544,9 @@ void ArtifactLayerEditorWidget::Impl::cancelModalTransform()
       impl_->displayMode_ != DisplayMode::Mask &&
       impl_->editMode_ != EditMode::Mask &&
       !isShapeEditingMode(impl_->editMode_);
+  if (transformViewEnabled) {
+   impl_->syncSmartGuideSettings();
+  }
   const LayerEditorViewPressState viewState{
       .button = static_cast<int>(event->button()),
       .altModifier = event->modifiers().testFlag(Qt::AltModifier),

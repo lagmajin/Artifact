@@ -296,6 +296,7 @@ import Utils.Id;
 import Time.Rational;
 
 import Artifact.Render.Pipeline;
+import Artifact.Core.SmartGuidesManager;
 import :ChannelPresentation;
 import :Impl;
 import :GizmoEditing;
@@ -1962,7 +1963,8 @@ if (activeTool == ToolType::Pen && impl_->isDraggingVertex_) {
             impl_->projectedFrameMove_ || axisMoveSnap,
             impl_->projectedFrameHandle_,
             snapView, snapProjection, snapViewport, impl_->renderer_.get(),
-            impl_->devicePixelRatio_, impl_->projectedFrameSnapCache_, direction, constrained);
+            impl_->devicePixelRatio_, impl_->projectedFrameGuideSettings_,
+            impl_->projectedFrameSnapCache_, direction, constrained);
         dragViewportPos = qPointFromScreenPhysicalPoint(snapResult.pointer);
         impl_->projectedFrameSnapVerticalValid_ =
             snapResult.verticalGuideValid;
@@ -1970,6 +1972,22 @@ if (activeTool == ToolType::Pen && impl_->isDraggingVertex_) {
             snapResult.horizontalGuideValid;
         impl_->projectedFrameSnapVertical_ = snapResult.verticalGuide;
         impl_->projectedFrameSnapHorizontal_ = snapResult.horizontalGuide;
+        impl_->projectedFrameSnapVerticalEnd_ = snapResult.verticalGuideEnd;
+        impl_->projectedFrameSnapHorizontalEnd_ = snapResult.horizontalGuideEnd;
+        impl_->projectedFrameSnapVerticalType_ = snapResult.verticalGuideType;
+        impl_->projectedFrameSnapHorizontalType_ = snapResult.horizontalGuideType;
+        const auto toFloatColor = [](const QColor& color) {
+          return FloatColor{static_cast<float>(color.redF()),
+                            static_cast<float>(color.greenF()),
+                            static_cast<float>(color.blueF()),
+                            static_cast<float>(color.alphaF())};
+        };
+        impl_->projectedFrameSnapVerticalColor_ = toFloatColor(
+            impl_->projectedFrameGuideSettings_.colorForType(
+                snapResult.verticalGuideType));
+        impl_->projectedFrameSnapHorizontalColor_ = toFloatColor(
+            impl_->projectedFrameGuideSettings_.colorForType(
+                snapResult.horizontalGuideType));
         impl_->invalidateOverlayComposite();
       } else {
         impl_->projectedFrameSnapCache_.release();

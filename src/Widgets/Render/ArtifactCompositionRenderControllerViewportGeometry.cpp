@@ -47,7 +47,9 @@ import Artifact.Service.Playback;
 import Artifact.Widgets.CompositionMotionPathCommands;
 import Artifact.Widgets.Gizmo3D;
 import Artifact.Widgets.TransformGizmo;
+import Artifact.Core.SmartGuidesManager;
 import Artifact.Widgets.ViewportMath;
+import Artifact.Widgets.Render.ViewportScaleOverlay;
 import Composition.Settings;
 import Core.ArtifactArray;
 import Color.Float;
@@ -88,6 +90,35 @@ bool isValidScreenPhysicalBounds(
     const ArtifactCore::Coordinates::ScreenPhysicalBounds2 &bounds) noexcept {
   const QRectF rect = qRectFromScreenPhysicalBounds(bounds);
   return rect.isValid() && rect.width() > 0.0 && rect.height() > 0.0;
+}
+
+float groundGridMajorInterval(float configuredMajorInterval,
+                              bool autoStepEnabled,
+                              float targetViewportInterval,
+                              const QMatrix4x4& view,
+                              const QMatrix4x4& projection,
+                              const QRect& viewport) {
+  if (!autoStepEnabled) {
+    return std::isfinite(configuredMajorInterval)
+        ? std::max(1.0f, configuredMajorInterval)
+        : 1.0f;
+  }
+  const QVector3D origin = ViewportMath::projectToTopDown(
+      QVector3D(0.0f, 0.0f, 0.0f), view, projection, viewport);
+  const QVector3D unitX = ViewportMath::projectToTopDown(
+      QVector3D(1.0f, 0.0f, 0.0f), view, projection, viewport);
+  const QVector3D unitY = ViewportMath::projectToTopDown(
+      QVector3D(0.0f, 1.0f, 0.0f), view, projection, viewport);
+  const float projectedPixels = std::max(
+      std::hypot(unitX.x() - origin.x(), unitX.y() - origin.y()),
+      std::hypot(unitY.x() - origin.x(), unitY.y() - origin.y()));
+  const float pixelsPerWorldUnit =
+      std::isfinite(projectedPixels) && projectedPixels > 0.0001f
+          ? std::clamp(projectedPixels, 0.0001f, 10000.0f)
+          : 1.0f;
+  const auto tickStep = ViewportTickCalculator::compute(
+      pixelsPerWorldUnit, targetViewportInterval, QStringLiteral("units"));
+  return std::max(1.0f, tickStep.interval);
 }
 
 FramePosition currentFrameForComposition(const ArtifactCompositionPtr &comp) {
@@ -1019,8 +1050,14 @@ bool constructionLocalPoint(const QPointF &pointer, const QMatrix4x4 &view,
 }
 
 struct ProjectedFrameSnapCache {
-  ArtifactCore::Array<double> verticalGuides;
-  ArtifactCore::Array<double> horizontalGuides;
+  struct Guide {
+    double value = 0.0;
+    GuideType type = GuideType::LayerEdge;
+  };
+  ArtifactCore::Array<Guide> verticalGuides;
+  ArtifactCore::Array<Guide> horizontalGuides;
+  ArtifactCore::Array<double> spacingVerticalGuides;
+  ArtifactCore::Array<double> spacingHorizontalGuides;
   QSet<LayerID> selectedIds;
   const ArtifactAbstractComposition *composition = nullptr;
   QMatrix4x4 view;
@@ -1031,6 +1068,10 @@ struct ProjectedFrameSnapCache {
   bool horizontalHeld = false;
   double verticalGuide = 0.0;
   double horizontalGuide = 0.0;
+  double verticalGuideEnd = 0.0;
+  double horizontalGuideEnd = 0.0;
+  GuideType verticalGuideType = GuideType::LayerEdge;
+  GuideType horizontalGuideType = GuideType::LayerEdge;
   void release() { verticalHeld = horizontalHeld = false; }
   void invalidate() { age.invalidate(); release(); }
 };
@@ -1041,6 +1082,10 @@ struct ProjectedFrameSnapResult {
   bool horizontalGuideValid = false;
   float verticalGuide = 0.0f;
   float horizontalGuide = 0.0f;
+  float verticalGuideEnd = 0.0f;
+  float horizontalGuideEnd = 0.0f;
+  GuideType verticalGuideType = GuideType::LayerEdge;
+  GuideType horizontalGuideType = GuideType::LayerEdge;
 };
 
 ProjectedFrameSnapResult snapProjectedFramePointer(
@@ -1051,7 +1096,8 @@ ProjectedFrameSnapResult snapProjectedFramePointer(
     bool movingFrame, TransformGizmo::HandleType handle,
     const QMatrix4x4 &view, const QMatrix4x4 &projection,
     const QRect &viewport, ArtifactIRenderer *renderer, float devicePixelRatio,
-    ProjectedFrameSnapCache &cache, const QPointF &constrainedDirection,
+    const GuideSettings &settings, ProjectedFrameSnapCache &cache,
+    const QPointF &constrainedDirection,
     bool axisConstrained) {
   const QPointF viewportPos =
       qPointFromScreenPhysicalPoint(viewportPhysicalPos);
@@ -1080,7 +1126,7 @@ ProjectedFrameSnapResult snapProjectedFramePointer(
       }
     }
   }
-  if (selectedLayers.isEmpty()) {
+  if (!selectedLayerIds.contains(selectedLayer->id())) {
     selectedLayers.push_back(selectedLayer);
     selectedLayerIds.insert(selectedLayer->id());
   }
@@ -1129,6 +1175,8 @@ ProjectedFrameSnapResult snapProjectedFramePointer(
   if (rebuild) {
     verticalGuides.resize(0);
     horizontalGuides.resize(0);
+    spacingVerticalGuides.resize(0);
+    spacingHorizontalGuides.resize(0);
     const auto size = composition->settings().compositionSize();
     const std::array<QVector3D, 4> corners{
         QVector3D(0, 0, 0), QVector3D(size.width(), 0, 0),
@@ -1148,36 +1196,131 @@ ProjectedFrameSnapResult snapProjectedFramePointer(
       top = std::min(top, double(p.y())); bottom = std::max(bottom, double(p.y()));
     }
     if (valid && right - left > 1.0 && bottom - top > 1.0) {
-      for (double x : {left, (left + right) * 0.5, right}) verticalGuides.append(x);
-      for (double y : {top, (top + bottom) * 0.5, bottom}) horizontalGuides.append(y);
+      if (settings.spacingEnabled) {
+        spacingVerticalGuides.append(left);
+        spacingVerticalGuides.append(right);
+        spacingHorizontalGuides.append(top);
+        spacingHorizontalGuides.append(bottom);
+      }
+      if (settings.compEdgesEnabled) {
+        verticalGuides.append({left, GuideType::CompEdge});
+        verticalGuides.append({right, GuideType::CompEdge});
+        horizontalGuides.append({top, GuideType::CompEdge});
+        horizontalGuides.append({bottom, GuideType::CompEdge});
+      }
+      if (settings.compCentersEnabled) {
+        verticalGuides.append({(left + right) * 0.5, GuideType::CompCenter});
+        horizontalGuides.append({(top + bottom) * 0.5, GuideType::CompCenter});
+      }
+      if (settings.safeAreasEnabled) {
+        for (const double ratio : {0.9, 0.8}) {
+          const double insetX = (1.0 - ratio) * 0.5 * size.width();
+          const double insetY = (1.0 - ratio) * 0.5 * size.height();
+          double safeLeft = std::numeric_limits<double>::max();
+          double safeRight = std::numeric_limits<double>::lowest();
+          double safeTop = safeLeft;
+          double safeBottom = safeRight;
+          int validSafeCornerCount = 0;
+          const std::array<QVector3D, 4> safeCorners{
+              QVector3D(static_cast<float>(insetX), static_cast<float>(insetY), 0),
+              QVector3D(static_cast<float>(size.width() - insetX),
+                        static_cast<float>(insetY), 0),
+              QVector3D(static_cast<float>(size.width() - insetX),
+                        static_cast<float>(size.height() - insetY), 0),
+              QVector3D(static_cast<float>(insetX),
+                        static_cast<float>(size.height() - insetY), 0)};
+          for (const auto &point : safeCorners) {
+            const auto projected = ViewportMath::projectToTopDown(point, view, projection, viewport);
+            if (!std::isfinite(projected.x()) || !std::isfinite(projected.y()) ||
+                !std::isfinite(projected.z()) || projected.z() < 0.0f || projected.z() > 1.0f) {
+              continue;
+            }
+            ++validSafeCornerCount;
+            safeLeft = std::min(safeLeft, static_cast<double>(projected.x()));
+            safeRight = std::max(safeRight, static_cast<double>(projected.x()));
+            safeTop = std::min(safeTop, static_cast<double>(projected.y()));
+            safeBottom = std::max(safeBottom, static_cast<double>(projected.y()));
+          }
+          if (validSafeCornerCount == static_cast<int>(safeCorners.size()) &&
+              safeRight - safeLeft > 1.0 && safeBottom - safeTop > 1.0) {
+            verticalGuides.append({safeLeft, GuideType::SafeArea});
+            verticalGuides.append({safeRight, GuideType::SafeArea});
+            horizontalGuides.append({safeTop, GuideType::SafeArea});
+            horizontalGuides.append({safeBottom, GuideType::SafeArea});
+          }
+        }
+      }
     }
     for (const auto &layer : composition->allLayer()) {
-      if (!layer || !layer->isVisible() ||
+      if (!layer || !layer->isVisible() || layer->isLocked() ||
+          layer->isTransformLocked() || (layer->hasAudio() && !layer->hasVideo()) ||
           selectedLayerIds.contains(layer->id())) continue;
+      double left = 0.0, centerX = 0.0, right = 0.0;
+      double top = 0.0, centerY = 0.0, bottom = 0.0;
+      const bool hasProjectedBounds =
+          (settings.spacingEnabled || settings.layerEdgesEnabled ||
+           settings.layerCentersEnabled) &&
+          projectedExtents(layer, left, centerX, right, top, centerY, bottom);
+      if (settings.spacingEnabled && hasProjectedBounds) {
+        spacingVerticalGuides.append(left);
+        spacingVerticalGuides.append(right);
+        spacingHorizontalGuides.append(top);
+        spacingHorizontalGuides.append(bottom);
+      }
       if (layer->isConstructionLayer()) {
-        if (const auto construction = ArtifactCore::dynamicPointerCast<ArtifactConstructionLayer>(layer)) {
-          const auto world = layer->getGlobalTransform4x4();
-          for (const auto &point : construction->constructionSnapPoints()) {
-            const auto projected = ViewportMath::projectToTopDown(
-                world.map(QVector3D(float(point.x()), float(point.y()), 0)), view, projection, viewport);
-            if (std::isfinite(projected.x()) && std::isfinite(projected.y()) &&
-                std::isfinite(projected.z()) && projected.z() >= 0 && projected.z() <= 1) {
-              verticalGuides.append(projected.x());
-              horizontalGuides.append(projected.y());
+        if (settings.customGuidesEnabled) {
+          if (const auto construction =
+                  ArtifactCore::dynamicPointerCast<ArtifactConstructionLayer>(layer)) {
+            const auto world = layer->getGlobalTransform4x4();
+            for (const auto &point : construction->constructionSnapPoints()) {
+              const auto projected = ViewportMath::projectToTopDown(
+                  world.map(QVector3D(float(point.x()), float(point.y()), 0)),
+                  view, projection, viewport);
+              if (std::isfinite(projected.x()) && std::isfinite(projected.y()) &&
+                  std::isfinite(projected.z()) && projected.z() >= 0 &&
+                  projected.z() <= 1) {
+                verticalGuides.append({projected.x(), GuideType::CustomGuide});
+                horizontalGuides.append({projected.y(), GuideType::CustomGuide});
+              }
             }
           }
         }
         continue;
       }
-      double left = 0.0, centerX = 0.0, right = 0.0;
-      double top = 0.0, centerY = 0.0, bottom = 0.0;
-      if (projectedExtents(layer, left, centerX, right, top, centerY, bottom)) {
-        for (double x : {left, centerX, right}) verticalGuides.append(x);
-        for (double y : {top, centerY, bottom}) horizontalGuides.append(y);
+      if (hasProjectedBounds) {
+        if (settings.layerEdgesEnabled) {
+          verticalGuides.append({left, GuideType::LayerEdge});
+          verticalGuides.append({right, GuideType::LayerEdge});
+          horizontalGuides.append({top, GuideType::LayerEdge});
+          horizontalGuides.append({bottom, GuideType::LayerEdge});
+        }
+        if (settings.layerCentersEnabled) {
+          verticalGuides.append({centerX, GuideType::LayerCenter});
+          horizontalGuides.append({centerY, GuideType::LayerCenter});
+        }
       }
     }
-    if (verticalGuides.size() > 1) std::sort(verticalGuides.begin(), verticalGuides.end());
-    if (horizontalGuides.size() > 1) std::sort(horizontalGuides.begin(), horizontalGuides.end());
+    const auto byValue = [](const ProjectedFrameSnapCache::Guide &a,
+                            const ProjectedFrameSnapCache::Guide &b) {
+      return a.value < b.value;
+    };
+    if (verticalGuides.size() > 1) {
+      std::stable_sort(verticalGuides.begin(), verticalGuides.end(), byValue);
+    }
+    if (horizontalGuides.size() > 1) {
+      std::stable_sort(horizontalGuides.begin(), horizontalGuides.end(), byValue);
+    }
+    const auto normalizeSpacingGuides = [](ArtifactCore::Array<double>& guides) {
+      if (guides.size() < 2) return;
+      std::sort(guides.begin(), guides.end());
+      const auto uniqueEnd = std::unique(
+          guides.begin(), guides.end(), [](const double a, const double b) {
+            return std::abs(a - b) < 0.5;
+          });
+      guides.resize(static_cast<std::size_t>(uniqueEnd - guides.begin()));
+    };
+    normalizeSpacingGuides(spacingVerticalGuides);
+    normalizeSpacingGuides(spacingHorizontalGuides);
     cache.composition = composition.get();
     cache.selectedIds = selectedLayerIds;
     cache.view = view; cache.projection = projection; cache.viewport = viewport;
@@ -1302,25 +1445,38 @@ ProjectedFrameSnapResult snapProjectedFramePointer(
     }
   }
 
-  const double threshold = 10.0 * std::max(1.0f, devicePixelRatio);
+  const double threshold = static_cast<double>(settings.snapSensitivity) *
+                           std::max(1.0f, devicePixelRatio);
   struct AxisSnap {
     double adjustment = 0.0;
     double guide = 0.0;
+    GuideType type = GuideType::LayerEdge;
+    int priority = 7;
     bool valid = false;
+    double guideEnd = 0.0;
   };
-  const auto closestAdjustment = [threshold](
-                                     const ArtifactCore::Array<double> &candidates,
-                                     const ArtifactCore::Array<double> &guides,
-                                     bool held, double heldGuide) {
+  const auto closestAdjustment = [threshold, &settings](
+      const ArtifactCore::Array<double> &candidates,
+      const ArtifactCore::Array<ProjectedFrameSnapCache::Guide> &guides,
+      bool held, double heldGuide, GuideType heldType) {
     AxisSnap result;
     if (guides.isEmpty()) return result;
     // Keep the same target until the pointer escapes the wider release band.
-    if (held && std::binary_search(guides.begin(), guides.end(), heldGuide)) {
-      double distance = threshold * 1.6;
+    const auto byGuideValue = [](const ProjectedFrameSnapCache::Guide &guide,
+                                 const double value) { return guide.value < value; };
+    const auto firstHeldGuide = std::lower_bound(
+        guides.begin(), guides.end(), heldGuide, byGuideValue);
+    const auto heldIt = std::find_if(firstHeldGuide, guides.end(),
+        [heldGuide, heldType](const ProjectedFrameSnapCache::Guide &guide) {
+          return guide.value == heldGuide && guide.type == heldType;
+        });
+    if (held && heldIt != guides.end()) {
+      double distance = threshold * settings.snapReleaseMultiplier;
       for (double candidate : candidates) {
         const double adjustment = heldGuide - candidate;
         if (std::abs(adjustment) <= distance) {
-          result = AxisSnap{adjustment, heldGuide, true};
+          result = AxisSnap{adjustment, heldGuide, heldIt->type,
+                            settings.priorityForType(heldIt->type), true};
           distance = std::abs(adjustment);
         }
       }
@@ -1329,27 +1485,101 @@ ProjectedFrameSnapResult snapProjectedFramePointer(
     double best = 0.0;
     double bestDistance = threshold + 1.0;
     for (double candidate : candidates) {
-      const auto nearest = std::lower_bound(guides.begin(), guides.end(), candidate);
-      const auto consider = [&](double guide) {
-        const double adjustment = guide - candidate;
+      const auto consider = [&](const ProjectedFrameSnapCache::Guide &guide) {
+        const double adjustment = guide.value - candidate;
         const double distance = std::abs(adjustment);
-        if (distance <= threshold && distance < bestDistance) {
+        const int priority = settings.priorityForType(guide.type);
+        if (distance <= threshold &&
+            (!result.valid || priority < result.priority ||
+             (priority == result.priority && distance < bestDistance))) {
           best = adjustment;
           bestDistance = distance;
-          result.guide = guide;
+          result.guide = guide.value;
+          result.type = guide.type;
+          result.priority = priority;
           result.valid = true;
         }
       };
-      if (nearest != guides.end()) consider(*nearest);
-      if (nearest != guides.begin()) consider(*(nearest - 1));
+      auto guide = std::lower_bound(guides.begin(), guides.end(),
+                                    candidate - threshold, byGuideValue);
+      for (; guide != guides.end() && guide->value <= candidate + threshold;
+           ++guide) {
+        consider(*guide);
+      }
     }
     result.adjustment = best;
     return result;
   };
+  const auto closestSpacingAdjustment = [threshold, &settings](
+      const double currentStart, const double span,
+      const ArtifactCore::Array<double> &guides, const bool held,
+      const double heldFirst, const double heldSecond) {
+    AxisSnap result;
+    if (guides.size() < 2) return result;
+    const auto considerPair = [&](const double first, const double second,
+                                   const double limit) {
+      if (second - first <= span + 1.0) return false;
+      const double targetStart = first + (second - first - span) * 0.5;
+      const double adjustment = targetStart - currentStart;
+      if (std::abs(adjustment) > limit) return false;
+      result.adjustment = adjustment;
+      result.guide = first;
+      result.guideEnd = second;
+      result.type = GuideType::Spacing;
+      result.priority = settings.priorityForType(GuideType::Spacing);
+      result.valid = true;
+      return true;
+    };
+    if (held) {
+      for (std::size_t index = 0; index + 1 < guides.size(); ++index) {
+        if (guides[index] == heldFirst && guides[index + 1] == heldSecond &&
+            considerPair(heldFirst, heldSecond,
+                         threshold * settings.snapReleaseMultiplier)) {
+          return result;
+        }
+      }
+    }
+    double bestDistance = threshold + 1.0;
+    for (std::size_t index = 0; index + 1 < guides.size(); ++index) {
+      const double first = guides[index];
+      const double second = guides[index + 1];
+      const double targetStart = first + (second - first - span) * 0.5;
+      const double distance = std::abs(targetStart - currentStart);
+      if (distance <= threshold && distance < bestDistance &&
+          considerPair(first, second, threshold)) {
+        bestDistance = distance;
+      }
+    }
+    return result;
+  };
   AxisSnap vertical = closestAdjustment(xCandidates, verticalGuides,
-                                        cache.verticalHeld, cache.verticalGuide);
+                                        cache.verticalHeld, cache.verticalGuide,
+                                        cache.verticalGuideType);
   AxisSnap horizontal = closestAdjustment(yCandidates, horizontalGuides,
-                                          cache.horizontalHeld, cache.horizontalGuide);
+                                          cache.horizontalHeld, cache.horizontalGuide,
+                                          cache.horizontalGuideType);
+  if (movingFrame && settings.spacingEnabled && xCandidates.size() >= 3) {
+    const AxisSnap spacing = closestSpacingAdjustment(
+        xCandidates[0], xCandidates[2] - xCandidates[0],
+        cache.spacingVerticalGuides,
+        cache.verticalHeld && cache.verticalGuideType == GuideType::Spacing,
+        cache.verticalGuide, cache.verticalGuideEnd);
+    if (spacing.valid &&
+        (!vertical.valid || spacing.priority < vertical.priority)) {
+      vertical = spacing;
+    }
+  }
+  if (movingFrame && settings.spacingEnabled && yCandidates.size() >= 3) {
+    const AxisSnap spacing = closestSpacingAdjustment(
+        yCandidates[0], yCandidates[2] - yCandidates[0],
+        cache.spacingHorizontalGuides,
+        cache.horizontalHeld && cache.horizontalGuideType == GuideType::Spacing,
+        cache.horizontalGuide, cache.horizontalGuideEnd);
+    if (spacing.valid &&
+        (!horizontal.valid || spacing.priority < horizontal.priority)) {
+      horizontal = spacing;
+    }
+  }
   QPointF adjustment(vertical.adjustment, horizontal.adjustment);
   if (axisConstrained) {
     // One degree of freedom: intersect the projected movement axis with ONE
@@ -1358,14 +1588,17 @@ ProjectedFrameSnapResult snapProjectedFramePointer(
     const double length = std::hypot(dx, dy);
     const double ux = length > 1e-6 ? dx / length : 0.0;
     const double uy = length > 1e-6 ? dy / length : 0.0;
-    const double limit = threshold * 1.6;
+    const double limit = threshold * settings.snapReleaseMultiplier;
     const double tx = std::abs(ux) > 0.05 ? vertical.adjustment / ux : limit + 1.0;
     const double ty = std::abs(uy) > 0.05 ? horizontal.adjustment / uy : limit + 1.0;
     vertical.valid = vertical.valid && std::abs(tx) <= limit;
     horizontal.valid = horizontal.valid && std::abs(ty) <= limit;
     const bool useX = vertical.valid && (!horizontal.valid ||
         (cache.verticalHeld && !cache.horizontalHeld) ||
-        (!cache.horizontalHeld && std::abs(tx) <= std::abs(ty)));
+        (!cache.horizontalHeld &&
+         (vertical.priority < horizontal.priority ||
+          (vertical.priority == horizontal.priority &&
+           std::abs(tx) <= std::abs(ty)))));
     const bool useY = horizontal.valid && !useX;
     const double t = useX ? tx : useY ? ty : 0.0;
     adjustment = QPointF(ux * t, uy * t);
@@ -1375,12 +1608,20 @@ ProjectedFrameSnapResult snapProjectedFramePointer(
   cache.horizontalHeld = horizontal.valid;
   cache.verticalGuide = vertical.guide;
   cache.horizontalGuide = horizontal.guide;
+  cache.verticalGuideEnd = vertical.guideEnd;
+  cache.horizontalGuideEnd = horizontal.guideEnd;
+  cache.verticalGuideType = vertical.type;
+  cache.horizontalGuideType = horizontal.type;
   ProjectedFrameSnapResult result;
   result.pointer = screenPhysicalPoint(viewportPos + adjustment);
   result.verticalGuideValid = vertical.valid;
   result.horizontalGuideValid = horizontal.valid;
   result.verticalGuide = static_cast<float>(vertical.guide);
   result.horizontalGuide = static_cast<float>(horizontal.guide);
+  result.verticalGuideEnd = static_cast<float>(vertical.guideEnd);
+  result.horizontalGuideEnd = static_cast<float>(horizontal.guideEnd);
+  result.verticalGuideType = vertical.type;
+  result.horizontalGuideType = horizontal.type;
   return result;
 }
 

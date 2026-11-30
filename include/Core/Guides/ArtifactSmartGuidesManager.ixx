@@ -1,5 +1,6 @@
 module;
 #include <vector>
+#include <array>
 #include <QColor>
 #include <QString>
 export module Artifact.Core.SmartGuidesManager;
@@ -22,8 +23,11 @@ struct GuideSettings {
     QColor customGuideColor{255, 120, 120, 180};
     QColor safeAreaColor{120, 255, 120, 160};
     float snapSensitivity = 10.0f;
+    float snapReleaseMultiplier = 1.6f;
+    std::array<int, 7> snapPriorities{{0, 1, 2, 3, 4, 5, 6}};
     QColor colorForType(GuideType type) const;
     bool isTypeEnabled(GuideType type) const;
+    int priorityForType(GuideType type) const;
 };
 class SmartGuidesManager {
 public:
@@ -36,5 +40,6 @@ public:
 private:
     SmartGuidesManager() = default;
     GuideSettings settings_;
+    bool settingsLoaded_ = false;
 };
 }

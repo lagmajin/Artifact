@@ -32,7 +32,29 @@
       "zoom_in": "放大",
       "zoom_out": "缩小",
       "fit_to_view": "适应视图",
-      "reset_layout": "重置布局"
+      "reset_layout": "重置布局",
+      "snap_targets": "吸附目标",
+      "snap_layer_edges": "图层边缘",
+      "snap_layer_centers": "图层中心",
+      "snap_composition_edges": "合成边缘",
+      "snap_composition_centers": "合成中心",
+      "snap_equal_spacing": "等距",
+      "snap_construction_guides": "构造参考线",
+      "snap_safe_areas": "安全边距",
+      "snap_tolerance": "吸附容差：%1 px",
+      "snap_tolerance_accessible": "以屏幕像素为单位的吸附容差",
+      "snap_guide_color": "吸附参考线颜色",
+      "snap_guide_color_accessible": "选择吸附参考线颜色",
+      "snap_priority_raise_accessible": "提高吸附优先级",
+      "snap_priority_lower_accessible": "降低吸附优先级",
+      "snap_priority_rank": "优先级：%1",
+      "snap_hysteresis": "解除距离：%1×",
+      "snap_hysteresis_accessible": "吸附解除距离倍率",
+      "grid_major_interval": "更改主间距…",
+      "grid_major_interval_value": "更改主间距… (%1)",
+      "grid_major_spacing": "主网格间距：",
+      "grid_unit_pixels": "像素",
+      "grid_unit_percent": "合成尺寸百分比"
     },
     "composition": {
       "label": "合成",
@@ -216,6 +238,11 @@
     "added_to_queue": "已添加到队列 ({0}):"
   },
   "dialog": {
+    "grid": {
+      "major_interval": "网格主间距",
+      "interval_unit": "网格间距单位：",
+      "major_interval_percent": "主间距（占合成尺寸百分比）："
+    },
     "confirm_delete_layer": "确定要删除此图层吗？",
     "confirm_delete_item": "确定要删除此项吗？",
     "confirm_delete_footage": "确定要删除此素材项吗？\n（不会删除原始文件）",

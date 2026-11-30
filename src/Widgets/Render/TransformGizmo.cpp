@@ -15,6 +15,7 @@ module;
 #include <cmath>
 #include <memory>
 #include <QGuiApplication>
+#include <QVector3D>
 #include <array>
 
 module Artifact.Widgets.TransformGizmo;
@@ -22,6 +23,7 @@ module Artifact.Widgets.TransformGizmo;
 import Artifact.Render.IRenderer;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
+import Artifact.Layer.Construction;
 import Artifact.Layer.Shape;
 import Artifact.Layer.Solid2D;
 import Artifact.Layers.SolidImage;
@@ -273,35 +275,19 @@ QPointF fixedPointForHandle(const QRectF& rect, const TransformGizmo::HandleType
 }
 
 struct SnapGuideSet {
+ std::vector<SnapGuideCoordinate> vertical;
+ std::vector<SnapGuideCoordinate> horizontal;
+};
+
+struct SpacingGuideSet {
  std::vector<float> vertical;
  std::vector<float> horizontal;
 };
 
-GuideType guideTypeForAxisValue(const ArtifactCompositionPtr& comp,
-                                const float value,
-                                const bool isVertical)
-{
- if (!comp) {
-  return GuideType::LayerEdge;
- }
-
- const QSize sz = comp->settings().compositionSize();
- const float compSize = isVertical ? static_cast<float>(sz.width())
-                                   : static_cast<float>(sz.height());
- const float half = compSize * 0.5f;
- if (std::abs(value) < 0.5f || std::abs(value - compSize) < 0.5f) {
-  return GuideType::CompEdge;
- }
- if (std::abs(value - half) < 0.5f) {
-  return GuideType::CompCenter;
- }
-  return GuideType::LayerEdge;
-}
-
 GuideType guideTypeForEdgeLabel(const QString& edgeLabel,
                                 const GuideType baseType)
 {
- if (baseType == GuideType::CompEdge || baseType == GuideType::CompCenter) {
+ if (baseType != GuideType::LayerEdge && baseType != GuideType::LayerCenter) {
   return baseType;
  }
  return (edgeLabel == QStringLiteral("X") || edgeLabel == QStringLiteral("Y"))
@@ -309,20 +295,41 @@ GuideType guideTypeForEdgeLabel(const QString& edgeLabel,
             : GuideType::LayerEdge;
 }
 
-void appendBoundsToSnapGuides(const QRectF& bounds, SnapGuideSet& guides)
+int snapPriorityForType(const std::array<int, 7>& priorities,
+                        const GuideType type)
+{
+ const auto index = static_cast<std::size_t>(type);
+ return index < priorities.size() ? priorities[index]
+                                  : static_cast<int>(priorities.size());
+}
+
+void appendSnapCoordinate(SnapGuideSet& guides, const float x, const float y,
+                          const GuideType type)
+{
+ guides.vertical.push_back({x, type});
+ guides.horizontal.push_back({y, type});
+}
+
+void appendBoundsToSnapGuides(const QRectF& bounds, SnapGuideSet& guides,
+                              const bool edgesEnabled,
+                              const bool centersEnabled)
 {
  if (!bounds.isValid() || bounds.width() <= 0.0 || bounds.height() <= 0.0) {
   return;
  }
- guides.vertical.push_back(static_cast<float>(bounds.left()));
- guides.vertical.push_back(static_cast<float>(bounds.center().x()));
- guides.vertical.push_back(static_cast<float>(bounds.right()));
- guides.horizontal.push_back(static_cast<float>(bounds.top()));
- guides.horizontal.push_back(static_cast<float>(bounds.center().y()));
- guides.horizontal.push_back(static_cast<float>(bounds.bottom()));
+ if (edgesEnabled) {
+  appendSnapCoordinate(guides, static_cast<float>(bounds.left()),
+                       static_cast<float>(bounds.top()), GuideType::LayerEdge);
+  appendSnapCoordinate(guides, static_cast<float>(bounds.right()),
+                       static_cast<float>(bounds.bottom()), GuideType::LayerEdge);
+ }
+ if (centersEnabled) {
+  appendSnapCoordinate(guides, static_cast<float>(bounds.center().x()),
+                       static_cast<float>(bounds.center().y()), GuideType::LayerCenter);
+ }
 }
 
-void appendEdgeBoundsToSnapGuides(const QRectF& bounds, SnapGuideSet& guides)
+void appendSpacingBounds(const QRectF& bounds, SpacingGuideSet& guides)
 {
  if (!bounds.isValid() || bounds.width() <= 0.0 || bounds.height() <= 0.0) {
   return;
@@ -334,7 +341,13 @@ void appendEdgeBoundsToSnapGuides(const QRectF& bounds, SnapGuideSet& guides)
 }
 
 SnapGuideSet buildSnapGuides(const ArtifactCompositionPtr& comp,
-                             const ArtifactAbstractLayerPtr& ignoreLayer)
+                             const std::vector<ArtifactAbstractLayerPtr>& ignoredLayers,
+                             const bool layerEdgesEnabled,
+                             const bool layerCentersEnabled,
+                             const bool compEdgesEnabled,
+                             const bool compCentersEnabled,
+                             const bool customGuidesEnabled,
+                             const bool safeAreasEnabled)
 {
  SnapGuideSet guides;
  if (!comp) {
@@ -342,28 +355,75 @@ SnapGuideSet buildSnapGuides(const ArtifactCompositionPtr& comp,
  }
 
  const QSize sz = comp->settings().compositionSize();
- guides.vertical.push_back(0.0f);
- guides.vertical.push_back(sz.width() * 0.5f);
- guides.vertical.push_back(static_cast<float>(sz.width()));
- guides.horizontal.push_back(0.0f);
- guides.horizontal.push_back(sz.height() * 0.5f);
- guides.horizontal.push_back(static_cast<float>(sz.height()));
+ const float width = static_cast<float>(sz.width());
+ const float height = static_cast<float>(sz.height());
+ if (compEdgesEnabled) {
+  appendSnapCoordinate(guides, 0.0f, 0.0f, GuideType::CompEdge);
+  appendSnapCoordinate(guides, width, height, GuideType::CompEdge);
+ }
+ if (compCentersEnabled) {
+  appendSnapCoordinate(guides, width * 0.5f, height * 0.5f,
+                       GuideType::CompCenter);
+ }
 
  for (const auto& other : comp->allLayerRef()) {
-  if (!other || !other->isVisible() || (ignoreLayer && other->id() == ignoreLayer->id()) ||
+   const bool isDraggedLayer = other && std::any_of(
+       ignoredLayers.cbegin(), ignoredLayers.cend(), [&other](const auto& dragged) {
+        return dragged && dragged->id() == other->id();
+       });
+   if (!other || !other->isVisible() || isDraggedLayer ||
       other->isLocked() || other->isTransformLocked() ||
       (other->hasAudio() && !other->hasVideo())) {
    continue;
   }
-  appendBoundsToSnapGuides(other->transformedBoundingBox(), guides);
+  appendBoundsToSnapGuides(other->transformedBoundingBox(), guides,
+                           layerEdgesEnabled, layerCentersEnabled);
+ }
+
+ if (customGuidesEnabled) {
+  for (const auto& layer : comp->allLayerRef()) {
+    const bool isDraggedLayer = layer && std::any_of(
+        ignoredLayers.cbegin(), ignoredLayers.cend(), [&layer](const auto& dragged) {
+         return dragged && dragged->id() == layer->id();
+        });
+    if (!layer || !layer->isVisible() || isDraggedLayer ||
+        !layer->isConstructionLayer()) {
+    continue;
+   }
+   const auto constructionLayer =
+       ArtifactCore::dynamicPointerCast<ArtifactConstructionLayer>(layer);
+   if (!constructionLayer) {
+    continue;
+   }
+   const auto transform = layer->getGlobalTransform4x4();
+   for (const auto& point : constructionLayer->constructionSnapPoints()) {
+    const auto world = transform.map(
+        QVector3D(static_cast<float>(point.x()), static_cast<float>(point.y()), 0.0f));
+    if (!std::isfinite(world.x()) || !std::isfinite(world.y())) {
+     continue;
+    }
+    appendSnapCoordinate(guides, world.x(), world.y(), GuideType::CustomGuide);
+   }
+  }
+ }
+
+ if (safeAreasEnabled) {
+  for (const float ratio : {0.9f, 0.8f}) {
+   const float insetX = (1.0f - ratio) * 0.5f * width;
+   const float insetY = (1.0f - ratio) * 0.5f * height;
+   guides.vertical.push_back({insetX, GuideType::SafeArea});
+   guides.vertical.push_back({width - insetX, GuideType::SafeArea});
+   guides.horizontal.push_back({insetY, GuideType::SafeArea});
+   guides.horizontal.push_back({height - insetY, GuideType::SafeArea});
+  }
  }
  return guides;
 }
 
-SnapGuideSet buildSpacingGuides(const ArtifactCompositionPtr& comp,
-                                const ArtifactAbstractLayerPtr& ignoreLayer)
+SpacingGuideSet buildSpacingGuides(const ArtifactCompositionPtr& comp,
+                                   const std::vector<ArtifactAbstractLayerPtr>& ignoredLayers)
 {
- SnapGuideSet guides;
+ SpacingGuideSet guides;
  if (!comp) {
   return guides;
  }
@@ -375,43 +435,82 @@ SnapGuideSet buildSpacingGuides(const ArtifactCompositionPtr& comp,
  guides.horizontal.push_back(static_cast<float>(sz.height()));
 
  for (const auto& other : comp->allLayerRef()) {
-  if (!other || !other->isVisible() || (ignoreLayer && other->id() == ignoreLayer->id()) ||
+   const bool isDraggedLayer = other && std::any_of(
+       ignoredLayers.cbegin(), ignoredLayers.cend(), [&other](const auto& dragged) {
+        return dragged && dragged->id() == other->id();
+       });
+   if (!other || !other->isVisible() || isDraggedLayer ||
       other->isLocked() || other->isTransformLocked() ||
       (other->hasAudio() && !other->hasVideo())) {
    continue;
   }
-  appendEdgeBoundsToSnapGuides(other->transformedBoundingBox(), guides);
+  appendSpacingBounds(other->transformedBoundingBox(), guides);
  }
+ auto normalize = [](std::vector<float>& values) {
+  std::sort(values.begin(), values.end());
+  values.erase(std::unique(values.begin(), values.end(),
+                           [](const float a, const float b) {
+                            return std::abs(a - b) < 0.5f;
+                           }),
+               values.end());
+ };
+ normalize(guides.vertical);
+ normalize(guides.horizontal);
  return guides;
 }
 
-bool snapValueToGuides(float& value, const std::vector<float>& guides,
+bool snapValueToGuides(float& value,
+                       const std::vector<SnapGuideCoordinate>& guides,
                        const float threshold, const bool isVertical,
-                       const ArtifactCompositionPtr& comp,
+                       const std::array<int, 7>& priorities,
+                       const float releaseMultiplier,
+                       const SnapLine* heldSnapLine,
                        std::vector<SnapLine>& activeSnapLines)
 {
+ if (heldSnapLine && heldSnapLine->isVertical == isVertical) {
+  for (const auto& guide : guides) {
+   if (guide.value == heldSnapLine->position &&
+       guide.type == heldSnapLine->type &&
+       std::abs(value - guide.value) <= threshold * releaseMultiplier) {
+    value = guide.value;
+    activeSnapLines.push_back(*heldSnapLine);
+    return true;
+   }
+  }
+ }
+
  float bestDist = threshold;
+ int bestPriority = static_cast<int>(priorities.size());
  float bestValue = value;
+ GuideType bestType = GuideType::LayerEdge;
  bool snapped = false;
- for (const float guide : guides) {
-  const float dist = std::abs(value - guide);
-  if (dist <= bestDist) {
+ for (const auto& guide : guides) {
+  const float dist = std::abs(value - guide.value);
+  const int priority = snapPriorityForType(priorities, guide.type);
+  if (dist <= threshold &&
+      (!snapped || priority < bestPriority ||
+       (priority == bestPriority && dist < bestDist))) {
    bestDist = dist;
-   bestValue = guide;
+   bestPriority = priority;
+   bestValue = guide.value;
+   bestType = guide.type;
    snapped = true;
   }
  }
  if (snapped) {
   value = bestValue;
-  activeSnapLines.push_back(
-      {isVertical, bestValue, guideTypeForAxisValue(comp, bestValue, isVertical)});
+  activeSnapLines.push_back({isVertical, bestValue, bestType});
  }
  return snapped;
 }
 
-bool snapBoundingBoxAxis(QRectF& box, const std::vector<float>& guides,
+bool snapBoundingBoxAxis(QRectF& box,
+                         const std::vector<SnapGuideCoordinate>& guides,
                          const float threshold, const bool snapVertical,
-                         const ArtifactCompositionPtr& comp,
+                         const std::array<int, 7>& priorities,
+                         const float releaseMultiplier,
+                         const SnapLine* heldSnapLine,
+                         int* selectedPriority,
                          std::vector<SnapLine>& activeSnapLines,
                          std::vector<SnapLabel>* activeSnapLabels)
 {
@@ -429,64 +528,99 @@ bool snapBoundingBoxAxis(QRectF& box, const std::vector<float>& guides,
  float bestDelta = 0.0f;
  float bestLine = 0.0f;
  float bestValue = 0.0f;
+ GuideType bestGuideType = GuideType::LayerEdge;
+ int bestPriority = static_cast<int>(priorities.size());
  QString bestEdgeLabel;
  bool snapped = false;
 
- auto trySnap = [&](const float value, const QString& edgeLabel) {
-  for (const float guide : guides) {
-   const float dist = std::abs(value - guide);
-   if (dist <= bestDist) {
+ const auto trySnap = [&](const float value, const QString& edgeLabel,
+                          const bool heldOnly) {
+  for (const auto& guide : guides) {
+   const float dist = std::abs(value - guide.value);
+   const GuideType effectiveType = guideTypeForEdgeLabel(edgeLabel, guide.type);
+   if (heldOnly &&
+       (!heldSnapLine || heldSnapLine->position != guide.value ||
+        heldSnapLine->type != effectiveType)) {
+    continue;
+   }
+   const float limit = heldOnly ? threshold * releaseMultiplier : threshold;
+   const int priority = snapPriorityForType(priorities, effectiveType);
+   const bool betterCandidate =
+       !snapped ||
+       (heldOnly ? dist < bestDist
+                 : priority < bestPriority ||
+                       (priority == bestPriority && dist < bestDist));
+   if (dist <= limit && betterCandidate) {
     bestDist = dist;
-    bestDelta = guide - value;
-    bestLine = guide;
+    bestDelta = guide.value - value;
+    bestLine = guide.value;
     bestValue = value;
+    bestGuideType = guide.type;
+    bestPriority = priority;
     bestEdgeLabel = edgeLabel;
     snapped = true;
    }
   }
  };
 
+ if (heldSnapLine) {
+  bestDist = threshold * releaseMultiplier;
+  if (snapVertical) {
+   trySnap(left, QStringLiteral("Left"), true);
+   trySnap(center, QStringLiteral("X"), true);
+   trySnap(right, QStringLiteral("Right"), true);
+  } else {
+   trySnap(top, QStringLiteral("Top"), true);
+   trySnap(middle, QStringLiteral("Y"), true);
+   trySnap(bottom, QStringLiteral("Bottom"), true);
+  }
+ }
+ if (!snapped) {
+  bestDist = threshold;
+  bestPriority = static_cast<int>(priorities.size());
+  if (snapVertical) {
+   trySnap(left, QStringLiteral("Left"), false);
+   trySnap(center, QStringLiteral("X"), false);
+   trySnap(right, QStringLiteral("Right"), false);
+  } else {
+   trySnap(top, QStringLiteral("Top"), false);
+   trySnap(middle, QStringLiteral("Y"), false);
+   trySnap(bottom, QStringLiteral("Bottom"), false);
+  }
+ }
+ if (!snapped) {
+  return false;
+ }
+
+ if (selectedPriority) {
+  *selectedPriority =
+      snapPriorityForType(priorities,
+                          guideTypeForEdgeLabel(bestEdgeLabel, bestGuideType));
+ }
  if (snapVertical) {
-  trySnap(left, QStringLiteral("Left"));
-  trySnap(center, QStringLiteral("X"));
-  trySnap(right, QStringLiteral("Right"));
-  if (snapped) {
-   box.translate(bestDelta, 0.0);
-   const GuideType guideType =
-       guideTypeForEdgeLabel(bestEdgeLabel, guideTypeForAxisValue(comp, bestLine, true));
-   activeSnapLines.push_back({true, bestLine, guideType});
-   if (activeSnapLabels) {
-    activeSnapLabels->push_back({true,
-                                 QPointF(bestLine, static_cast<float>(box.center().y())),
-                                 QStringLiteral("%1 %2 px")
-                                     .arg(bestEdgeLabel)
-                                     .arg(static_cast<int>(std::lround(std::abs(bestLine - bestValue))))});
-   }
-  }
+  box.translate(bestDelta, 0.0);
  } else {
-  trySnap(top, QStringLiteral("Top"));
-  trySnap(middle, QStringLiteral("Y"));
-  trySnap(bottom, QStringLiteral("Bottom"));
-  if (snapped) {
-   box.translate(0.0, bestDelta);
-   const GuideType guideType =
-       guideTypeForEdgeLabel(bestEdgeLabel, guideTypeForAxisValue(comp, bestLine, false));
-   activeSnapLines.push_back({false, bestLine, guideType});
-   if (activeSnapLabels) {
-    activeSnapLabels->push_back({false,
-                                 QPointF(static_cast<float>(box.center().x()), bestLine),
-                                 QStringLiteral("%1 %2 px")
-                                     .arg(bestEdgeLabel)
-                                     .arg(static_cast<int>(std::lround(std::abs(bestLine - bestValue))))});
-   }
-  }
+  box.translate(0.0, bestDelta);
+ }
+ const GuideType guideType = guideTypeForEdgeLabel(bestEdgeLabel, bestGuideType);
+ activeSnapLines.push_back({snapVertical, bestLine, guideType});
+ if (activeSnapLabels) {
+  activeSnapLabels->push_back(
+      {snapVertical,
+       snapVertical ? QPointF(bestLine, static_cast<float>(box.center().y()))
+                    : QPointF(static_cast<float>(box.center().x()), bestLine),
+       QStringLiteral("%1 %2 px")
+           .arg(bestEdgeLabel)
+           .arg(static_cast<int>(std::lround(std::abs(bestLine - bestValue))))});
  }
  return snapped;
 }
 
 bool snapBoxBetweenGuides(QRectF& box, const std::vector<float>& guides,
                           const float threshold, const bool snapVertical,
-                          const ArtifactCompositionPtr& comp,
+                           const SnapLine* heldFirst,
+                           const SnapLine* heldSecond,
+                           const float releaseMultiplier,
                           std::vector<SnapLine>& activeSnapLines,
                           std::vector<SnapLabel>* activeSnapLabels)
 {
@@ -494,38 +628,60 @@ bool snapBoxBetweenGuides(QRectF& box, const std::vector<float>& guides,
   return false;
  }
 
- std::vector<float> sortedGuides = guides;
- std::sort(sortedGuides.begin(), sortedGuides.end());
- sortedGuides.erase(
-     std::unique(sortedGuides.begin(), sortedGuides.end(),
-                 [](const float a, const float b) {
-                  return std::abs(a - b) < 0.5f;
-                 }),
-     sortedGuides.end());
- if (sortedGuides.size() < 2) {
-  return false;
- }
-
  const float currentStart = snapVertical ? static_cast<float>(box.left())
                                           : static_cast<float>(box.top());
  const float span = snapVertical ? static_cast<float>(box.width())
                                  : static_cast<float>(box.height());
+
+  if (heldFirst && heldSecond && heldFirst->isVertical == snapVertical &&
+      heldSecond->isVertical == snapVertical &&
+      heldFirst->type == GuideType::Spacing &&
+      heldSecond->type == GuideType::Spacing) {
+   for (std::size_t i = 0; i + 1 < guides.size(); ++i) {
+    const float a = guides[i];
+    const float b = guides[i + 1];
+    if (a != heldFirst->position || b != heldSecond->position ||
+        b - a <= span + 1.0f) {
+     continue;
+    }
+    const float targetStart = a + (b - a - span) * 0.5f;
+    const float bestDelta = targetStart - currentStart;
+    if (std::abs(bestDelta) > threshold * releaseMultiplier) {
+     break;
+    }
+    box.translate(snapVertical ? bestDelta : 0.0,
+                  snapVertical ? 0.0 : bestDelta);
+    activeSnapLines.push_back(*heldFirst);
+    activeSnapLines.push_back(*heldSecond);
+    if (activeSnapLabels) {
+     activeSnapLabels->push_back(
+         {snapVertical,
+          snapVertical ? QPointF((a + b) * 0.5f,
+                                 static_cast<float>(box.center().y()))
+                       : QPointF(static_cast<float>(box.center().x()),
+                                 (a + b) * 0.5f),
+          QStringLiteral("%1 px").arg(static_cast<int>(std::lround(b - a)))});
+    }
+    return true;
+   }
+  }
+
  float bestDist = threshold;
  float bestDelta = 0.0f;
  float leftGuide = 0.0f;
  float rightGuide = 0.0f;
  bool snapped = false;
 
- for (std::size_t i = 0; i + 1 < sortedGuides.size(); ++i) {
-  const float a = sortedGuides[i];
-  const float b = sortedGuides[i + 1];
+ for (std::size_t i = 0; i + 1 < guides.size(); ++i) {
+  const float a = guides[i];
+  const float b = guides[i + 1];
   const float gap = b - a;
   if (gap <= span + 1.0f) {
    continue;
   }
   const float targetStart = a + (gap - span) * 0.5f;
   const float dist = std::abs(currentStart - targetStart);
-  if (dist <= bestDist) {
+  if (dist <= threshold && (!snapped || dist < bestDist)) {
    bestDist = dist;
    bestDelta = targetStart - currentStart;
    leftGuide = a;
@@ -555,7 +711,10 @@ bool snapBoxBetweenGuides(QRectF& box, const std::vector<float>& guides,
 
 bool snapResizePointToGuides(QPointF& point, const TransformGizmo::HandleType handle,
                              const SnapGuideSet& guides, const float threshold,
-                             const ArtifactCompositionPtr& comp,
+                              const std::array<int, 7>& priorities,
+                              const float releaseMultiplier,
+                              const SnapLine* heldVertical,
+                              const SnapLine* heldHorizontal,
                              std::vector<SnapLine>& activeSnapLines)
 {
  bool snapped = false;
@@ -576,13 +735,15 @@ bool snapResizePointToGuides(QPointF& point, const TransformGizmo::HandleType ha
 
  if (snapX) {
   float snappedX = static_cast<float>(point.x());
-  snapped |= snapValueToGuides(snappedX, guides.vertical, threshold, true, comp,
+  snapped |= snapValueToGuides(snappedX, guides.vertical, threshold, true,
+                                priorities, releaseMultiplier, heldVertical,
                                activeSnapLines);
   point.setX(snappedX);
  }
  if (snapY) {
   float snappedY = static_cast<float>(point.y());
-  snapped |= snapValueToGuides(snappedY, guides.horizontal, threshold, false, comp,
+  snapped |= snapValueToGuides(snappedY, guides.horizontal, threshold, false,
+                                priorities, releaseMultiplier, heldHorizontal,
                                activeSnapLines);
   point.setY(snappedY);
  }
@@ -1740,6 +1901,118 @@ const std::vector<ArtifactAbstractLayerPtr>& TransformGizmo::targetLayers() cons
   return targetLayers_;
 }
 
+void TransformGizmo::setGuideSnappingEnabled(bool enabled)
+{
+ guideSnappingEnabled_ = enabled;
+ if (!enabled) {
+  activeSnapLines_.clear();
+  activeSnapLabels_.clear();
+ }
+}
+
+bool TransformGizmo::guideSnappingEnabled() const
+{
+ return guideSnappingEnabled_;
+}
+
+void TransformGizmo::setSnapTargetEnabled(GuideType type, bool enabled)
+{
+ bool* target = nullptr;
+ switch (type) {
+ case GuideType::LayerEdge: target = &snapLayerEdgesEnabled_; break;
+ case GuideType::LayerCenter: target = &snapLayerCentersEnabled_; break;
+ case GuideType::CompEdge: target = &snapCompEdgesEnabled_; break;
+ case GuideType::CompCenter: target = &snapCompCentersEnabled_; break;
+ case GuideType::Spacing: target = &snapSpacingEnabled_; break;
+ case GuideType::CustomGuide: target = &snapCustomGuidesEnabled_; break;
+ case GuideType::SafeArea: target = &snapSafeAreasEnabled_; break;
+ }
+ if (!target || *target == enabled) {
+  return;
+ }
+ *target = enabled;
+ if (!enabled) {
+  activeSnapLines_.clear();
+  activeSnapLabels_.clear();
+ }
+}
+
+bool TransformGizmo::snapTargetEnabled(GuideType type) const
+{
+ switch (type) {
+ case GuideType::LayerEdge: return snapLayerEdgesEnabled_;
+ case GuideType::LayerCenter: return snapLayerCentersEnabled_;
+ case GuideType::CompEdge: return snapCompEdgesEnabled_;
+ case GuideType::CompCenter: return snapCompCentersEnabled_;
+ case GuideType::Spacing: return snapSpacingEnabled_;
+ case GuideType::CustomGuide: return snapCustomGuidesEnabled_;
+ case GuideType::SafeArea: return snapSafeAreasEnabled_;
+ }
+ return false;
+}
+
+void TransformGizmo::setSnapPriority(GuideType type, int priority)
+{
+ const auto index = static_cast<std::size_t>(type);
+ if (index >= snapPriorities_.size()) {
+  return;
+ }
+ snapPriorities_[index] = std::clamp(priority, 0,
+                                     static_cast<int>(snapPriorities_.size()) - 1);
+ activeSnapLines_.clear();
+ activeSnapLabels_.clear();
+}
+
+int TransformGizmo::snapPriority(GuideType type) const
+{
+ const auto index = static_cast<std::size_t>(type);
+ return index < snapPriorities_.size()
+            ? snapPriorities_[index]
+            : static_cast<int>(snapPriorities_.size());
+}
+
+void TransformGizmo::setSnapSensitivity(float screenPixels)
+{
+ if (std::isfinite(screenPixels) && screenPixels >= 0.0f) {
+  snapSensitivity_ = std::clamp(screenPixels, 0.0f, 50.0f);
+  activeSnapLines_.clear();
+  activeSnapLabels_.clear();
+ }
+}
+
+float TransformGizmo::snapSensitivity() const
+{
+ return snapSensitivity_;
+}
+
+void TransformGizmo::setSnapReleaseMultiplier(float multiplier)
+{
+ if (std::isfinite(multiplier)) {
+  snapReleaseMultiplier_ = std::clamp(multiplier, 1.0f, 3.0f);
+  activeSnapLines_.clear();
+  activeSnapLabels_.clear();
+ }
+}
+
+float TransformGizmo::snapReleaseMultiplier() const
+{
+ return snapReleaseMultiplier_;
+}
+
+void TransformGizmo::setGridSnapFunction(
+    std::function<QPointF(QPointF)> snapFunction)
+{
+ gridSnapFunction_ = std::move(snapFunction);
+}
+
+void TransformGizmo::setSnapGuideColor(GuideType type, const FloatColor& color)
+{
+ const auto index = static_cast<std::size_t>(type);
+ if (index < snapGuideColors_.size()) {
+  snapGuideColors_[index] = color;
+ }
+}
+
 void TransformGizmo::setSnapDistanceLabelsEnabled(bool enabled)
 {
  snapDistanceLabelsEnabled_ = enabled;
@@ -2267,23 +2540,19 @@ void TransformGizmo::draw(ArtifactIRenderer* renderer) {
    const float w = static_cast<float>(size.width() > 0 ? size.width() : 1920);
    const float h = static_cast<float>(size.height() > 0 ? size.height() : 1080);
  for (const auto& sl : activeSnapLines_) {
-    FloatColor snapColor{
-        themeAccent.redF(),
-        themeAccent.greenF(),
-        themeAccent.blueF(),
-        0.58f};
+    const auto colorIndex = static_cast<std::size_t>(sl.type);
+    FloatColor snapColor = colorIndex < snapGuideColors_.size()
+        ? snapGuideColors_[colorIndex]
+        : FloatColor{themeAccent.redF(), themeAccent.greenF(),
+                     themeAccent.blueF(), 0.58f};
     float snapThickness = std::max(1.0f, 1.5f * invZoom);
     if (sl.type == GuideType::CompCenter) {
-     snapColor = {1.0f, 0.82f, 0.22f, 0.86f};
      snapThickness = std::max(1.35f, 2.1f * invZoom);
     } else if (sl.type == GuideType::CompEdge) {
-     snapColor = {0.98f, 0.54f, 0.18f, 0.72f};
      snapThickness = std::max(1.15f, 1.75f * invZoom);
     } else if (sl.type == GuideType::LayerCenter) {
-     snapColor = {0.26f, 0.92f, 1.0f, 0.82f};
      snapThickness = std::max(1.15f, 1.75f * invZoom);
     } else if (sl.type == GuideType::Spacing) {
-     snapColor = {0.74f, 0.54f, 1.0f, 0.72f};
      snapThickness = std::max(1.0f, 1.55f * invZoom);
     }
     if (sl.isVertical) {
@@ -2875,12 +3144,17 @@ bool TransformGizmo::beginHandleDrag(HandleType handle,
        activeHandle_ <= HandleType::Scale_R)) {
    auto comp = ArtifactProjectService::instance()->currentComposition().lock();
    if (comp) {
-    const auto guides = buildSnapGuides(comp, layer_);
+    const auto guides = buildSnapGuides(
+         comp, targets, snapLayerEdgesEnabled_, snapLayerCentersEnabled_,
+        snapCompEdgesEnabled_, snapCompCentersEnabled_,
+        snapCustomGuidesEnabled_, snapSafeAreasEnabled_);
     cachedSnapVLines_ = guides.vertical;
     cachedSnapHLines_ = guides.horizontal;
-    const auto spacingGuides = buildSpacingGuides(comp, layer_);
-    cachedSpacingVLines_ = spacingGuides.vertical;
-    cachedSpacingHLines_ = spacingGuides.horizontal;
+    if (snapSpacingEnabled_) {
+      const auto spacingGuides = buildSpacingGuides(comp, targets);
+     cachedSpacingVLines_ = spacingGuides.vertical;
+     cachedSpacingHLines_ = spacingGuides.horizontal;
+    }
    }
    if (activeHandle_ == HandleType::Move) {
    moveBadgeVisible_ = true;
@@ -2948,6 +3222,12 @@ bool TransformGizmo::handleMouseMove(const QPointF& viewportPos, ArtifactIRender
 
  auto canvasMouse = renderer->viewportToCanvas({(float)viewportPos.x(), (float)viewportPos.y()});
  QPointF currentCanvasPos(canvasMouse.x, canvasMouse.y);
+ const bool bypassSnapping =
+     QGuiApplication::keyboardModifiers().testFlag(Qt::AltModifier);
+ if (gridSnapFunction_ && activeHandle_ != HandleType::Rotate &&
+     !bypassSnapping) {
+  currentCanvasPos = gridSnapFunction_(currentCanvasPos);
+ }
  QPointF delta = currentCanvasPos - dragStartCanvasPos_;
  ArtifactCore::RationalTime time(dragStartFrame_, multiDragState_->timeScale);
   auto &t3d = layer_->transform3D();
@@ -3002,37 +3282,111 @@ bool TransformGizmo::handleMouseMove(const QPointF& viewportPos, ArtifactIRender
    }
   }
  };
+  SnapLine heldVerticalLine{};
+  SnapLine heldHorizontalLine{};
+  SnapLine heldSpacingVerticalFirstLine{};
+  SnapLine heldSpacingVerticalSecondLine{};
+  SnapLine heldSpacingHorizontalFirstLine{};
+  SnapLine heldSpacingHorizontalSecondLine{};
+  bool hasHeldVerticalLine = false;
+  bool hasHeldHorizontalLine = false;
+  bool hasHeldSpacingVerticalFirst = false;
+  bool hasHeldSpacingVerticalSecond = false;
+  bool hasHeldSpacingHorizontalFirst = false;
+  bool hasHeldSpacingHorizontalSecond = false;
+  for (const auto& line : activeSnapLines_) {
+   if (line.type == GuideType::Spacing) {
+    if (line.isVertical && !hasHeldSpacingVerticalFirst) {
+     heldSpacingVerticalFirstLine = line;
+     hasHeldSpacingVerticalFirst = true;
+    } else if (line.isVertical && !hasHeldSpacingVerticalSecond) {
+     heldSpacingVerticalSecondLine = line;
+     hasHeldSpacingVerticalSecond = true;
+    } else if (!line.isVertical && !hasHeldSpacingHorizontalFirst) {
+     heldSpacingHorizontalFirstLine = line;
+     hasHeldSpacingHorizontalFirst = true;
+    } else if (!line.isVertical && !hasHeldSpacingHorizontalSecond) {
+     heldSpacingHorizontalSecondLine = line;
+     hasHeldSpacingHorizontalSecond = true;
+    }
+   } else if (line.isVertical && !hasHeldVerticalLine) {
+    heldVerticalLine = line;
+    hasHeldVerticalLine = true;
+   } else if (!line.isVertical && !hasHeldHorizontalLine) {
+    heldHorizontalLine = line;
+    hasHeldHorizontalLine = true;
+   }
+  }
+  const SnapLine* heldVertical = hasHeldVerticalLine ? &heldVerticalLine : nullptr;
+  const SnapLine* heldHorizontal = hasHeldHorizontalLine ? &heldHorizontalLine : nullptr;
+  const SnapLine* heldSpacingVerticalFirst = hasHeldSpacingVerticalFirst
+      ? &heldSpacingVerticalFirstLine : nullptr;
+  const SnapLine* heldSpacingVerticalSecond = hasHeldSpacingVerticalSecond
+      ? &heldSpacingVerticalSecondLine : nullptr;
+  const SnapLine* heldSpacingHorizontalFirst = hasHeldSpacingHorizontalFirst
+      ? &heldSpacingHorizontalFirstLine : nullptr;
+  const SnapLine* heldSpacingHorizontalSecond = hasHeldSpacingHorizontalSecond
+      ? &heldSpacingHorizontalSecondLine : nullptr;
  activeSnapLines_.clear();
  activeSnapLabels_.clear();
- const auto comp = ArtifactProjectService::instance()->currentComposition().lock();
-
  if (activeHandle_ == HandleType::Move) {
-   const bool enableSnapping = !(QGuiApplication::keyboardModifiers() & Qt::AltModifier);
+   const bool enableSnapping = guideSnappingEnabled_ && !bypassSnapping;
    QRectF currentBBox = dragStartBoundingBox_;
    currentBBox.translate(delta);
 
    if (enableSnapping &&
-       (!cachedSnapVLines_.empty() || !cachedSnapHLines_.empty())) {
-    const float SNAP_DIST = 10.0f / (renderer->getZoom() > 0.001f ? renderer->getZoom() : 1.0f);
+       (!cachedSnapVLines_.empty() || !cachedSnapHLines_.empty() ||
+        (snapSpacingEnabled_ &&
+         (!cachedSpacingVLines_.empty() || !cachedSpacingHLines_.empty())))) {
+    const float SNAP_DIST = snapSensitivity_ / (renderer->getZoom() > 0.001f ? renderer->getZoom() : 1.0f);
 
-    snapBoundingBoxAxis(currentBBox, cachedSnapVLines_, SNAP_DIST, true, comp,
-                        activeSnapLines_,
-                        snapDistanceLabelsEnabled_ ? &activeSnapLabels_ : nullptr);
-    snapBoundingBoxAxis(currentBBox, cachedSnapHLines_, SNAP_DIST, false, comp,
-                        activeSnapLines_,
-                        snapDistanceLabelsEnabled_ ? &activeSnapLabels_ : nullptr);
-
-    if (snapDistanceLabelsEnabled_) {
-     snapBoxBetweenGuides(currentBBox, cachedSpacingVLines_, SNAP_DIST, true, comp,
-                          activeSnapLines_, &activeSnapLabels_);
-     snapBoxBetweenGuides(currentBBox, cachedSpacingHLines_, SNAP_DIST, false, comp,
-                          activeSnapLines_, &activeSnapLabels_);
-    } else {
-     snapBoxBetweenGuides(currentBBox, cachedSpacingVLines_, SNAP_DIST, true, comp,
-                          activeSnapLines_, nullptr);
-     snapBoxBetweenGuides(currentBBox, cachedSpacingHLines_, SNAP_DIST, false, comp,
-                          activeSnapLines_, nullptr);
-    }
+     auto snapMoveAxis = [&](const bool vertical,
+                             const std::vector<SnapGuideCoordinate>& alignmentGuides,
+                             const std::vector<float>& spacingGuides,
+                             const SnapLine* heldAlignment,
+                             const SnapLine* heldSpacingFirst,
+                             const SnapLine* heldSpacingSecond) {
+      const QRectF unsnappedBox = currentBBox;
+      const std::size_t snapLineCount = activeSnapLines_.size();
+      const std::size_t snapLabelCount = activeSnapLabels_.size();
+      int alignmentPriority = static_cast<int>(snapPriorities_.size());
+      const bool aligned = snapBoundingBoxAxis(
+          currentBBox, alignmentGuides, SNAP_DIST, vertical, snapPriorities_,
+          snapReleaseMultiplier_, heldAlignment, &alignmentPriority,
+          activeSnapLines_,
+          snapDistanceLabelsEnabled_ ? &activeSnapLabels_ : nullptr);
+      if (!snapSpacingEnabled_) return aligned;
+      const int spacingPriority = snapPriorityForType(
+          snapPriorities_, GuideType::Spacing);
+      const bool spacingTakesPriority = aligned &&
+                                        spacingPriority < alignmentPriority;
+      if (spacingTakesPriority) {
+       currentBBox = unsnappedBox;
+       activeSnapLines_.resize(snapLineCount);
+       activeSnapLabels_.resize(snapLabelCount);
+      } else if (aligned) {
+       return true;
+      }
+      auto* labels = snapDistanceLabelsEnabled_ ? &activeSnapLabels_ : nullptr;
+      if (snapBoxBetweenGuides(
+              currentBBox, spacingGuides, SNAP_DIST, vertical,
+              heldSpacingFirst, heldSpacingSecond, snapReleaseMultiplier_,
+              activeSnapLines_, labels)) {
+       return true;
+      }
+      if (!spacingTakesPriority) return false;
+      currentBBox = unsnappedBox;
+      activeSnapLines_.resize(snapLineCount);
+      activeSnapLabels_.resize(snapLabelCount);
+      return snapBoundingBoxAxis(
+          currentBBox, alignmentGuides, SNAP_DIST, vertical, snapPriorities_,
+          snapReleaseMultiplier_, heldAlignment, nullptr, activeSnapLines_,
+          snapDistanceLabelsEnabled_ ? &activeSnapLabels_ : nullptr);
+     };
+     snapMoveAxis(true, cachedSnapVLines_, cachedSpacingVLines_, heldVertical,
+                  heldSpacingVerticalFirst, heldSpacingVerticalSecond);
+     snapMoveAxis(false, cachedSnapHLines_, cachedSpacingHLines_, heldHorizontal,
+                  heldSpacingHorizontalFirst, heldSpacingHorizontalSecond);
    }
 
    const QPointF snappedGroupDelta = currentBBox.topLeft() - dragStartBoundingBox_.topLeft();
@@ -3098,26 +3452,47 @@ bool TransformGizmo::handleMouseMove(const QPointF& viewportPos, ArtifactIRender
 
     // Blender-style Ctrl snapping. Alt remains an explicit snap bypass when
     // modifiers are combined during a drag.
-    const bool enableSnapping = modifiers.testFlag(Qt::ControlModifier) &&
-                                !modifiers.testFlag(Qt::AltModifier);
+    const bool enableSnapping = guideSnappingEnabled_ &&
+                                modifiers.testFlag(Qt::ControlModifier) &&
+                                !bypassSnapping;
     if (enableSnapping) {
-     const float SNAP_DIST = 8.0f / (renderer->getZoom() > 0.001f ? renderer->getZoom() : 1.0f);
+     const float SNAP_DIST = snapSensitivity_ / (renderer->getZoom() > 0.001f ? renderer->getZoom() : 1.0f);
      const QRectF b = dragStartLocalBounds_;
-     const std::vector<float> vLines = { (float)b.left(), (float)b.center().x(), (float)b.right() };
-     const std::vector<float> hLines = { (float)b.top(), (float)b.center().y(), (float)b.bottom() };
-     
-     for (float vl : vLines) {
-      if (std::abs(targetLocalAnchor.x() - vl) < SNAP_DIST) {
-       targetLocalAnchor.setX(vl);
-       break; 
+     const std::array<float, 3> vLines{
+         static_cast<float>(b.left()), static_cast<float>(b.center().x()),
+         static_cast<float>(b.right())};
+     const std::array<float, 3> hLines{
+         static_cast<float>(b.top()), static_cast<float>(b.center().y()),
+         static_cast<float>(b.bottom())};
+     const auto snapLocalAxis = [this, SNAP_DIST](float& value,
+                                                   const std::array<float, 3>& guides) {
+      float bestDistance = SNAP_DIST;
+      float bestValue = value;
+      int bestPriority = static_cast<int>(snapPriorities_.size());
+      bool snapped = false;
+      for (std::size_t index = 0; index < guides.size(); ++index) {
+       const GuideType type = index == 1 ? GuideType::LayerCenter
+                                         : GuideType::LayerEdge;
+       if (!snapTargetEnabled(type)) continue;
+       const float distance = std::abs(value - guides[index]);
+       const int priority = snapPriorityForType(snapPriorities_, type);
+       if (distance <= SNAP_DIST &&
+           (!snapped || priority < bestPriority ||
+            (priority == bestPriority && distance < bestDistance))) {
+        bestDistance = distance;
+        bestPriority = priority;
+        bestValue = guides[index];
+        snapped = true;
+       }
       }
-     }
-     for (float hl : hLines) {
-      if (std::abs(targetLocalAnchor.y() - hl) < SNAP_DIST) {
-       targetLocalAnchor.setY(hl);
-       break;
-      }
-     }
+      if (snapped) value = bestValue;
+     };
+     float localAnchorX = static_cast<float>(targetLocalAnchor.x());
+     float localAnchorY = static_cast<float>(targetLocalAnchor.y());
+     snapLocalAxis(localAnchorX, vLines);
+     snapLocalAxis(localAnchorY, hLines);
+     targetLocalAnchor.setX(localAnchorX);
+     targetLocalAnchor.setY(localAnchorY);
 
      // Anchor snapping uses the same composition/peer-layer guide cache as
      // move and scale. Convert the candidate through the drag-start transform
@@ -3128,9 +3503,11 @@ bool TransformGizmo::handleMouseMove(const QPointF& viewportPos, ArtifactIRender
       float worldAnchorX = static_cast<float>(worldAnchor.x());
       float worldAnchorY = static_cast<float>(worldAnchor.y());
       snapValueToGuides(worldAnchorX, cachedSnapVLines_, SNAP_DIST, true,
-                        comp, activeSnapLines_);
+                         snapPriorities_, snapReleaseMultiplier_, heldVertical,
+                        activeSnapLines_);
       snapValueToGuides(worldAnchorY, cachedSnapHLines_, SNAP_DIST, false,
-                        comp, activeSnapLines_);
+                         snapPriorities_, snapReleaseMultiplier_, heldHorizontal,
+                        activeSnapLines_);
       worldAnchor.setX(static_cast<qreal>(worldAnchorX));
       worldAnchor.setY(static_cast<qreal>(worldAnchorY));
       targetLocalAnchor = inv.map(worldAnchor);
@@ -3275,12 +3652,13 @@ bool TransformGizmo::handleMouseMove(const QPointF& viewportPos, ArtifactIRender
        : dragStartGlobalTransform_.map(pivotLocal);
    const QPointF startVec = dragStartCanvasPos_ - pivotWorldStart;
    QPointF snappedCanvasPos = currentCanvasPos;
-   const bool enableSnapping = !(QGuiApplication::keyboardModifiers() & Qt::AltModifier);
+   const bool enableSnapping = guideSnappingEnabled_ && !bypassSnapping;
    if (enableSnapping && (!cachedSnapVLines_.empty() || !cachedSnapHLines_.empty())) {
-    const float SNAP_DIST = 10.0f / (renderer->getZoom() > 0.001f ? renderer->getZoom() : 1.0f);
+    const float SNAP_DIST = snapSensitivity_ / (renderer->getZoom() > 0.001f ? renderer->getZoom() : 1.0f);
     snapResizePointToGuides(snappedCanvasPos, activeHandle_,
                             SnapGuideSet{cachedSnapVLines_, cachedSnapHLines_},
-                            SNAP_DIST, comp, activeSnapLines_);
+                             SNAP_DIST, snapPriorities_, snapReleaseMultiplier_,
+                             heldVertical, heldHorizontal, activeSnapLines_);
    }
    const QPointF currentVec = snappedCanvasPos - pivotWorldStart;
    const float startLen = std::max(1.0f, static_cast<float>(std::sqrt(startVec.x() * startVec.x() + startVec.y() * startVec.y())));
@@ -3375,12 +3753,13 @@ bool TransformGizmo::handleMouseMove(const QPointF& viewportPos, ArtifactIRender
    return true;
   }
   QPointF snappedCanvasPos = currentCanvasPos;
-  const bool enableSnapping = !(QGuiApplication::keyboardModifiers() & Qt::AltModifier);
+  const bool enableSnapping = guideSnappingEnabled_ && !bypassSnapping;
   if (enableSnapping && (!cachedSnapVLines_.empty() || !cachedSnapHLines_.empty())) {
-   const float SNAP_DIST = 10.0f / (renderer->getZoom() > 0.001f ? renderer->getZoom() : 1.0f);
+   const float SNAP_DIST = snapSensitivity_ / (renderer->getZoom() > 0.001f ? renderer->getZoom() : 1.0f);
    snapResizePointToGuides(snappedCanvasPos, activeHandle_,
                            SnapGuideSet{cachedSnapVLines_, cachedSnapHLines_},
-                           SNAP_DIST, comp, activeSnapLines_);
+                            SNAP_DIST, snapPriorities_, snapReleaseMultiplier_,
+                            heldVertical, heldHorizontal, activeSnapLines_);
   }
   const QRectF startBox = dragStartBoundingBox_;
   const QRectF localBounds = dragStartLocalBounds_;

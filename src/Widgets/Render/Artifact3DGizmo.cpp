@@ -701,6 +701,12 @@ void Artifact3DGizmo::setMode(GizmoMode mode) {
     fullModeDrag_ = false;
 }
 
+void Artifact3DGizmo::setTranslationSnapIncrement(float increment) {
+    translationSnapIncrement_ = std::isfinite(increment) && increment > 0.0f
+        ? std::clamp(increment, 0.0001f, 1000000.0f)
+        : kTranslationSnap;
+}
+
 void Artifact3DGizmo::setDisplayScale(float scale) {
     if (!std::isfinite(scale) || scale <= 0.0f) {
         return;
@@ -1615,9 +1621,12 @@ void Artifact3DGizmo::updateDrag(const WorldRay& worldRay) {
                             + frame.u * QVector3D::dotProduct(adjustedDelta, frame.u)
                             + frame.v * QVector3D::dotProduct(adjustedDelta, frame.v);
             if (snapEnabled_) {
-                impl_->position.setX(snapInteractionValue(impl_->position.x(), kTranslationSnap, true));
-                impl_->position.setY(snapInteractionValue(impl_->position.y(), kTranslationSnap, true));
-                impl_->position.setZ(snapInteractionValue(impl_->position.z(), kTranslationSnap, true));
+                impl_->position.setX(snapInteractionValue(
+                    impl_->position.x(), translationSnapIncrement_, true));
+                impl_->position.setY(snapInteractionValue(
+                    impl_->position.y(), translationSnapIncrement_, true));
+                impl_->position.setZ(snapInteractionValue(
+                    impl_->position.z(), translationSnapIncrement_, true));
             }
         }
         return;
@@ -1633,9 +1642,12 @@ void Artifact3DGizmo::updateDrag(const WorldRay& worldRay) {
                                                 : (hit - impl_->dragStartHitPoint);
         impl_->position = impl_->dragStartPosition + delta;
         if (snapEnabled_) {
-            impl_->position.setX(snapInteractionValue(impl_->position.x(), kTranslationSnap, true));
-            impl_->position.setY(snapInteractionValue(impl_->position.y(), kTranslationSnap, true));
-            impl_->position.setZ(snapInteractionValue(impl_->position.z(), kTranslationSnap, true));
+            impl_->position.setX(snapInteractionValue(
+                impl_->position.x(), translationSnapIncrement_, true));
+            impl_->position.setY(snapInteractionValue(
+                impl_->position.y(), translationSnapIncrement_, true));
+            impl_->position.setZ(snapInteractionValue(
+                impl_->position.z(), translationSnapIncrement_, true));
         }
         return;
     }
@@ -1661,9 +1673,12 @@ void Artifact3DGizmo::updateDrag(const WorldRay& worldRay) {
             if (fineAdjustment_) projectT *= 0.1f;
             impl_->position = impl_->dragStartPosition + axisDir * projectT;
             if (snapEnabled_) {
-                impl_->position.setX(snapInteractionValue(impl_->position.x(), kTranslationSnap, true));
-                impl_->position.setY(snapInteractionValue(impl_->position.y(), kTranslationSnap, true));
-                impl_->position.setZ(snapInteractionValue(impl_->position.z(), kTranslationSnap, true));
+                impl_->position.setX(snapInteractionValue(
+                    impl_->position.x(), translationSnapIncrement_, true));
+                impl_->position.setY(snapInteractionValue(
+                    impl_->position.y(), translationSnapIncrement_, true));
+                impl_->position.setZ(snapInteractionValue(
+                    impl_->position.z(), translationSnapIncrement_, true));
             }
         }
     }

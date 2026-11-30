@@ -296,6 +296,7 @@ import Utils.Id;
 import Time.Rational;
 
 import Artifact.Render.Pipeline;
+import Artifact.Core.SmartGuidesManager;
 import :ChannelPresentation;
 import :Impl;
 import :GizmoEditing;
@@ -562,6 +563,8 @@ bool selectedCameraPoiHoverable(const ArtifactAbstractLayerPtr &layer) {
 
 void CompositionRenderController::handleMousePress(QMouseEvent *event) {
   impl_->projectedFrameSnapCache_.invalidate();
+  impl_->projectedFrameGuideSettings_ =
+      SmartGuidesManager::instance()->settings();
   if (event && impl_->gizmoSession_.owner != GizmoOwner::None) {
     if (event->button() == Qt::RightButton) cancelGizmoInteraction();
     event->accept();
@@ -581,6 +584,24 @@ void CompositionRenderController::handleMousePress(QMouseEvent *event) {
   if (!event || !impl_->renderer_)
 
     return;
+
+  if (impl_->gizmo3D_) {
+    const QRect snapViewport(
+        0, 0, std::max(1, static_cast<int>(impl_->hostWidth_)),
+        std::max(1, static_cast<int>(impl_->hostHeight_)));
+    const QMatrix4x4& snapView = impl_->gizmo3DCameraMatricesValid_
+        ? impl_->gizmo3DViewMatrix_ : impl_->renderer_->getViewMatrix();
+    const QMatrix4x4& snapProjection = impl_->gizmo3DCameraMatricesValid_
+        ? impl_->gizmo3DProjectionMatrix_ : impl_->renderer_->getProjectionMatrix();
+    const float majorInterval = groundGridMajorInterval(
+        impl_->gridSettings_.majorInterval, impl_->gridAutoStepEnabled_,
+        impl_->gridAutoStepTargetViewportInterval_, snapView,
+        snapProjection, snapViewport);
+    const float minorInterval = majorInterval /
+        static_cast<float>(std::max(1, impl_->gridSettings_.subdivisions));
+    impl_->gizmo3D_->setTranslationSnapIncrement(
+        impl_->gridSettings_.snapToGrid ? minorInterval : 1.0f);
+  }
 
 
 

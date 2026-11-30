@@ -6,7 +6,7 @@
     "translators": [
       "Artifact Team"
     ],
-    "lastUpdated": "2026-11-25"
+    "lastUpdated": "2026-11-30"
   },
   "app": {
     "name": "Artifact",
@@ -165,6 +165,23 @@
       "show_guides": "Show Guides",
       "snap_to_composition": "Snap to Composition / Guides",
       "snap_tooltip": "Snap to composition and layer edges/center in front view. Release with Alt.",
+      "snap_targets": "Snap Targets",
+      "snap_layer_edges": "Layer Edges",
+      "snap_layer_centers": "Layer Centers",
+      "snap_composition_edges": "Composition Edges",
+      "snap_composition_centers": "Composition Centers",
+      "snap_equal_spacing": "Equal Spacing",
+      "snap_construction_guides": "Construction Guides",
+      "snap_safe_areas": "Safe Areas",
+      "snap_tolerance": "Snap Tolerance: %1 px",
+      "snap_tolerance_accessible": "Snap tolerance in screen pixels",
+      "snap_guide_color": "Snap Guide Color",
+      "snap_guide_color_accessible": "Choose snap guide color",
+      "snap_priority_raise_accessible": "Raise snap priority",
+      "snap_priority_lower_accessible": "Lower snap priority",
+      "snap_priority_rank": "Priority: %1",
+      "snap_hysteresis": "Release distance: %1×",
+      "snap_hysteresis_accessible": "Snap release distance multiplier",
       "show_rulers": "Show Rulers(&R)",
       "show_composition_bounds": "Show Composition Bounds",
       "show_safe_margins": "Show Safe Margins",
@@ -196,6 +213,8 @@
       "grid_settings": "Grid Settings",
       "grid_major_interval": "Change Major Interval…",
       "grid_major_interval_value": "Change Major Interval… (%1)",
+      "grid_unit_pixels": "Pixels",
+      "grid_unit_percent": "Percent of composition",
       "grid_major_divisions": "Major grid divisions:",
       "grid_major_spacing": "Major grid spacing:",
       "grid_subdivisions": "Change Subdivisions…",
@@ -1361,6 +1380,8 @@
     },
     "grid": {
       "major_interval": "Major Grid Interval",
+      "interval_unit": "Grid interval unit:",
+      "major_interval_percent": "Major interval (% of composition):",
       "subdivisions": "Grid Subdivisions",
       "target_spacing": "Target grid spacing (px):"
     },

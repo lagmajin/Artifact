@@ -1,4 +1,5 @@
 module;
+#include <array>
 #include <utility>
 #include <QWidget>
 #include <QMenu>
@@ -11,6 +12,8 @@ module;
 #include <QDir>
 #include <QList>
 #include <QDockWidget>
+#include <QColor>
+#include <QDialog>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QImage>
@@ -18,6 +21,7 @@ module;
 #include <QStandardPaths>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QStringList>
 
 
 #include <wobjectimpl.h>
@@ -26,19 +30,26 @@ module;
 #include <QSignalBlocker>
 #include <QSettings>
 #include <QCheckBox>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QMouseEvent>
+#include <QPalette>
+#include <QPushButton>
 #include <QSlider>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QWheelEvent>
 #include <QWidgetAction>
 #include <algorithm>
 #include <functional>
+#include <cmath>
 #include <optional>
 #include <vector>
 
 module Artifact.Menu.View;
 import Translation.Manager;
 
+import Artifact.Core.SmartGuidesManager;
 import Artifact.Service.Project;
 import Artifact.Service.Playback;
 import Artifact.Application.Manager;
@@ -47,6 +58,10 @@ import Artifact.Layer.Abstract;
 import Artifact.MainWindow;
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
+import Artifact.Widgets.TransformGizmo;
+import Artifact.Widgets.Dialog.FloatColorPickerHooks;
+import FloatColorPickerDialog;
+import Color.Float;
 import Application.AppSettings;
 import Artifact.Grid.System;
 import Core.FastSettingsStore;
@@ -100,10 +115,10 @@ namespace Artifact {
    }
   };
 
-  class ViewportClippingThresholdSlider final : public QSlider {
+  class ViewportPreferenceSlider final : public QSlider {
   public:
    using ChangeHandler = std::function<void(int)>;
-   explicit ViewportClippingThresholdSlider(QWidget* parent)
+   explicit ViewportPreferenceSlider(QWidget* parent)
        : QSlider(Qt::Horizontal, parent) {}
    ChangeHandler onChange;
    void setValueFromModel(int value) {
@@ -122,6 +137,110 @@ namespace Artifact {
   private:
    bool synchronizing_ = false;
   };
+
+  class ViewportSnapColorButton final : public QPushButton {
+  public:
+   using ActivateHandler = std::function<void()>;
+   explicit ViewportSnapColorButton(QWidget* parent) : QPushButton(parent) {}
+   ActivateHandler onActivate;
+
+  protected:
+   void mouseReleaseEvent(QMouseEvent* event) override {
+    const bool activate = event->button() == Qt::LeftButton && isDown() &&
+        rect().contains(event->position().toPoint());
+    QPushButton::mouseReleaseEvent(event);
+    if (activate && onActivate) onActivate();
+   }
+   void keyReleaseEvent(QKeyEvent* event) override {
+    const int key = event->key();
+    const bool activate = isDown() &&
+        (key == Qt::Key_Space || key == Qt::Key_Return || key == Qt::Key_Enter);
+    QPushButton::keyReleaseEvent(event);
+    if (activate && onActivate) onActivate();
+   }
+  };
+
+  class ViewportSnapPriorityButton final : public QPushButton {
+  public:
+   using ActivateHandler = std::function<void()>;
+   explicit ViewportSnapPriorityButton(QWidget* parent) : QPushButton(parent) {}
+   ActivateHandler onActivate;
+
+  protected:
+   void mouseReleaseEvent(QMouseEvent* event) override {
+    const bool activate = event->button() == Qt::LeftButton && isDown() &&
+        rect().contains(event->position().toPoint());
+    QPushButton::mouseReleaseEvent(event);
+    if (activate && onActivate) onActivate();
+   }
+   void keyReleaseEvent(QKeyEvent* event) override {
+    const int key = event->key();
+    const bool activate = isDown() &&
+        (key == Qt::Key_Space || key == Qt::Key_Return || key == Qt::Key_Enter);
+    QPushButton::keyReleaseEvent(event);
+    if (activate && onActivate) onActivate();
+   }
+  };
+
+  class ViewportSnapSensitivitySlider final : public QSlider {
+  public:
+   using ChangeHandler = std::function<void(int)>;
+   using CommitHandler = std::function<void(int)>;
+   explicit ViewportSnapSensitivitySlider(QWidget* parent)
+       : QSlider(Qt::Horizontal, parent) {}
+   ChangeHandler onChange;
+   CommitHandler onCommit;
+   void setValueFromModel(int value) {
+    synchronizing_ = true;
+    setValue(value);
+    synchronizing_ = false;
+    lastCommittedValue_ = this->value();
+   }
+
+  protected:
+   void sliderChange(SliderChange change) override {
+    QSlider::sliderChange(change);
+    if (change == SliderValueChange && !synchronizing_ && onChange)
+     onChange(value());
+   }
+   void mouseReleaseEvent(QMouseEvent* event) override {
+    QSlider::mouseReleaseEvent(event);
+    commitIfChanged();
+   }
+   void keyReleaseEvent(QKeyEvent* event) override {
+    QSlider::keyReleaseEvent(event);
+    commitIfChanged();
+   }
+   void wheelEvent(QWheelEvent* event) override {
+    const int previousValue = value();
+    QSlider::wheelEvent(event);
+    if (value() != previousValue) commitIfChanged();
+   }
+
+  private:
+   void commitIfChanged() {
+    if (value() == lastCommittedValue_) return;
+    lastCommittedValue_ = value();
+    if (onCommit) onCommit(lastCommittedValue_);
+   }
+   bool synchronizing_ = false;
+   int lastCommittedValue_ = 0;
+  };
+
+  void applySnapColorButtonSwatch(QPushButton* button, const QColor& color)
+  {
+   if (!button || !color.isValid()) return;
+   QPalette palette = button->palette();
+   palette.setColor(QPalette::Button, color);
+   button->setAutoFillBackground(true);
+   button->setPalette(palette);
+   button->setToolTip(color.name(QColor::HexArgb));
+  }
+
+  float normalizedGridPercentInterval(float value)
+  {
+   return std::isfinite(value) ? std::clamp(value, 0.01f, 100.0f) : 10.0f;
+  }
 
   QDockWidget* findDockByTitle(QWidget* window, const QString& title)
   {
@@ -925,6 +1044,16 @@ namespace Artifact {
    QAction* snapToGridAction = nullptr;
    QAction* showGuidesAction = nullptr;
    QAction* snapToGuidesAction = nullptr;
+   QMenu* snapTargetsMenu = nullptr;
+   struct SnapTargetControl {
+    GuideType type = GuideType::LayerEdge;
+    QPointer<ViewportClippingCheckBox> checkBox;
+    QPointer<ViewportSnapPriorityButton> raisePriorityButton;
+    QPointer<ViewportSnapPriorityButton> lowerPriorityButton;
+    QPointer<ViewportSnapColorButton> colorButton;
+   };
+   std::array<SnapTargetControl, 7> snapTargetControls_{};
+   int snapTargetControlCount_ = 0;
    QAction* showRulersAction = nullptr;
    QAction* rulerPercentAction = nullptr;
    QActionGroup* viewportOriginGroup = nullptr;
@@ -969,9 +1098,13 @@ namespace Artifact {
    QSlider* viewportExposureSaturationSlider_ = nullptr;
    QLabel* viewportExposureSaturationValueLabel_ = nullptr;
    ViewportClippingCheckBox* viewportClippingWarningsCheckBox_ = nullptr;
-   ViewportClippingThresholdSlider* viewportClippingUnderSlider_ = nullptr;
+   ViewportPreferenceSlider* viewportClippingUnderSlider_ = nullptr;
    QLabel* viewportClippingUnderValueLabel_ = nullptr;
-   ViewportClippingThresholdSlider* viewportClippingOverSlider_ = nullptr;
+   ViewportPreferenceSlider* viewportClippingOverSlider_ = nullptr;
+   ViewportSnapSensitivitySlider* snapSensitivitySlider_ = nullptr;
+   QLabel* snapSensitivityLabel_ = nullptr;
+   ViewportSnapSensitivitySlider* snapHysteresisSlider_ = nullptr;
+   QLabel* snapHysteresisLabel_ = nullptr;
    QLabel* viewportClippingOverValueLabel_ = nullptr;
 
    QMenu* qualityPresetMenu = nullptr;
@@ -1021,6 +1154,13 @@ namespace Artifact {
    void refreshViewportTemplateMenu();
    void refreshCompareMenu();
    void refreshSelectionSetMenu();
+   void buildSnapTargetsMenu(QMenu* targetMenu);
+   void refreshSnapTargetControls();
+   void setSnapTargetEnabled(GuideType type, bool enabled);
+   void moveSnapTargetPriority(GuideType type, int direction);
+   void setSnapSensitivity(int screenPixels);
+   void setSnapReleaseMultiplier(int tenths);
+   void editSnapGuideColor(GuideType type);
    void rebuildWindowPanelsMenu();
    void showProjectPanel();
    void showSecondaryPreview();
@@ -1512,14 +1652,80 @@ namespace Artifact {
     if (!settings) return;
     const auto current = settings->compositionGridSettings();
     bool ok = false;
+    const bool currentPercentMode = QSettings().value(
+        QStringLiteral("viewport/gridIntervalPercent"), false).toBool();
+    const QStringList units{
+        TranslationManager::instance().tr(
+            QStringLiteral("menu.view.grid_unit_pixels"), QStringLiteral("Pixels")),
+        TranslationManager::instance().tr(
+            QStringLiteral("menu.view.grid_unit_percent"),
+            QStringLiteral("Percent of composition"))};
+    const QString selectedUnit = QInputDialog::getItem(
+        mainWindow ? mainWindow : menu_,
+        TranslationManager::instance().tr(
+            QStringLiteral("dialog.grid.major_interval"),
+            QStringLiteral("Grid Major Interval")),
+        TranslationManager::instance().tr(
+            QStringLiteral("dialog.grid.interval_unit"),
+            QStringLiteral("Grid interval unit:")),
+        units, currentPercentMode ? 1 : 0, false, &ok);
+    if (!ok) return;
+    const bool percentMode = units.indexOf(selectedUnit) == 1;
+    const float savedPercentInterval = normalizedGridPercentInterval(
+        QSettings().value(
+            QStringLiteral("viewport/gridMajorIntervalPercent"), 10.0)
+            .toFloat());
+    const double initialInterval = percentMode
+        ? (currentPercentMode ? savedPercentInterval : 10.0)
+        : current.majorInterval;
+    const double minimumInterval = 0.01;
+    const double maximumInterval = percentMode ? 100.0 : 100000.0;
+    const QString intervalPrompt = percentMode
+        ? TranslationManager::instance().tr(
+              QStringLiteral("dialog.grid.major_interval_percent"),
+              QStringLiteral("Major interval (% of composition):"))
+        : TranslationManager::instance().tr(
+              QStringLiteral("menu.view.grid_major_spacing"),
+              QStringLiteral("Major grid spacing:"));
     const double interval = QInputDialog::getDouble(
-        mainWindow ? mainWindow : menu_, TranslationManager::instance().tr(QStringLiteral("dialog.grid.major_interval"), QStringLiteral("グリッド主間隔")),
-        TranslationManager::instance().tr(QStringLiteral("menu.view.grid_major_spacing"), QStringLiteral("主グリッド間隔:")), current.majorInterval, 0.01,
-        100000.0, 2, &ok);
+        mainWindow ? mainWindow : menu_,
+        TranslationManager::instance().tr(
+            QStringLiteral("dialog.grid.major_interval"),
+            QStringLiteral("Grid Major Interval")),
+        intervalPrompt, initialInterval, minimumInterval, maximumInterval, 2,
+        &ok);
     if (ok) {
-      auto next = current;
-      next.majorInterval = static_cast<float>(interval);
-      settings->setCompositionGridSettings(next);
+      QSettings viewportSettings;
+      viewportSettings.setValue(QStringLiteral("viewport/gridIntervalPercent"),
+                                percentMode);
+      if (percentMode) {
+        viewportSettings.setValue(
+            QStringLiteral("viewport/gridMajorIntervalPercent"), interval);
+      } else {
+        auto next = current;
+        next.majorInterval = static_cast<float>(interval);
+        settings->setCompositionGridSettings(next);
+      }
+      if (auto *editor = activeCompositionEditor(
+              mainWindow ? mainWindow : (menu_ ? menu_->window() : nullptr))) {
+        if (auto *controller = editor->renderController()) {
+          controller->setGridIntervalPercentMode(percentMode);
+          if (percentMode) {
+            controller->setGridMajorIntervalPercent(
+                static_cast<float>(interval));
+          }
+        }
+      }
+      if (gridMajorIntervalAction) {
+        const QString intervalText = percentMode
+            ? QStringLiteral("%1%").arg(QString::number(interval, 'f', 2))
+            : QStringLiteral("%1 px").arg(QString::number(interval, 'f', 2));
+        gridMajorIntervalAction->setText(
+            TranslationManager::instance().tr(
+                QStringLiteral("menu.view.grid_major_interval_value"),
+                QStringLiteral("Change Major Interval… (%1)"))
+                .arg(intervalText));
+      }
     }
    });
    QObject::connect(gridSubdivisionsAction, &QAction::triggered, menu, [this]() {
@@ -1924,6 +2130,7 @@ namespace Artifact {
     refreshViewportTemplateMenu();
     refreshCompareMenu();
     refreshSelectionSetMenu();
+    refreshSnapTargetControls();
    });
 
    auto *navigationMenu = menu->addMenu(TranslationManager::instance().tr(QStringLiteral("menu.view.navigation"), QStringLiteral("ナビゲーション(&N)")));
@@ -2007,6 +2214,14 @@ namespace Artifact {
    gridAndSnapMenu->addSeparator();
    gridAndSnapMenu->addAction(showGuidesAction);
    gridAndSnapMenu->addAction(snapToGuidesAction);
+   snapTargetsMenu = gridAndSnapMenu->addMenu(
+       TranslationManager::instance().tr(
+           QStringLiteral("menu.view.snap_targets"),
+           QStringLiteral("スナップ先")));
+   snapTargetsMenu->setAccessibleName(QStringLiteral("Snap Targets"));
+   snapTargetsMenu->setAccessibleDescription(
+       QStringLiteral("Choose which alignment guides can attract viewport transforms"));
+   buildSnapTargetsMenu(snapTargetsMenu);
    overlaysMenu->addAction(showRulersAction);
    auto *rulerGizmoMenu = overlaysMenu->addMenu(
        TranslationManager::instance().tr(
@@ -2184,6 +2399,396 @@ namespace Artifact {
      previewMenu->addSeparator();
      previewMenu->addAction(secondaryPreviewAction);
     }
+
+void ArtifactViewMenu::Impl::buildSnapTargetsMenu(QMenu* targetMenu)
+{
+ if (!targetMenu) return;
+
+ const auto addTarget = [this, targetMenu](GuideType type,
+                                           const QString& key,
+                                           const QString& fallback) {
+  if (snapTargetControlCount_ >= static_cast<int>(snapTargetControls_.size())) {
+   return;
+  }
+  auto* row = new QWidget(targetMenu);
+  auto* rowLayout = new QHBoxLayout(row);
+  rowLayout->setContentsMargins(8, 2, 8, 2);
+  auto* checkBox = new ViewportClippingCheckBox(row);
+  checkBox->setText(TranslationManager::instance().tr(key, fallback));
+  checkBox->setAccessibleName(checkBox->text());
+  checkBox->setChecked(
+      SmartGuidesManager::instance()->settings().isTypeEnabled(type));
+  checkBox->onChange = [this, type](bool enabled) {
+   setSnapTargetEnabled(type, enabled);
+  };
+  rowLayout->addWidget(checkBox, 1);
+
+  auto* raisePriorityButton = new ViewportSnapPriorityButton(row);
+  raisePriorityButton->setText(QStringLiteral("↑"));
+  raisePriorityButton->setFixedSize(22, 22);
+  raisePriorityButton->setAccessibleName(
+      TranslationManager::instance().tr(
+          QStringLiteral("menu.view.snap_priority_raise_accessible"),
+          QStringLiteral("スナップ優先度を上げる")));
+  raisePriorityButton->onActivate = [this, type] {
+   moveSnapTargetPriority(type, -1);
+  };
+  rowLayout->addWidget(raisePriorityButton);
+
+  auto* lowerPriorityButton = new ViewportSnapPriorityButton(row);
+  lowerPriorityButton->setText(QStringLiteral("↓"));
+  lowerPriorityButton->setFixedSize(22, 22);
+  lowerPriorityButton->setAccessibleName(
+      TranslationManager::instance().tr(
+          QStringLiteral("menu.view.snap_priority_lower_accessible"),
+          QStringLiteral("スナップ優先度を下げる")));
+  lowerPriorityButton->onActivate = [this, type] {
+   moveSnapTargetPriority(type, 1);
+  };
+  rowLayout->addWidget(lowerPriorityButton);
+
+  auto* colorButton = new ViewportSnapColorButton(row);
+  colorButton->setText(QStringLiteral(" "));
+  colorButton->setFixedSize(30, 22);
+  colorButton->setAccessibleName(
+      TranslationManager::instance().tr(
+          QStringLiteral("menu.view.snap_guide_color_accessible"),
+          QStringLiteral("スナップガイド色を選択")));
+  colorButton->onActivate = [this, type] { editSnapGuideColor(type); };
+  applySnapColorButtonSwatch(
+      colorButton, SmartGuidesManager::instance()->settings().colorForType(type));
+  rowLayout->addWidget(colorButton);
+
+  auto* action = new QWidgetAction(targetMenu);
+  action->setDefaultWidget(row);
+  targetMenu->addAction(action);
+  snapTargetControls_[snapTargetControlCount_++] = {
+      type, QPointer<ViewportClippingCheckBox>(checkBox),
+      QPointer<ViewportSnapPriorityButton>(raisePriorityButton),
+      QPointer<ViewportSnapPriorityButton>(lowerPriorityButton),
+      QPointer<ViewportSnapColorButton>(colorButton)};
+ };
+
+ addTarget(GuideType::LayerEdge,
+           QStringLiteral("menu.view.snap_layer_edges"),
+           QStringLiteral("レイヤー境界"));
+ addTarget(GuideType::LayerCenter,
+           QStringLiteral("menu.view.snap_layer_centers"),
+           QStringLiteral("レイヤー中心"));
+ addTarget(GuideType::CompEdge,
+           QStringLiteral("menu.view.snap_composition_edges"),
+           QStringLiteral("コンポジション境界"));
+ addTarget(GuideType::CompCenter,
+           QStringLiteral("menu.view.snap_composition_centers"),
+           QStringLiteral("コンポジション中心"));
+ addTarget(GuideType::Spacing,
+           QStringLiteral("menu.view.snap_equal_spacing"),
+           QStringLiteral("等間隔"));
+ addTarget(GuideType::CustomGuide,
+           QStringLiteral("menu.view.snap_construction_guides"),
+           QStringLiteral("構築ガイド"));
+ addTarget(GuideType::SafeArea,
+           QStringLiteral("menu.view.snap_safe_areas"),
+           QStringLiteral("セーフエリア"));
+
+ targetMenu->addSeparator();
+ auto* sensitivityPanel = new QWidget(targetMenu);
+ sensitivityPanel->setAccessibleName(QStringLiteral("Snap Sensitivity"));
+ auto* sensitivityLayout = new QHBoxLayout(sensitivityPanel);
+ sensitivityLayout->setContentsMargins(12, 4, 12, 4);
+ snapSensitivityLabel_ = new QLabel(sensitivityPanel);
+ snapSensitivitySlider_ = new ViewportSnapSensitivitySlider(sensitivityPanel);
+ snapSensitivitySlider_->setRange(0, 50);
+ snapSensitivitySlider_->setFixedWidth(120);
+ snapSensitivitySlider_->setAccessibleName(
+     TranslationManager::instance().tr(
+         QStringLiteral("menu.view.snap_tolerance_accessible"),
+         QStringLiteral("スナップ許容距離（ピクセル）")));
+ const auto initialSensitivity = static_cast<int>(std::clamp(
+     SmartGuidesManager::instance()->settings().snapSensitivity, 0.0f, 50.0f));
+ snapSensitivitySlider_->setValueFromModel(initialSensitivity);
+ snapSensitivityLabel_->setText(
+     TranslationManager::instance().tr(
+         QStringLiteral("menu.view.snap_tolerance"),
+         QStringLiteral("許容距離: %1 px"))
+         .arg(initialSensitivity));
+ sensitivityLayout->addWidget(snapSensitivityLabel_);
+ sensitivityLayout->addWidget(snapSensitivitySlider_);
+ snapSensitivitySlider_->onChange = [this](int value) {
+  setSnapSensitivity(value);
+ };
+ snapSensitivitySlider_->onCommit = [](int) {
+  SmartGuidesManager::instance()->saveSettings();
+ };
+ auto* sensitivityAction = new QWidgetAction(targetMenu);
+ sensitivityAction->setDefaultWidget(sensitivityPanel);
+ targetMenu->addAction(sensitivityAction);
+
+ auto* hysteresisPanel = new QWidget(targetMenu);
+ hysteresisPanel->setAccessibleName(QStringLiteral("Snap Release Hysteresis"));
+ auto* hysteresisLayout = new QHBoxLayout(hysteresisPanel);
+ hysteresisLayout->setContentsMargins(12, 4, 12, 4);
+ snapHysteresisLabel_ = new QLabel(hysteresisPanel);
+ snapHysteresisSlider_ = new ViewportSnapSensitivitySlider(hysteresisPanel);
+ snapHysteresisSlider_->setRange(10, 30);
+ snapHysteresisSlider_->setFixedWidth(120);
+ snapHysteresisSlider_->setAccessibleName(
+     TranslationManager::instance().tr(
+         QStringLiteral("menu.view.snap_hysteresis_accessible"),
+         QStringLiteral("スナップ解除幅の倍率")));
+ const int initialHysteresis = static_cast<int>(std::lround(
+     std::clamp(SmartGuidesManager::instance()->settings()
+                    .snapReleaseMultiplier,
+                1.0f, 3.0f) * 10.0f));
+ snapHysteresisSlider_->setValueFromModel(initialHysteresis);
+ snapHysteresisLabel_->setText(
+     TranslationManager::instance().tr(
+         QStringLiteral("menu.view.snap_hysteresis"),
+         QStringLiteral("解除幅: %1×"))
+         .arg(initialHysteresis / 10.0, 0, 'f', 1));
+ hysteresisLayout->addWidget(snapHysteresisLabel_);
+ hysteresisLayout->addWidget(snapHysteresisSlider_);
+ snapHysteresisSlider_->onChange = [this](int value) {
+  setSnapReleaseMultiplier(value);
+ };
+ snapHysteresisSlider_->onCommit = [](int) {
+  SmartGuidesManager::instance()->saveSettings();
+ };
+ auto* hysteresisAction = new QWidgetAction(targetMenu);
+ hysteresisAction->setDefaultWidget(hysteresisPanel);
+ targetMenu->addAction(hysteresisAction);
+}
+
+void ArtifactViewMenu::Impl::refreshSnapTargetControls()
+{
+ const auto& settings = SmartGuidesManager::instance()->settings();
+ for (int i = 0; i < snapTargetControlCount_; ++i) {
+  const auto& control = snapTargetControls_[i];
+  if (control.checkBox) {
+   control.checkBox->setChecked(settings.isTypeEnabled(control.type));
+  }
+  const int priority = settings.priorityForType(control.type);
+  if (control.raisePriorityButton) {
+   control.raisePriorityButton->setEnabled(priority > 0);
+   control.raisePriorityButton->setToolTip(
+       TranslationManager::instance().tr(
+           QStringLiteral("menu.view.snap_priority_rank"),
+           QStringLiteral("Priority: %1"))
+           .arg(priority + 1));
+  }
+  if (control.lowerPriorityButton) {
+   control.lowerPriorityButton->setEnabled(
+       priority < static_cast<int>(settings.snapPriorities.size()) - 1);
+   control.lowerPriorityButton->setToolTip(
+       TranslationManager::instance().tr(
+           QStringLiteral("menu.view.snap_priority_rank"),
+           QStringLiteral("Priority: %1"))
+           .arg(priority + 1));
+  }
+  if (control.colorButton) {
+   applySnapColorButtonSwatch(
+       control.colorButton, settings.colorForType(control.type));
+  }
+ }
+ if (snapSensitivitySlider_) {
+  const int sensitivity = static_cast<int>(std::clamp(
+      settings.snapSensitivity, 0.0f, 50.0f));
+  snapSensitivitySlider_->setValueFromModel(sensitivity);
+  if (snapSensitivityLabel_) {
+   snapSensitivityLabel_->setText(
+       TranslationManager::instance().tr(
+           QStringLiteral("menu.view.snap_tolerance"),
+           QStringLiteral("許容距離: %1 px"))
+           .arg(sensitivity));
+  }
+ }
+ if (snapHysteresisSlider_) {
+  const int hysteresisTenths = static_cast<int>(std::lround(
+      std::clamp(settings.snapReleaseMultiplier, 1.0f, 3.0f) * 10.0f));
+  snapHysteresisSlider_->setValueFromModel(hysteresisTenths);
+  if (snapHysteresisLabel_) {
+   snapHysteresisLabel_->setText(
+       TranslationManager::instance().tr(
+           QStringLiteral("menu.view.snap_hysteresis"),
+           QStringLiteral("解除幅: %1×"))
+           .arg(hysteresisTenths / 10.0, 0, 'f', 1));
+  }
+ }
+}
+
+void ArtifactViewMenu::Impl::setSnapTargetEnabled(GuideType type, bool enabled)
+{
+ auto* manager = SmartGuidesManager::instance();
+ auto settings = manager->settings();
+ switch (type) {
+ case GuideType::LayerEdge: settings.layerEdgesEnabled = enabled; break;
+ case GuideType::LayerCenter: settings.layerCentersEnabled = enabled; break;
+ case GuideType::CompEdge: settings.compEdgesEnabled = enabled; break;
+ case GuideType::CompCenter: settings.compCentersEnabled = enabled; break;
+ case GuideType::Spacing: settings.spacingEnabled = enabled; break;
+ case GuideType::CustomGuide: settings.customGuidesEnabled = enabled; break;
+ case GuideType::SafeArea: settings.safeAreasEnabled = enabled; break;
+ }
+ manager->setSettings(settings);
+ manager->saveSettings();
+
+ const auto widgets = QApplication::allWidgets();
+ for (QWidget* widget : widgets) {
+  auto* editor = dynamic_cast<ArtifactCompositionEditor*>(widget);
+  if (!editor || !editor->renderController()) continue;
+  if (auto* gizmo = editor->renderController()->gizmo()) {
+   gizmo->setSnapTargetEnabled(type, enabled);
+  }
+ }
+}
+
+void ArtifactViewMenu::Impl::moveSnapTargetPriority(GuideType type, int direction)
+{
+ auto* manager = SmartGuidesManager::instance();
+ auto settings = manager->settings();
+ const auto selectedIndex = static_cast<std::size_t>(type);
+ if (selectedIndex >= settings.snapPriorities.size() || direction == 0) return;
+ const int currentPriority = settings.snapPriorities[selectedIndex];
+ const int nextPriority = currentPriority + (direction < 0 ? -1 : 1);
+ if (nextPriority < 0 ||
+     nextPriority >= static_cast<int>(settings.snapPriorities.size())) {
+  return;
+ }
+ for (std::size_t index = 0; index < settings.snapPriorities.size(); ++index) {
+  if (index == selectedIndex || settings.snapPriorities[index] != nextPriority) {
+   continue;
+  }
+  std::swap(settings.snapPriorities[selectedIndex], settings.snapPriorities[index]);
+  break;
+ }
+ manager->setSettings(settings);
+ manager->saveSettings();
+
+ const auto widgets = QApplication::allWidgets();
+ for (QWidget* widget : widgets) {
+  auto* editor = dynamic_cast<ArtifactCompositionEditor*>(widget);
+  if (!editor || !editor->renderController()) continue;
+  if (auto* gizmo = editor->renderController()->gizmo()) {
+   for (const GuideType snapType : {
+            GuideType::LayerEdge, GuideType::LayerCenter,
+            GuideType::CompEdge, GuideType::CompCenter,
+            GuideType::Spacing, GuideType::CustomGuide,
+            GuideType::SafeArea}) {
+    gizmo->setSnapPriority(snapType, settings.priorityForType(snapType));
+   }
+  }
+ }
+ refreshSnapTargetControls();
+}
+
+void ArtifactViewMenu::Impl::setSnapSensitivity(int screenPixels)
+{
+ const int boundedPixels = std::clamp(screenPixels, 0, 50);
+ auto* manager = SmartGuidesManager::instance();
+ auto settings = manager->settings();
+ settings.snapSensitivity = static_cast<float>(boundedPixels);
+ manager->setSettings(settings);
+
+ if (snapSensitivityLabel_) {
+  snapSensitivityLabel_->setText(
+      TranslationManager::instance().tr(
+          QStringLiteral("menu.view.snap_tolerance"),
+          QStringLiteral("許容距離: %1 px"))
+          .arg(boundedPixels));
+ }
+
+ const auto widgets = QApplication::allWidgets();
+ for (QWidget* widget : widgets) {
+  auto* editor = dynamic_cast<ArtifactCompositionEditor*>(widget);
+  if (!editor || !editor->renderController()) continue;
+  if (auto* gizmo = editor->renderController()->gizmo()) {
+   gizmo->setSnapSensitivity(static_cast<float>(boundedPixels));
+  }
+ }
+}
+
+void ArtifactViewMenu::Impl::setSnapReleaseMultiplier(int tenths)
+{
+ const int boundedTenths = std::clamp(tenths, 10, 30);
+ auto* manager = SmartGuidesManager::instance();
+ auto settings = manager->settings();
+ settings.snapReleaseMultiplier = static_cast<float>(boundedTenths) / 10.0f;
+ manager->setSettings(settings);
+ if (snapHysteresisLabel_) {
+  snapHysteresisLabel_->setText(
+      TranslationManager::instance().tr(
+          QStringLiteral("menu.view.snap_hysteresis"),
+          QStringLiteral("解除幅: %1×"))
+          .arg(boundedTenths / 10.0, 0, 'f', 1));
+ }
+
+ const auto widgets = QApplication::allWidgets();
+ for (QWidget* widget : widgets) {
+  auto* editor = dynamic_cast<ArtifactCompositionEditor*>(widget);
+  if (!editor || !editor->renderController()) continue;
+  if (auto* gizmo = editor->renderController()->gizmo()) {
+   gizmo->setSnapReleaseMultiplier(settings.snapReleaseMultiplier);
+  }
+ }
+}
+
+void ArtifactViewMenu::Impl::editSnapGuideColor(GuideType type)
+{
+ auto* manager = SmartGuidesManager::instance();
+ const QColor currentColor = manager->settings().colorForType(type);
+ ArtifactWidgets::FloatColorPicker picker(menu_);
+ picker.setWindowTitle(
+     TranslationManager::instance().tr(
+         QStringLiteral("menu.view.snap_guide_color"),
+         QStringLiteral("スナップガイド色")));
+ picker.setInitialColor(FloatColor(
+     static_cast<float>(currentColor.redF()),
+     static_cast<float>(currentColor.greenF()),
+     static_cast<float>(currentColor.blueF()),
+     static_cast<float>(currentColor.alphaF())));
+ Artifact::configureFloatColorPicker(
+     &picker, Artifact::ColorSelectionPurpose::Edit);
+ if (picker.exec() != QDialog::Accepted) return;
+
+ const FloatColor picked = picker.getColor();
+ const QColor nextColor = QColor::fromRgbF(
+     picked.r(), picked.g(), picked.b(), picked.a());
+ if (!nextColor.isValid()) return;
+
+ auto settings = manager->settings();
+ switch (type) {
+ case GuideType::LayerEdge: settings.layerEdgeColor = nextColor; break;
+ case GuideType::LayerCenter: settings.layerCenterColor = nextColor; break;
+ case GuideType::CompEdge: settings.compEdgeColor = nextColor; break;
+ case GuideType::CompCenter: settings.compCenterColor = nextColor; break;
+ case GuideType::Spacing: settings.spacingColor = nextColor; break;
+ case GuideType::CustomGuide: settings.customGuideColor = nextColor; break;
+ case GuideType::SafeArea: settings.safeAreaColor = nextColor; break;
+ }
+ manager->setSettings(settings);
+ manager->saveSettings();
+
+ const FloatColor nextFloatColor(
+     static_cast<float>(nextColor.redF()),
+     static_cast<float>(nextColor.greenF()),
+     static_cast<float>(nextColor.blueF()),
+     static_cast<float>(nextColor.alphaF()));
+ const auto widgets = QApplication::allWidgets();
+ for (QWidget* widget : widgets) {
+  auto* editor = dynamic_cast<ArtifactCompositionEditor*>(widget);
+  if (!editor || !editor->renderController()) continue;
+  if (auto* gizmo = editor->renderController()->gizmo()) {
+   gizmo->setSnapGuideColor(type, nextFloatColor);
+  }
+ }
+ for (int i = 0; i < snapTargetControlCount_; ++i) {
+  const auto& control = snapTargetControls_[i];
+  if (control.type == type && control.colorButton) {
+   applySnapColorButtonSwatch(control.colorButton, nextColor);
+   break;
+  }
+ }
+}
 
  ArtifactViewMenu::Impl::~Impl()
  {
@@ -2451,9 +3056,27 @@ namespace Artifact {
   if (hasComp) {
     if (auto *settings = ArtifactCore::ArtifactAppSettings::instance()) {
       const auto grid = settings->compositionGridSettings();
+      const bool percentMode = QSettings().value(
+          QStringLiteral("viewport/gridIntervalPercent"), false).toBool();
+      const float percentInterval = normalizedGridPercentInterval(
+          QSettings().value(
+              QStringLiteral("viewport/gridMajorIntervalPercent"), 10.0)
+              .toFloat());
+      if (hasViewport && editor->renderController()) {
+        editor->renderController()->setGridIntervalPercentMode(percentMode);
+        editor->renderController()->setGridMajorIntervalPercent(percentInterval);
+      }
       if (gridMajorIntervalAction) {
+        const QString intervalText = percentMode
+            ? QStringLiteral("%1%").arg(
+                  QString::number(percentInterval, 'f', 2))
+            : QStringLiteral("%1 px").arg(
+                  QString::number(grid.majorInterval, 'f', 2));
         gridMajorIntervalAction->setText(
-            TranslationManager::instance().tr(QStringLiteral("menu.view.grid_major_interval_value"), QStringLiteral("主間隔を変更… (%1)")).arg(grid.majorInterval, 0, 'f', 2));
+            TranslationManager::instance().tr(
+                QStringLiteral("menu.view.grid_major_interval_value"),
+                QStringLiteral("Change Major Interval… (%1)"))
+                .arg(intervalText));
       }
       if (gridSubdivisionsAction) {
         gridSubdivisionsAction->setText(
@@ -2923,13 +3546,13 @@ void ArtifactViewMenu::Impl::buildViewportExposureMenu(QMenu* exposureMenu,
                                    const QString& accessibleName,
                                    const QString& description,
                                    int maximum, int defaultValue,
-                                   ViewportClippingThresholdSlider*& slider,
+                                   ViewportPreferenceSlider*& slider,
                                    QLabel*& valueLabel) {
     auto* row = new QHBoxLayout();
     auto* label = new QLabel(labelText, panel);
     label->setMinimumWidth(72);
     row->addWidget(label);
-    slider = new ViewportClippingThresholdSlider(panel);
+    slider = new ViewportPreferenceSlider(panel);
     slider->setRange(0, maximum);
     slider->setValue(defaultValue);
     slider->setSingleStep(1);

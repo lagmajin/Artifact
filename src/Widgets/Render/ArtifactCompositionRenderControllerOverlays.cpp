@@ -2394,28 +2394,10 @@ void CompositionRenderController::Impl::drawThreeDimensionalGroundGrid() {
   const QRect viewport(0, 0,
                        std::max(1, static_cast<int>(hostWidth_)),
                        std::max(1, static_cast<int>(hostHeight_)));
-  const QVector3D origin = ViewportMath::projectToTopDown(
-      QVector3D(0.0f, 0.0f, 0.0f), gizmo3DViewMatrix_,
+  const float majorSpacing = groundGridMajorInterval(
+      gridSettings_.majorInterval, gridAutoStepEnabled_,
+      gridAutoStepTargetViewportInterval_, gizmo3DViewMatrix_,
       gizmo3DProjectionMatrix_, viewport);
-  const QVector3D unitX = ViewportMath::projectToTopDown(
-      QVector3D(1.0f, 0.0f, 0.0f), gizmo3DViewMatrix_,
-      gizmo3DProjectionMatrix_, viewport);
-  const QVector3D unitY = ViewportMath::projectToTopDown(
-      QVector3D(0.0f, 1.0f, 0.0f), gizmo3DViewMatrix_,
-      gizmo3DProjectionMatrix_, viewport);
-  const float pixels = std::max(
-      std::hypot(unitX.x() - origin.x(), unitX.y() - origin.y()),
-      std::hypot(unitY.x() - origin.x(), unitY.y() - origin.y()));
-  const float pixelsPerWorldUnit =
-      std::isfinite(pixels) && pixels > 0.0001f
-          ? std::clamp(pixels, 0.0001f, 10000.0f)
-          : 1.0f;
-  const auto tickStep = ViewportTickCalculator::compute(
-      pixelsPerWorldUnit, gridAutoStepTargetViewportInterval_,
-      QStringLiteral("units"));
-  const float majorSpacing = gridAutoStepEnabled_
-      ? std::max(1.0f, tickStep.interval)
-      : std::max(1.0f, gridSettings_.majorInterval);
 
   Artifact::Grid::GroundGridSettings groundSettings;
   groundSettings.majorInterval = std::max(0.0001f, majorSpacing);
@@ -2853,12 +2835,30 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
           : normalized <= 5.0f ? 5.0f : 10.0f;
       return std::max(1.0f, nice * scale);
     };
+    const bool percentGrid = gridIntervalPercentMode_;
     const float targetViewportInterval =
         gridAutoStepTargetViewportInterval_;
-    const float autoSpacing = niceGridInterval(
-        targetViewportInterval / std::max(0.001f, zoom));
-    const float majorSpacing = gridAutoStepEnabled_
+    const float autoSpacing = percentGrid
+        ? 0.0f
+        : niceGridInterval(
+              targetViewportInterval / std::max(0.001f, zoom));
+    const float compositionWidth = std::max(1.0f, cw);
+    const float compositionHeight = std::max(1.0f, ch);
+    const float percentFraction = std::clamp(
+        gridMajorIntervalPercent_, 0.01f, 100.0f) / 100.0f;
+    const float absoluteMajorSpacing = gridAutoStepEnabled_
         ? autoSpacing : std::max(1.0f, gridSettings_.majorInterval);
+    const float percentShortSideSpacing =
+        std::min(compositionWidth, compositionHeight) * percentFraction;
+    const bool singleAxisGrid = gridPolarMode_ || gridIsometricMode_;
+    const float majorSpacing = percentGrid
+        ? (singleAxisGrid ? std::max(1.0f, percentShortSideSpacing)
+                          : percentShortSideSpacing)
+        : absoluteMajorSpacing;
+    const float majorSpacingX = percentGrid && !singleAxisGrid
+        ? compositionWidth * percentFraction : majorSpacing;
+    const float majorSpacingY = percentGrid && !singleAxisGrid
+        ? compositionHeight * percentFraction : majorSpacing;
 
     const int subdivisions = std::max(1, gridSettings_.subdivisions);
 
@@ -2873,7 +2873,10 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
     const float gridExtentW = std::max(1.0f, hostWidth_) / zoom;
     const float gridExtentH = std::max(1.0f, hostHeight_) / zoom;
 
-    const float minorSpacing = majorSpacing / static_cast<float>(subdivisions);
+    const float inverseSubdivisions = 1.0f / static_cast<float>(subdivisions);
+    const float minorSpacing = majorSpacing * inverseSubdivisions;
+    const float minorSpacingX = majorSpacingX * inverseSubdivisions;
+    const float minorSpacingY = majorSpacingY * inverseSubdivisions;
     const float gridFade = std::clamp(0.25f + zoom * 0.75f, 0.25f, 1.0f);
     const auto fadedGridColor = [gridFade](const FloatColor& color) {
       return FloatColor{color.r(), color.g(), color.b(), color.a() * gridFade};
@@ -2888,12 +2891,14 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
       const float maxRadius = std::hypot(centerX, centerY);
       const int maxRings = 64;
       int ringCount = 0;
-      for (float radius = majorSpacing;
-           radius <= maxRadius && ringCount < maxRings;
-           radius += majorSpacing, ++ringCount) {
-        renderer_->drawCircle(centerX, centerY, radius,
-                              fadedMajorColor,
-                              gridSettings_.majorStyle.thickness, false);
+      if (!percentGrid || majorSpacing * zoom >= 2.0f) {
+        for (float radius = majorSpacing;
+             radius <= maxRadius && ringCount < maxRings;
+             radius += majorSpacing, ++ringCount) {
+          renderer_->drawCircle(centerX, centerY, radius,
+                                fadedMajorColor,
+                                gridSettings_.majorStyle.thickness, false);
+        }
       }
       if (gridSettings_.showMinor && subdivisions > 1 &&
           minorSpacing * zoom >= 4.0f) {
@@ -2926,17 +2931,22 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
         const QFont polarLabelFont(QStringLiteral("Segoe UI"), 8);
         const FloatColor polarLabelColor{0.78f, 0.82f, 0.90f,
                                          0.82f * gridFade};
+        const float percentReference =
+            std::min(compositionWidth, compositionHeight);
         int labelCount = 0;
         for (float radius = majorSpacing;
              radius <= maxRadius && labelCount < 32;
              radius += majorSpacing, ++labelCount) {
+          const QString radiusLabel = percentGrid
+              ? QStringLiteral("%1%").arg(QString::number(
+                    radius * 100.0f / percentReference, 'f', 1))
+              : QString::number(radius, 'f', majorSpacing < 1.0f ? 2 : 0);
           const auto labelPoint = renderer_->canvasToViewport(
               {centerX + radius, centerY});
           renderer_->drawText(
               QRectF(labelPoint.x + 4.0f, labelPoint.y - 16.0f,
                      72.0f, 14.0f),
-              QStringLiteral("r %1").arg(QString::number(
-                  radius, 'f', majorSpacing < 1.0f ? 2 : 0)),
+              QStringLiteral("r %1").arg(radiusLabel),
               polarLabelFont, polarLabelColor,
               Qt::AlignLeft | Qt::AlignVCenter);
         }
@@ -2958,7 +2968,10 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
         dy /= length;
         const float nx = -dy;
         const float ny = dx;
-        const int lineLimit = static_cast<int>(extent / spacing) + 2;
+        const int naturalLineLimit =
+            static_cast<int>(extent / spacing) + 2;
+        const int lineLimit = percentGrid
+            ? std::min(4096, naturalLineLimit) : naturalLineLimit;
         for (int i = -lineLimit; i <= lineLimit; ++i) {
           const float offset = static_cast<float>(i) * spacing;
           renderer_->drawThickLineLocal(
@@ -2969,15 +2982,17 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
               thickness, color);
         }
       };
-      drawParallelFamily(1.0f, 0.57735026919f, lineSpacing,
-                         fadedMajorColor,
-                         gridSettings_.majorStyle.thickness);
-      drawParallelFamily(-1.0f, 0.57735026919f, lineSpacing,
-                         fadedMajorColor,
-                         gridSettings_.majorStyle.thickness);
-      drawParallelFamily(0.0f, 1.0f, lineSpacing,
-                         fadedMajorColor,
-                         gridSettings_.majorStyle.thickness);
+      if (!percentGrid || lineSpacing * zoom >= 2.0f) {
+        drawParallelFamily(1.0f, 0.57735026919f, lineSpacing,
+                           fadedMajorColor,
+                           gridSettings_.majorStyle.thickness);
+        drawParallelFamily(-1.0f, 0.57735026919f, lineSpacing,
+                           fadedMajorColor,
+                           gridSettings_.majorStyle.thickness);
+        drawParallelFamily(0.0f, 1.0f, lineSpacing,
+                           fadedMajorColor,
+                           gridSettings_.majorStyle.thickness);
+      }
       if (gridSettings_.showMinor && subdivisions > 1 &&
           minorSpacing * zoom >= 4.0f) {
         drawParallelFamily(1.0f, 0.57735026919f, minorSpacing,
@@ -2994,12 +3009,18 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
         const QFont isoLabelFont(QStringLiteral("Segoe UI"), 8);
         const FloatColor isoLabelColor{0.78f, 0.82f, 0.90f,
                                        0.82f * gridFade};
+        const float percentReference =
+            std::min(compositionWidth, compositionHeight);
+        const QString intervalLabel = percentGrid
+            ? QStringLiteral("%1%").arg(QString::number(
+                  lineSpacing * 100.0f / percentReference, 'f', 1))
+            : QString::number(lineSpacing,
+                              'f', lineSpacing < 1.0f ? 2 : 0);
         const auto labelPoint = renderer_->canvasToViewport(
             {centerX + lineSpacing * 2.0f, centerY});
         renderer_->drawText(
             QRectF(labelPoint.x + 4.0f, labelPoint.y - 16.0f, 104.0f, 14.0f),
-            QStringLiteral("iso step %1").arg(QString::number(
-                lineSpacing, 'f', lineSpacing < 1.0f ? 2 : 0)),
+            QStringLiteral("iso step %1").arg(intervalLabel),
             isoLabelFont, isoLabelColor,
             Qt::AlignLeft | Qt::AlignVCenter);
       }
@@ -3007,30 +3028,60 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
 
 
 
+    const auto drawRelativeRectangularGrid =
+        [&](float spacingX, float spacingY, float minimumViewportSpacing,
+            float thickness, const FloatColor& color) {
+          constexpr int kMaximumLinesPerAxis = 4096;
+          if (spacingX * zoom >= minimumViewportSpacing) {
+            const float firstX =
+                std::floor(gridOriginX / spacingX) * spacingX;
+            for (int index = 0; index < kMaximumLinesPerAxis; ++index) {
+              const float x = firstX + static_cast<float>(index) * spacingX;
+              if (x > gridOriginX + gridExtentW) break;
+              renderer_->drawThickLineLocal(
+                  {x, gridOriginY}, {x, gridOriginY + gridExtentH},
+                  thickness, color);
+            }
+          }
+          if (spacingY * zoom >= minimumViewportSpacing) {
+            const float firstY =
+                std::floor(gridOriginY / spacingY) * spacingY;
+            for (int index = 0; index < kMaximumLinesPerAxis; ++index) {
+              const float y = firstY + static_cast<float>(index) * spacingY;
+              if (y > gridOriginY + gridExtentH) break;
+              renderer_->drawThickLineLocal(
+                  {gridOriginX, y}, {gridOriginX + gridExtentW, y},
+                  thickness, color);
+            }
+          }
+        };
+
     if (!gridPolarMode_ && !gridIsometricMode_ &&
-        gridSettings_.showMinor && subdivisions > 1 &&
-
-        minorSpacing * zoom >= 4.0f) {
-
-      renderer_->drawGrid(gridOriginX, gridOriginY, gridExtentW, gridExtentH,
-                          minorSpacing,
-
-                          gridSettings_.minorStyle.thickness / zoom,
-
-                          fadedMinorColor);
-
+        gridSettings_.showMinor && subdivisions > 1) {
+      if (percentGrid) {
+        drawRelativeRectangularGrid(
+            minorSpacingX, minorSpacingY, 4.0f,
+            gridSettings_.minorStyle.thickness / zoom, fadedMinorColor);
+      } else if (minorSpacing * zoom >= 4.0f) {
+        renderer_->drawGrid(gridOriginX, gridOriginY, gridExtentW, gridExtentH,
+                            minorSpacing,
+                            gridSettings_.minorStyle.thickness / zoom,
+                            fadedMinorColor);
+      }
     }
 
     if (!gridPolarMode_ && !gridIsometricMode_ &&
         gridSettings_.showMajor) {
-
-      renderer_->drawGrid(gridOriginX, gridOriginY, gridExtentW, gridExtentH,
-                          majorSpacing,
-
-                          gridSettings_.majorStyle.thickness / zoom,
-
-                          fadedMajorColor);
-
+      if (percentGrid) {
+        drawRelativeRectangularGrid(
+            majorSpacingX, majorSpacingY, 2.0f,
+            gridSettings_.majorStyle.thickness / zoom, fadedMajorColor);
+      } else {
+        renderer_->drawGrid(gridOriginX, gridOriginY, gridExtentW, gridExtentH,
+                            majorSpacing,
+                            gridSettings_.majorStyle.thickness / zoom,
+                            fadedMajorColor);
+      }
     }
 
     if (!gridPolarMode_ && !gridIsometricMode_ &&
@@ -3055,37 +3106,50 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
 
     }
 
+    const bool showGridNumbersX = majorSpacingX * zoom >= 24.0f;
+    const bool showGridNumbersY = majorSpacingY * zoom >= 24.0f;
     if (!gridPolarMode_ && !gridIsometricMode_ &&
-        gridSettings_.showNumbers && majorSpacing * zoom >= 24.0f) {
+        gridSettings_.showNumbers && (showGridNumbersX || showGridNumbersY)) {
+      // Text formatting is opt-in and remains bounded by maxLabels.
       const QFont gridLabelFont(QStringLiteral("Segoe UI"), 8);
       const FloatColor gridLabelColor = {0.78f, 0.82f, 0.90f,
                                          0.82f * gridFade};
       const int maxLabels = 48;
       int labelCount = 0;
-      const float labelStartX =
-          std::floor(gridOriginX / majorSpacing) * majorSpacing;
-      for (float x = labelStartX;
-           x <= gridOriginX + gridExtentW && labelCount < maxLabels;
-           x += majorSpacing, ++labelCount) {
-        const auto point = renderer_->canvasToViewport({x, 0.0f});
-        renderer_->drawText(
-            QRectF(point.x + 3.0f, point.y + 3.0f, 64.0f, 14.0f),
-            QString::number(x, 'f', majorSpacing < 1.0f ? 2 : 0),
-            gridLabelFont, gridLabelColor,
-            Qt::AlignLeft | Qt::AlignVCenter);
+      if (showGridNumbersX) {
+        const float labelStartX =
+            std::floor(gridOriginX / majorSpacingX) * majorSpacingX;
+        for (float x = labelStartX;
+             x <= gridOriginX + gridExtentW && labelCount < maxLabels;
+             x += majorSpacingX, ++labelCount) {
+          const auto point = renderer_->canvasToViewport({x, 0.0f});
+          const QString label = percentGrid
+              ? QStringLiteral("%1%").arg(QString::number(
+                    x * 100.0f / compositionWidth, 'f', 1))
+              : QString::number(x, 'f', majorSpacingX < 1.0f ? 2 : 0);
+          renderer_->drawText(
+              QRectF(point.x + 3.0f, point.y + 3.0f, 64.0f, 14.0f),
+              label, gridLabelFont, gridLabelColor,
+              Qt::AlignLeft | Qt::AlignVCenter);
+        }
       }
       labelCount = 0;
-      const float labelStartY =
-          std::floor(gridOriginY / majorSpacing) * majorSpacing;
-      for (float y = labelStartY;
-           y <= gridOriginY + gridExtentH && labelCount < maxLabels;
-           y += majorSpacing, ++labelCount) {
-        const auto point = renderer_->canvasToViewport({0.0f, y});
-        renderer_->drawText(
-            QRectF(point.x + 3.0f, point.y + 3.0f, 64.0f, 14.0f),
-            QString::number(y, 'f', majorSpacing < 1.0f ? 2 : 0),
-            gridLabelFont, gridLabelColor,
-            Qt::AlignLeft | Qt::AlignVCenter);
+      if (showGridNumbersY) {
+        const float labelStartY =
+            std::floor(gridOriginY / majorSpacingY) * majorSpacingY;
+        for (float y = labelStartY;
+             y <= gridOriginY + gridExtentH && labelCount < maxLabels;
+             y += majorSpacingY, ++labelCount) {
+          const auto point = renderer_->canvasToViewport({0.0f, y});
+          const QString label = percentGrid
+              ? QStringLiteral("%1%").arg(QString::number(
+                    y * 100.0f / compositionHeight, 'f', 1))
+              : QString::number(y, 'f', majorSpacingY < 1.0f ? 2 : 0);
+          renderer_->drawText(
+              QRectF(point.x + 3.0f, point.y + 3.0f, 64.0f, 14.0f),
+              label, gridLabelFont, gridLabelColor,
+              Qt::AlignLeft | Qt::AlignVCenter);
+        }
       }
     }
 
@@ -4704,17 +4768,27 @@ void CompositionRenderController::Impl::drawSelectionEditingOverlay(
                              std::max(1.0f, hostHeight_));
     renderer_->setZoom(1.0f);
     renderer_->setPan(0.0f, 0.0f);
-    const FloatColor snapColor{0.26f, 0.82f, 1.0f, 0.90f};
     if (projectedFrameSnapVerticalValid_) {
       renderer_->drawSolidRect(projectedFrameSnapVertical_ - 0.75f, 0.0f,
                                1.5f, std::max(1.0f, hostHeight_),
-                               snapColor, 1.0f);
+                               projectedFrameSnapVerticalColor_, 1.0f);
+      if (projectedFrameSnapVerticalType_ == GuideType::Spacing) {
+        renderer_->drawSolidRect(projectedFrameSnapVerticalEnd_ - 0.75f, 0.0f,
+                                 1.5f, std::max(1.0f, hostHeight_),
+                                 projectedFrameSnapVerticalColor_, 1.0f);
+      }
     }
     if (projectedFrameSnapHorizontalValid_) {
       renderer_->drawSolidRect(0.0f,
                                projectedFrameSnapHorizontal_ - 0.75f,
                                std::max(1.0f, hostWidth_), 1.5f,
-                               snapColor, 1.0f);
+                               projectedFrameSnapHorizontalColor_, 1.0f);
+      if (projectedFrameSnapHorizontalType_ == GuideType::Spacing) {
+        renderer_->drawSolidRect(0.0f,
+                                 projectedFrameSnapHorizontalEnd_ - 0.75f,
+                                 std::max(1.0f, hostWidth_), 1.5f,
+                                 projectedFrameSnapHorizontalColor_, 1.0f);
+      }
     }
     renderer_->setZoom(previousZoom);
     renderer_->setPan(previousPanX, previousPanY);

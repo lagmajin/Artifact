@@ -108,6 +108,7 @@ public:
         snapEnabled_ = snapEnabled;
         fineAdjustment_ = fineAdjustment;
     }
+    void setTranslationSnapIncrement(float increment);
     
     // Hit testing
     GizmoAxis hitTest(const WorldRay& ray, const QMatrix4x4& view, const QMatrix4x4& proj);
@@ -162,6 +163,7 @@ private:
     ArtifactCore::Coordinates::LayerLocalPoint3 boundingBoxMax_{};
     bool snapEnabled_ = false;
     bool fineAdjustment_ = false;
+    float translationSnapIncrement_ = 1.0f;
     bool fullModeDrag_ = false;
 };
 

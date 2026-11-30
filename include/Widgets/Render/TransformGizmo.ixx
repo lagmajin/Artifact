@@ -2,6 +2,7 @@ module;
 #include <utility>
 #include <memory>
 #include <vector>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <QPointF>
@@ -33,6 +34,11 @@ export namespace Artifact {
  struct SnapLine {
   bool isVertical = false;
   float position = 0.0f;
+  GuideType type = GuideType::LayerEdge;
+ };
+
+ struct SnapGuideCoordinate {
+  float value = 0.0f;
   GuideType type = GuideType::LayerEdge;
  };
 
@@ -86,6 +92,18 @@ export namespace Artifact {
   void setLayer(ArtifactAbstractLayerPtr layer);
   void setTargetLayers(std::vector<ArtifactAbstractLayerPtr> layers);
   const std::vector<ArtifactAbstractLayerPtr>& targetLayers() const;
+  void setGuideSnappingEnabled(bool enabled);
+  bool guideSnappingEnabled() const;
+  void setSnapTargetEnabled(GuideType type, bool enabled);
+  bool snapTargetEnabled(GuideType type) const;
+  void setSnapPriority(GuideType type, int priority);
+  int snapPriority(GuideType type) const;
+  void setSnapSensitivity(float screenPixels);
+  float snapSensitivity() const;
+  void setSnapReleaseMultiplier(float multiplier);
+  float snapReleaseMultiplier() const;
+  void setGridSnapFunction(std::function<QPointF(QPointF)> snapFunction);
+  void setSnapGuideColor(GuideType type, const FloatColor& color);
   void setSnapDistanceLabelsEnabled(bool enabled);
   bool snapDistanceLabelsEnabled() const;
   void draw(ArtifactIRenderer* renderer);
@@ -149,13 +167,33 @@ private:
   bool isDragging_ = false;
   std::vector<SnapLine> activeSnapLines_;
   std::vector<SnapLabel> activeSnapLabels_;
+  bool guideSnappingEnabled_ = true;
+  bool snapLayerEdgesEnabled_ = true;
+  bool snapLayerCentersEnabled_ = true;
+  bool snapCompEdgesEnabled_ = true;
+  bool snapCompCentersEnabled_ = true;
+  bool snapSpacingEnabled_ = true;
+  bool snapCustomGuidesEnabled_ = false;
+  bool snapSafeAreasEnabled_ = false;
+  float snapSensitivity_ = 10.0f;
+  float snapReleaseMultiplier_ = 1.6f;
+  std::function<QPointF(QPointF)> gridSnapFunction_;
+  std::array<int, 7> snapPriorities_{{0, 1, 2, 3, 4, 5, 6}};
+  std::array<FloatColor, 7> snapGuideColors_{{
+      FloatColor{0.39f, 0.71f, 1.0f, 0.71f},
+      FloatColor{0.39f, 0.86f, 0.63f, 0.71f},
+      FloatColor{1.0f, 0.78f, 0.31f, 0.71f},
+      FloatColor{1.0f, 0.63f, 0.31f, 0.71f},
+      FloatColor{0.71f, 0.55f, 1.0f, 0.71f},
+      FloatColor{1.0f, 0.47f, 0.47f, 0.71f},
+      FloatColor{0.47f, 1.0f, 0.47f, 0.63f}}};
   bool snapDistanceLabelsEnabled_ = true;
   bool moveBadgeVisible_ = false;
   std::vector<QString> moveBadgeLines_;
   QRectF moveBadgeBox_;
   // ドラッグ開始時に一度だけ計算するスナップラインキャッシュ
-  std::vector<float> cachedSnapVLines_;
-  std::vector<float> cachedSnapHLines_;
+  std::vector<SnapGuideCoordinate> cachedSnapVLines_;
+  std::vector<SnapGuideCoordinate> cachedSnapHLines_;
   std::vector<float> cachedSpacingVLines_;
   std::vector<float> cachedSpacingHLines_;
   std::vector<QPointF> dragStartTargetLayerPositions_;

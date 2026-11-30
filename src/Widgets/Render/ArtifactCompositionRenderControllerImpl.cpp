@@ -296,6 +296,7 @@ import Utils.Id;
 import Time.Rational;
 
 import Artifact.Render.Pipeline;
+import Artifact.Core.SmartGuidesManager;
 import :ChannelPresentation;
 import :GizmoEditing;
 import :LayerDrawing;
@@ -1531,6 +1532,7 @@ public:
   ArtifactCore::Coordinates::ScreenPhysicalPoint2
       projectedFrameLastPointer_{};
   ProjectedFrameSnapCache projectedFrameSnapCache_;
+  GuideSettings projectedFrameGuideSettings_{};
   ArtifactCore::SharedPtr<ArtifactConstructionLayer> constructionDragLayer_;
   ConstructionHandle constructionDragHandle_;
   ConstructionItem constructionDragBefore_;
@@ -1554,6 +1556,12 @@ public:
   bool projectedFrameSnapHorizontalValid_ = false;
   float projectedFrameSnapVertical_ = 0.0f;
   float projectedFrameSnapHorizontal_ = 0.0f;
+  float projectedFrameSnapVerticalEnd_ = 0.0f;
+  float projectedFrameSnapHorizontalEnd_ = 0.0f;
+  GuideType projectedFrameSnapVerticalType_ = GuideType::LayerEdge;
+  GuideType projectedFrameSnapHorizontalType_ = GuideType::LayerEdge;
+  FloatColor projectedFrameSnapVerticalColor_{0.26f, 0.82f, 1.0f, 0.90f};
+  FloatColor projectedFrameSnapHorizontalColor_{0.26f, 0.82f, 1.0f, 0.90f};
   GizmoSpace projectedFramePreviousSpace_ = GizmoSpace::World;
   bool projectedFrameForcedLocal_ = false;
   GizmoMode projectedFramePreviousMode_ = GizmoMode::Move;
@@ -1782,6 +1790,18 @@ public:
 
   Artifact::Grid::GridSettings gridSettings_{};
 
+  // Composition-relative spacing stays separate from the shared pixel/world
+  // interval so percentage mode never changes the 3D ground-grid step.
+  bool gridIntervalPercentMode_ = QSettings().value(
+      QStringLiteral("viewport/gridIntervalPercent"), false).toBool();
+
+  float gridMajorIntervalPercent_ = [] {
+    const float configured = QSettings().value(
+        QStringLiteral("viewport/gridMajorIntervalPercent"), 10.0).toFloat();
+    return std::isfinite(configured)
+        ? std::clamp(configured, 0.01f, 100.0f) : 10.0f;
+  }();
+
   bool gridAutoStepEnabled_ = true;
 
   float gridAutoStepTargetViewportInterval_ = 100.0f;
@@ -1792,7 +1812,7 @@ public:
 
   bool showGuides_ = false;
   bool snapToGuides_ = QSettings().value(
-      QStringLiteral("viewport/snapGuides"), false).toBool();
+      QStringLiteral("viewport/snapGuides"), true).toBool();
 
   bool showSafeMargins_ = false;
 

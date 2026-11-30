@@ -5,6 +5,7 @@ module;
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 
 #include <QColor>
 #include <QPointF>
@@ -275,6 +276,40 @@ Artifact::Grid::GridSettings CompositionRenderController::gridSettings() const {
 
 }
 
+void CompositionRenderController::setGridIntervalPercentMode(bool enabled) {
+
+  if (impl_->gridIntervalPercentMode_ == enabled) return;
+
+  impl_->gridIntervalPercentMode_ = enabled;
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+
+}
+
+bool CompositionRenderController::isGridIntervalPercentMode() const {
+
+  return impl_->gridIntervalPercentMode_;
+
+}
+
+void CompositionRenderController::setGridMajorIntervalPercent(float percent) {
+
+  const float clamped = std::isfinite(percent)
+      ? std::clamp(percent, 0.01f, 100.0f) : 10.0f;
+  if (std::abs(impl_->gridMajorIntervalPercent_ - clamped) < 0.0001f) return;
+
+  impl_->gridMajorIntervalPercent_ = clamped;
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+
+}
+
+float CompositionRenderController::gridMajorIntervalPercent() const {
+
+  return impl_->gridMajorIntervalPercent_;
+
+}
+
 void CompositionRenderController::setGridAutoStepEnabled(bool enabled) {
 
   if (impl_->gridAutoStepEnabled_ == enabled) return;
@@ -367,16 +402,42 @@ CompositionRenderController::snapCanvasToGrid(
   };
   const float zoom = impl_->renderer_
       ? std::max(0.001f, impl_->renderer_->getZoom()) : 1.0f;
-  const float majorSpacing = impl_->gridAutoStepEnabled_
-      ? niceGridInterval(impl_->gridAutoStepTargetViewportInterval_ / zoom)
-      : std::max(1.0f, impl_->gridSettings_.majorInterval);
-  const float spacing = majorSpacing /
-      static_cast<float>(std::max(1, impl_->gridSettings_.subdivisions));
+  const float compositionWidth =
+      std::max(1.0f, impl_->lastCanvasWidth_);
+  const float compositionHeight =
+      std::max(1.0f, impl_->lastCanvasHeight_);
+  const float percentFraction = std::clamp(
+      impl_->gridMajorIntervalPercent_, 0.01f, 100.0f) / 100.0f;
+  const bool relativeGrid = impl_->gridIntervalPercentMode_;
+  const float percentShortSideSpacing =
+      std::min(compositionWidth, compositionHeight) * percentFraction;
+  const bool singleAxisGrid =
+      impl_->gridPolarMode_ || impl_->gridIsometricMode_;
+  const float absoluteMajorSpacing = relativeGrid
+      ? 1.0f
+      : (impl_->gridAutoStepEnabled_
+             ? niceGridInterval(impl_->gridAutoStepTargetViewportInterval_ /
+                                zoom)
+             : std::max(1.0f, impl_->gridSettings_.majorInterval));
+  const float majorSpacing = relativeGrid
+      ? (singleAxisGrid ? std::max(1.0f, percentShortSideSpacing)
+                        : percentShortSideSpacing)
+      : absoluteMajorSpacing;
+  const float majorSpacingX = relativeGrid
+      ? (singleAxisGrid ? majorSpacing : compositionWidth * percentFraction)
+      : absoluteMajorSpacing;
+  const float majorSpacingY = relativeGrid
+      ? (singleAxisGrid ? majorSpacing : compositionHeight * percentFraction)
+      : absoluteMajorSpacing;
+  const float inverseSubdivisions =
+      1.0f / static_cast<float>(std::max(1, impl_->gridSettings_.subdivisions));
+  const float spacing = majorSpacing * inverseSubdivisions;
+  const float spacingX = majorSpacingX * inverseSubdivisions;
+  const float spacingY = majorSpacingY * inverseSubdivisions;
 
   if (impl_->gridPolarMode_) {
-    const float width = impl_->lastCanvasWidth_;
-    const float height = impl_->lastCanvasHeight_;
-    const QPointF center(width * 0.5, height * 0.5);
+    const QPointF center(compositionWidth * 0.5f,
+                         compositionHeight * 0.5f);
     const QPointF delta = canvasPosition - center;
     const float radius = std::hypot(static_cast<float>(delta.x()),
                                     static_cast<float>(delta.y()));
@@ -391,25 +452,48 @@ CompositionRenderController::snapCanvasToGrid(
   }
 
   if (impl_->gridIsometricMode_) {
-    // The overlay uses two oblique basis vectors; round in lattice
-    // coordinates instead of independently rounding screen X/Y.  This keeps
-    // the snap point on an actual intersection of the displayed grid.
-    const float halfWidth = spacing * 0.5f;
-    const float obliqueHeight = spacing * 0.57735026919f;
-    if (obliqueHeight > 0.0001f) {
-      const float latticeV = static_cast<float>(canvasPosition.y()) /
-                             obliqueHeight;
-      const float latticeU = (static_cast<float>(canvasPosition.x()) -
-                              latticeV * halfWidth) / spacing;
-      const float snappedU = std::round(latticeU);
-      const float snappedV = std::round(latticeV);
-      return {snappedU * spacing + snappedV * halfWidth,
-              snappedV * obliqueHeight};
+    // Solve the three displayed line families in lattice coordinates around
+    // the same composition-center origin, then choose the nearest intersection.
+    constexpr double kSqrtThree = 1.7320508075688772935;
+    const double isometricSpacing = std::max(1.0f, spacing);
+    const double relativeX =
+        canvasPosition.x() - compositionWidth * 0.5;
+    const double relativeY =
+        canvasPosition.y() - compositionHeight * 0.5;
+    const double latticeK =
+        (-relativeX + relativeY * kSqrtThree) /
+        (2.0 * isometricSpacing);
+    const double latticeL =
+        (-relativeX - relativeY * kSqrtThree) /
+        (2.0 * isometricSpacing);
+    const double baseK = std::round(latticeK);
+    const double baseL = std::round(latticeL);
+    double bestDistanceSquared = std::numeric_limits<double>::infinity();
+    double bestX = 0.0;
+    double bestY = 0.0;
+    for (int kOffset = -1; kOffset <= 1; ++kOffset) {
+      for (int lOffset = -1; lOffset <= 1; ++lOffset) {
+        const double k = baseK + kOffset;
+        const double l = baseL + lOffset;
+        const double candidateX = -(k + l) * isometricSpacing;
+        const double candidateY =
+            (k - l) * isometricSpacing / kSqrtThree;
+        const double dx = candidateX - relativeX;
+        const double dy = candidateY - relativeY;
+        const double distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared < bestDistanceSquared) {
+          bestDistanceSquared = distanceSquared;
+          bestX = candidateX;
+          bestY = candidateY;
+        }
+      }
     }
+    return {compositionWidth * 0.5 + bestX,
+            compositionHeight * 0.5 + bestY};
   }
 
-  return {std::round(static_cast<float>(canvasPosition.x()) / spacing) * spacing,
-          std::round(static_cast<float>(canvasPosition.y()) / spacing) * spacing};
+  return {std::round(static_cast<float>(canvasPosition.x()) / spacingX) * spacingX,
+          std::round(static_cast<float>(canvasPosition.y()) / spacingY) * spacingY};
 }
 
 void CompositionRenderController::setCompositionBackgroundMode(int mode) {
@@ -462,11 +546,24 @@ void CompositionRenderController::setSnapToGuides(bool snap) {
 
   if (impl_->snapToGuides_ == snap) {
 
+    if (impl_->gizmo_) {
+
+      impl_->gizmo_->setGuideSnappingEnabled(snap);
+
+    }
+
     return;
 
   }
 
   impl_->snapToGuides_ = snap;
+
+  if (impl_->gizmo_) {
+
+    impl_->gizmo_->setGuideSnappingEnabled(snap);
+
+  }
+
   if (!snap) {
     impl_->projectedFrameSnapVerticalValid_ = false;
     impl_->projectedFrameSnapHorizontalValid_ = false;
