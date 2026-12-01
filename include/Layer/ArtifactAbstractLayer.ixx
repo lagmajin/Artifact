@@ -195,6 +195,10 @@ inline constexpr const char* kCelestialOrbitAnimatedPaths[] = {
     "orbit.ascendingNode", "orbit.argumentOfPeriapsis", "orbit.period",
     "orbit.phase", "orbit.direction", "orbit.spin", "orbit.center.x",
     "orbit.center.y", "orbit.center.z"};
+/// Number of entries in kCelestialOrbitAnimatedPaths.  Kept next to the array
+/// so the two cannot drift apart.
+inline constexpr std::size_t kCelestialOrbitAnimatedPathCount =
+    sizeof(kCelestialOrbitAnimatedPaths) / sizeof(kCelestialOrbitAnimatedPaths[0]);
 using ArtifactAbstractLayerPtr = SharedPtr<ArtifactAbstractLayer>;
 using ArtifactLayerJsonFactory =
     ArtifactAbstractLayerPtr (*)(const QJsonObject &);
@@ -541,7 +545,7 @@ public:
   void setCelestialOrbitSettings(const LayerCelestialOrbitSettings& settings);
   /// Captures the animatable orbit property channels on the impl so the
   /// per-frame orbit evaluation does not rebuild property lookups.
-  void cacheCelestialOrbitChannels();
+  void cacheCelestialOrbitChannels() const;
   NamedVector<TwoPointFiveDRenderPass> twoPointFiveDRenderPasses(
       const QMatrix4x4 &baseTransform) const;
   float4x4 getGlobalTransformMatrix() const;

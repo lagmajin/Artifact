@@ -488,8 +488,10 @@ CompositionRenderController::snapCanvasToGrid(
         }
       }
     }
-    return {compositionWidth * 0.5 + bestX,
-            compositionHeight * 0.5 + bestY};
+    // The lattice solve runs in double, so the result has to be narrowed
+    // explicitly before it goes into the float-based composition point.
+    return {static_cast<float>(compositionWidth * 0.5 + bestX),
+            static_cast<float>(compositionHeight * 0.5 + bestY)};
   }
 
   return {std::round(static_cast<float>(canvasPosition.x()) / spacingX) * spacingX,

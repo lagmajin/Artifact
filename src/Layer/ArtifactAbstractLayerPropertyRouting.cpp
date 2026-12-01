@@ -326,13 +326,17 @@ LayerCelestialOrbitSettings ArtifactAbstractLayer::celestialOrbitSettings() cons
   return impl_->celestialOrbit_;
 }
 
-void ArtifactAbstractLayer::cacheCelestialOrbitChannels() {
-  for (std::size_t index = 0; index < std::size(kCelestialOrbitAnimatedPaths);
+void ArtifactAbstractLayer::cacheCelestialOrbitChannels() const {
+  // The cache lives on the impl, so the fill needs a mutable handle even
+  // though the call itself is const: the property channels themselves are
+  // shared instances and are never replaced.
+  auto *impl = const_cast<ArtifactAbstractLayerImpl *>(impl_);
+  for (std::size_t index = 0; index < kCelestialOrbitAnimatedPathCount;
        ++index) {
-    impl_->celestialOrbitChannels_[index] =
+    impl->celestialOrbitChannels_[index] =
         getProperty(QString::fromLatin1(kCelestialOrbitAnimatedPaths[index]));
   }
-  impl_->celestialOrbitChannelsCached_ = true;
+  impl->celestialOrbitChannelsCached_ = true;
 }
 
 void ArtifactAbstractLayer::setCelestialOrbitSettings(
@@ -353,7 +357,7 @@ ArtifactAbstractLayer::celestialOrbitMotionAt(const RationalTime& time) const {
   // layer can be evaluated before that happens (an offline render that never
   // opens the Inspector), so the cache is filled lazily here.
   if (!impl_->celestialOrbitChannelsCached_) {
-    const_cast<ArtifactAbstractLayer*>(this)->cacheCelestialOrbitChannels();
+    cacheCelestialOrbitChannels();
   }
 
   // The orbit is evaluated in seconds, so the composition time is converted

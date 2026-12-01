@@ -1354,11 +1354,11 @@ namespace Artifact {
    viewportOriginGroup = new QActionGroup(menu);
    viewportOriginGroup->setExclusive(true);
    const auto addOriginAction = [this](QString label, QString key, auto enumValue) {
-     QAction* action = new QAction(std::move(label), menu);
+     QAction* action = new QAction(std::move(label), menu_);
      action->setCheckable(true);
      action->setActionGroup(viewportOriginGroup);
      action->setStatusTip(QStringLiteral("Viewport ruler origin"));
-     QObject::connect(action, &QAction::triggered, menu, [this, key, enumValue](bool) {
+     QObject::connect(action, &QAction::triggered, menu_, [this, key, enumValue](bool) {
        auto *editor = activeCompositionEditor(
            mainWindow ? mainWindow : (menu_ ? menu_->window() : nullptr));
        if (!editor || !editor->renderController()) return;

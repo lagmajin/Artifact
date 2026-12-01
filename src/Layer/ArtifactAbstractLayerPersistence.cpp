@@ -395,7 +395,7 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
   // save/load round trip the same way the Reveal progress channel does.
   {
     QJsonObject animated;
-    for (std::size_t index = 0; index < kCelestialOrbitAnimatedPaths.size();
+    for (std::size_t index = 0; index < kCelestialOrbitAnimatedPathCount;
          ++index) {
       const auto channel = getProperty(
           QString::fromLatin1(kCelestialOrbitAnimatedPaths[index]));
@@ -1163,12 +1163,12 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
     const QJsonObject animatedObj =
         obj[QStringLiteral("orbit.animatedProperties")].toObject();
     static_cast<void>(getLayerPropertyGroups());
-    for (std::size_t index = 0; index < std::size(kCelestialOrbitAnimatedPaths);
+    for (std::size_t index = 0; index < kCelestialOrbitAnimatedPathCount;
          ++index) {
       const QString path =
           QString::fromLatin1(kCelestialOrbitAnimatedPaths[index]);
       if (!animatedObj.contains(path)) continue;
-      const auto channel = getProperty(path);
+      auto channel = getProperty(path);
       if (!channel) continue;
       const QJsonObject entry = animatedObj.value(path).toObject();
       SerializedProperty serialized;

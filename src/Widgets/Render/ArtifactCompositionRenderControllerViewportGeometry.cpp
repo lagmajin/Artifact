@@ -1109,6 +1109,8 @@ ProjectedFrameSnapResult snapProjectedFramePointer(
 
   auto &verticalGuides = cache.verticalGuides;
   auto &horizontalGuides = cache.horizontalGuides;
+  auto &spacingVerticalGuides = cache.spacingVerticalGuides;
+  auto &spacingHorizontalGuides = cache.spacingHorizontalGuides;
   QPointF pointerDelta = viewportPos - previousViewportPos;
   if (axisConstrained) {
     const double lengthSquared = QPointF::dotProduct(constrainedDirection, constrainedDirection);

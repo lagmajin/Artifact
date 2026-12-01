@@ -4570,12 +4570,14 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
         const QString giCameraId =
             activeCamera ? activeCamera->id().toString() : QString();
         const qint64 giFrame = currentFrame.framePosition();
-        if (giFrame != impl_->lastGiFrame_ + 1 ||
-            giCameraId != impl_->lastGiCameraId_) {
+        // This runs inside Impl::renderOneFrameImpl, so the SSGI history
+        // state is reached through this rather than through impl_.
+        if (giFrame != lastGiFrame_ + 1 ||
+            giCameraId != lastGiCameraId_) {
           renderPipeline.resetScreenSpaceGlobalIlluminationHistory();
         }
-        impl_->lastGiFrame_ = giFrame;
-        impl_->lastGiCameraId_ = giCameraId;
+        lastGiFrame_ = giFrame;
+        lastGiCameraId_ = giCameraId;
         auto* depthSRV = renderer_->offscreenTextureShaderResourceView(
             previewRenderSlot.depthTargetView);
         const auto giInputs =
