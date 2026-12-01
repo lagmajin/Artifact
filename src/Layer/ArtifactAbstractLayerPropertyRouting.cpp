@@ -5,6 +5,7 @@ module;
 #include <QUuid>
 #include <OpenImageIO/imageio.h>
 #include <cmath>
+#include <iterator>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -81,13 +82,6 @@ import Artifact.Composition.Abstract;
 import Artifact.Effect.Abstract;
 import Artifact.Render.ROI;
 import Artifact.Effect.ImplBase;
-import Artifact.Effect.Keying.ChromaKey;
-import Artifact.Effect.Keying.LumaKey;
-import Artifact.Effect.Keying.DifferenceKey;
-import Artifact.Effect.Rasterizer.DifferenceMatte;
-import Artifact.Effect.Rasterizer.PosterizeTime;
-import Artifact.Effect.Keying.IBKKeyer;
-import Artifact.Effect.Generator.Cloner;
 import Artifact.Mask.LayerMask;
 import Artifact.Mask.Path;
 import Container.NamedVector;
@@ -326,6 +320,90 @@ LayerRevealSettings ArtifactAbstractLayer::revealSettings() const {
     settings.progress = static_cast<float>(finiteClampedValue(progress, 1.0, 0.0, 1.0));
   }
   return settings;
+}
+
+LayerCelestialOrbitSettings ArtifactAbstractLayer::celestialOrbitSettings() const {
+  return impl_->celestialOrbit_;
+}
+
+void ArtifactAbstractLayer::cacheCelestialOrbitChannels() {
+  for (std::size_t index = 0; index < std::size(kCelestialOrbitAnimatedPaths);
+       ++index) {
+    impl_->celestialOrbitChannels_[index] =
+        getProperty(QString::fromLatin1(kCelestialOrbitAnimatedPaths[index]));
+  }
+  impl_->celestialOrbitChannelsCached_ = true;
+}
+
+void ArtifactAbstractLayer::setCelestialOrbitSettings(
+    const LayerCelestialOrbitSettings& settings) {
+  impl_->celestialOrbit_ = settings;
+}
+
+ArtifactAbstractLayer::CelestialOrbitMotion
+ArtifactAbstractLayer::celestialOrbitMotionAt(const RationalTime& time) const {
+  CelestialOrbitMotion state;
+  const LayerCelestialOrbitSettings& settings = impl_->celestialOrbit_;
+  if (!settings.enabled) {
+    return state;
+  }
+  state.enabled = true;
+
+  // The channel handles are captured when the property groups are built.  A
+  // layer can be evaluated before that happens (an offline render that never
+  // opens the Inspector), so the cache is filled lazily here.
+  if (!impl_->celestialOrbitChannelsCached_) {
+    const_cast<ArtifactAbstractLayer*>(this)->cacheCelestialOrbitChannels();
+  }
+
+  // The orbit is evaluated in seconds, so the composition time is converted
+  // through RationalTime.
+  const double timeSeconds = time.toSeconds();
+  const double safeTimeSeconds = std::isfinite(timeSeconds) ? timeSeconds : 0.0;
+
+  // Orbit parameters are animatable, so the values used for this frame come
+  // from the property channels rather than from the stored settings.  The
+  // channel handles are cached on the impl so this hot path neither builds
+  // QStrings nor takes the property cache lock more than once per channel.
+  const auto animatedFloat = [this, &time](int channelIndex, double fallback) {
+    const auto& handle = impl_->celestialOrbitChannels_[channelIndex];
+    if (!handle) return fallback;
+    const auto& property = *handle;
+    if (!property.isAnimatable() && !property.hasExpression() &&
+        !property.hasEnvelopes() && !property.hasExternalOverride()) {
+      return fallback;
+    }
+    const QVariant animatedValue = evaluateAnimatedPropertyValue(property, time);
+    return animatedValue.isValid() ? animatedValue.toDouble() : fallback;
+  };
+  ArtifactCore::CelestialOrbitElements elements;
+  elements.semiMajorAxis = animatedFloat(0, settings.semiMajorAxis);
+  elements.eccentricity = animatedFloat(1, settings.eccentricity);
+  elements.inclinationDegrees = animatedFloat(2, settings.inclination);
+  elements.ascendingNodeDegrees = animatedFloat(3, settings.ascendingNode);
+  elements.argumentOfPeriapsisDegrees =
+      animatedFloat(4, settings.argumentOfPeriapsis);
+  elements.periodSeconds = animatedFloat(5, settings.period);
+  elements.phaseDegrees = animatedFloat(6, settings.phase);
+  elements.direction = animatedFloat(7, settings.direction);
+  elements.spinDegreesPerSecond = animatedFloat(8, settings.spin);
+
+  const ArtifactCore::CelestialOrbitState orbit =
+      ArtifactCore::evaluateCelestialOrbit(elements, safeTimeSeconds);
+
+  // The orbit centre offsets the whole path, so a layer can orbit around a
+  // point other than its own origin.
+  state.positionX = orbit.positionX + animatedFloat(9, settings.centerX);
+  state.positionY = orbit.positionY + animatedFloat(10, settings.centerY);
+  state.positionZ = orbit.positionZ + animatedFloat(11, settings.centerZ);
+  state.spinDegrees = orbit.spinDegrees;
+
+  if (settings.orientToVelocity) {
+    state.orientation = ArtifactCore::makeCelestialOrbitOrientation(
+        orbit, elements.inclinationDegrees, elements.ascendingNodeDegrees,
+        elements.argumentOfPeriapsisDegrees);
+  }
+  return state;
 }
 
 SharedPtr<ArtifactCore::AbstractProperty>
@@ -571,6 +649,78 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(static_cast<double>(
               i.motionDynamicsOvershootLimit_));
+        }}},
+      // --- Celestial Orbit group ---
+      {QStringLiteral("orbit.enabled"),
+       {PropertyType::Boolean, -84,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.celestialOrbit_.enabled);
+        }}},
+      {QStringLiteral("orbit.semiMajorAxis"),
+       {PropertyType::Float, -83,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.semiMajorAxis));
+        }}},
+      {QStringLiteral("orbit.eccentricity"),
+       {PropertyType::Float, -82,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.eccentricity));
+        }}},
+      {QStringLiteral("orbit.inclination"),
+       {PropertyType::Float, -81,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.inclination));
+        }}},
+      {QStringLiteral("orbit.ascendingNode"),
+       {PropertyType::Float, -80,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.ascendingNode));
+        }}},
+      {QStringLiteral("orbit.argumentOfPeriapsis"),
+       {PropertyType::Float, -79,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(
+              i.celestialOrbit_.argumentOfPeriapsis));
+        }}},
+      {QStringLiteral("orbit.period"),
+       {PropertyType::Float, -78,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.period));
+        }}},
+      {QStringLiteral("orbit.phase"),
+       {PropertyType::Float, -77,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.phase));
+        }}},
+      {QStringLiteral("orbit.direction"),
+       {PropertyType::Float, -76,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.direction));
+        }}},
+      {QStringLiteral("orbit.spin"),
+       {PropertyType::Float, -75,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.spin));
+        }}},
+      {QStringLiteral("orbit.center.x"),
+       {PropertyType::Float, -74,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.centerX));
+        }}},
+      {QStringLiteral("orbit.center.y"),
+       {PropertyType::Float, -73,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.centerY));
+        }}},
+      {QStringLiteral("orbit.center.z"),
+       {PropertyType::Float, -72,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.celestialOrbit_.centerZ));
+        }}},
+      {QStringLiteral("orbit.orientToVelocity"),
+       {PropertyType::Boolean, -71,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.celestialOrbit_.orientToVelocity);
         }}},
       // --- Components group ---
       {QStringLiteral("component.script.enabled"),
@@ -1697,6 +1847,121 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
         value.toDouble(), impl_->motionDynamicsOvershootLimit_, 0.0, 2.0);
     return true;
   }
+  if (propertyPath == QStringLiteral("orbit.enabled")) {
+    const bool enabled = value.toBool();
+    if (impl_->celestialOrbit_.enabled == enabled) {
+      return true;
+    }
+    impl_->celestialOrbit_.enabled = enabled;
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.enabled"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.semiMajorAxis")) {
+    impl_->celestialOrbit_.semiMajorAxis = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.semiMajorAxis, 0.0, 100000.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.semiMajorAxis"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.eccentricity")) {
+    impl_->celestialOrbit_.eccentricity = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.eccentricity, 0.0, 0.999);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.eccentricity"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.inclination")) {
+    impl_->celestialOrbit_.inclination = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.inclination, -90.0, 90.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.inclination"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.ascendingNode")) {
+    impl_->celestialOrbit_.ascendingNode = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.ascendingNode, -360.0, 360.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.ascendingNode"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.argumentOfPeriapsis")) {
+    impl_->celestialOrbit_.argumentOfPeriapsis = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.argumentOfPeriapsis, -360.0,
+        360.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.argumentOfPeriapsis"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.period")) {
+    impl_->celestialOrbit_.period = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.period, 0.0, 100000.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.period"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.phase")) {
+    impl_->celestialOrbit_.phase = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.phase, -360.0, 360.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.phase"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.direction")) {
+    impl_->celestialOrbit_.direction = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.direction, -1.0, 1.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.direction"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.spin")) {
+    impl_->celestialOrbit_.spin = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.spin, -3600.0, 3600.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.spin"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.center.x")) {
+    impl_->celestialOrbit_.centerX = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.centerX, -100000.0, 100000.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.center.x"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.center.y")) {
+    impl_->celestialOrbit_.centerY = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.centerY, -100000.0, 100000.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.center.y"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.center.z")) {
+    impl_->celestialOrbit_.centerZ = finiteClampedValue(
+        value.toDouble(), impl_->celestialOrbit_.centerZ, -100000.0, 100000.0);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.center.z"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("orbit.orientToVelocity")) {
+    impl_->celestialOrbit_.orientToVelocity = value.toBool();
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("orbit.orientToVelocity"));
+    return true;
+  }
   if (propertyPath == QStringLiteral("trail.enabled")) {
     const bool enabled = value.toBool();
     if (impl_->motionTrailEnabled_ == enabled) {
@@ -1804,6 +2069,7 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     }
     notifyLayerMutation(this, LayerDirtyFlag::Effect,
                         LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("fracture.triggerFrame"));
     return true;
   }
   if (propertyPath == QStringLiteral("fracture.preset")) {

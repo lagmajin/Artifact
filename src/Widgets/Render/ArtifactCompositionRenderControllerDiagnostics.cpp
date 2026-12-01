@@ -873,6 +873,11 @@ CompositionRenderController::frameDebugSnapshot(bool includePreviews) const {
 
     snapshot.renderGpuFrameMs = impl_->renderer_->lastFrameGpuTimeMs();
 
+    // Per-pass GPU time is only populated when ARTIFACT_ENABLE_GPU_PASS_TIMING
+    // is set; otherwise this is "unavailable" and the snapshot is unchanged.
+
+    snapshot.gpuPassTiming = impl_->renderer_->gpuPassTimingDebugState();
+
     snapshot.renderCost = impl_->renderer_->frameCostStats();
 
   }

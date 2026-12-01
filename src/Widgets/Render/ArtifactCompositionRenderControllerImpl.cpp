@@ -1790,6 +1790,21 @@ public:
 
   Artifact::Grid::GridSettings gridSettings_{};
 
+  static constexpr int groundGridLabelRadius_ = 80;
+  std::array<QString, groundGridLabelRadius_ * 2 + 1>
+      groundGridNumberLabels_ = [] {
+        std::array<QString, groundGridLabelRadius_ * 2 + 1> labels{};
+        for (QString &label : labels) {
+          label.reserve(24);
+        }
+        return labels;
+      }();
+  QFont groundGridNumberLabelFont_{QStringLiteral("Segoe UI"), 8};
+  float groundGridNumberLabelsInterval_ =
+      std::numeric_limits<float>::quiet_NaN();
+  float groundGridNumberLabelsMajorInterval_ = 1.0f;
+  float groundGridNumberLabelsExtent_ = 100.0f;
+
   // Composition-relative spacing stays separate from the shared pixel/world
   // interval so percentage mode never changes the 3D ground-grid step.
   bool gridIntervalPercentMode_ = QSettings().value(
@@ -3312,6 +3327,7 @@ public:
   void drawViewportCanvasOverlay(const HostFrameSnapshot &hostSnapshot,
                                  float cw, float ch);
   void drawThreeDimensionalGroundGrid();
+  void drawThreeDimensionalGroundGridNumbers();
 
   void drawReferenceOverlayImage(float canvasWidth, float canvasHeight);
   void drawViewportChannelOverlayImage(float canvasWidth, float canvasHeight);

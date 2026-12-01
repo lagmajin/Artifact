@@ -293,6 +293,14 @@ public:
   ArtifactCore::RenderCostStats frameCostStats() const;
   std::vector<ArtifactCore::FrameDebugPassRecord> frameDebugPasses() const;
   double lastFrameGpuTimeMs() const;
+  // Per-pass GPU timing. Brackets the GPU work recorded between the matching
+  // begin/end calls; returns false (and records nothing) unless
+  // ARTIFACT_ENABLE_GPU_PASS_TIMING is set. endGpuPassFrame() submits the
+  // collected brackets for the frame and must be called once per frame.
+  bool beginGpuPassTiming(const char *passName);
+  void endGpuPassTiming();
+  void endGpuPassFrame(quint64 executionId);
+  QString gpuPassTimingDebugState() const;
   bool hasFrameGpuTiming() const;
   quint64 lastFrameGpuTimingExecutionId() const;
   QString particleDebugState() const;

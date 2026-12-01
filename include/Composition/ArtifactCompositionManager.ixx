@@ -1,12 +1,11 @@
 ﻿module;
 #include <memory>
 #include <vector>
-#include <unordered_map>
 #include <QObject>
 
 export module Artifact.Composition.Manager;
 
-import Utils;
+import Utils.Id;
 import Artifact.Composition.Abstract;
 import Artifact.Composition.InitParams;
 import Artifact.Composition.Result;

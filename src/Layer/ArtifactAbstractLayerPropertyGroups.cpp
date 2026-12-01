@@ -74,13 +74,6 @@ import Artifact.Composition.Abstract;
 import Artifact.Effect.Abstract;
 import Artifact.Render.ROI;
 import Artifact.Effect.ImplBase;
-import Artifact.Effect.Keying.ChromaKey;
-import Artifact.Effect.Keying.LumaKey;
-import Artifact.Effect.Keying.DifferenceKey;
-import Artifact.Effect.Rasterizer.DifferenceMatte;
-import Artifact.Effect.Rasterizer.PosterizeTime;
-import Artifact.Effect.Keying.IBKKeyer;
-import Artifact.Effect.Generator.Cloner;
 import Artifact.Mask.LayerMask;
 import Artifact.Mask.Path;
 import Container.NamedVector;
@@ -763,6 +756,158 @@ ArtifactAbstractLayer::getLayerPropertyGroups() const {
       QStringLiteral("Maximum overshoot ratio when clamping is enabled."));
   motionGroup.addProperty(motionOvershootLimitProp);
 
+  PropertyGroup orbitGroup(QStringLiteral("Celestial Orbit"));
+  auto orbitEnabledProp =
+      makeProp(QStringLiteral("orbit.enabled"), PropertyType::Boolean,
+               impl_->celestialOrbit_.enabled, -84);
+  orbitEnabledProp->setDisplayLabel(QStringLiteral("Enable"));
+  orbitEnabledProp->setTooltip(
+      QStringLiteral("Move this layer along an elliptical orbit around a central body."));
+  orbitEnabledProp->setInlineHelp(
+      QStringLiteral("Procedural orbit motion, evaluated per frame."));
+  orbitGroup.addProperty(orbitEnabledProp);
+
+  auto orbitSemiMajorAxisProp =
+      makeProp(QStringLiteral("orbit.semiMajorAxis"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.semiMajorAxis), -83);
+  orbitSemiMajorAxisProp->setHardRange(0.0, 100000.0);
+  orbitSemiMajorAxisProp->setSoftRange(0.0, 2000.0);
+  orbitSemiMajorAxisProp->setDisplayLabel(QStringLiteral("Semi-Major Axis"));
+  orbitSemiMajorAxisProp->setTooltip(
+      QStringLiteral("Half of the orbit's long axis."));
+  orbitSemiMajorAxisProp->setInlineHelp(QStringLiteral("Distance from the center at closest approach."));
+  orbitSemiMajorAxisProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitSemiMajorAxisProp);
+
+  auto orbitEccentricityProp =
+      makeProp(QStringLiteral("orbit.eccentricity"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.eccentricity), -82);
+  orbitEccentricityProp->setHardRange(0.0, 0.999);
+  orbitEccentricityProp->setSoftRange(0.0, 0.9);
+  orbitEccentricityProp->setDisplayLabel(QStringLiteral("Eccentricity"));
+  orbitEccentricityProp->setTooltip(
+      QStringLiteral("0 is a circle; higher values stretch the orbit into an ellipse."));
+  orbitEccentricityProp->setInlineHelp(QStringLiteral("Ellipse flattening of the orbit."));
+  orbitEccentricityProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitEccentricityProp);
+
+  auto orbitInclinationProp =
+      makeProp(QStringLiteral("orbit.inclination"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.inclination), -81);
+  orbitInclinationProp->setHardRange(-90.0, 90.0);
+  orbitInclinationProp->setSoftRange(-90.0, 90.0);
+  orbitInclinationProp->setDisplayLabel(QStringLiteral("Inclination"));
+  orbitInclinationProp->setTooltip(
+      QStringLiteral("Tilt of the orbital plane relative to the composition plane."));
+  orbitInclinationProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitInclinationProp);
+
+  auto orbitAscendingNodeProp =
+      makeProp(QStringLiteral("orbit.ascendingNode"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.ascendingNode), -80);
+  orbitAscendingNodeProp->setHardRange(-360.0, 360.0);
+  orbitAscendingNodeProp->setSoftRange(-360.0, 360.0);
+  orbitAscendingNodeProp->setDisplayLabel(QStringLiteral("Ascending Node"));
+  orbitAscendingNodeProp->setTooltip(
+      QStringLiteral("Rotation of the whole orbit around the vertical axis."));
+  orbitAscendingNodeProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitAscendingNodeProp);
+
+  auto orbitPeriapsisProp =
+      makeProp(QStringLiteral("orbit.argumentOfPeriapsis"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.argumentOfPeriapsis), -79);
+  orbitPeriapsisProp->setHardRange(-360.0, 360.0);
+  orbitPeriapsisProp->setSoftRange(-360.0, 360.0);
+  orbitPeriapsisProp->setDisplayLabel(QStringLiteral("Argument of Periapsis"));
+  orbitPeriapsisProp->setTooltip(
+      QStringLiteral("Orientation of the ellipse inside its own orbital plane."));
+  orbitPeriapsisProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitPeriapsisProp);
+
+  auto orbitPeriodProp =
+      makeProp(QStringLiteral("orbit.period"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.period), -78);
+  orbitPeriodProp->setHardRange(0.0, 100000.0);
+  orbitPeriodProp->setSoftRange(0.0, 60.0);
+  orbitPeriodProp->setDisplayLabel(QStringLiteral("Period"));
+  orbitPeriodProp->setTooltip(
+      QStringLiteral("Seconds for one full revolution. 0 holds the current phase."));
+  orbitPeriodProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitPeriodProp);
+
+  auto orbitPhaseProp =
+      makeProp(QStringLiteral("orbit.phase"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.phase), -77);
+  orbitPhaseProp->setHardRange(-360.0, 360.0);
+  orbitPhaseProp->setSoftRange(-360.0, 360.0);
+  orbitPhaseProp->setDisplayLabel(QStringLiteral("Phase"));
+  orbitPhaseProp->setTooltip(
+      QStringLiteral("Starting position along the orbit, in degrees."));
+  orbitPhaseProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitPhaseProp);
+
+  auto orbitDirectionProp =
+      makeProp(QStringLiteral("orbit.direction"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.direction), -76);
+  orbitDirectionProp->setHardRange(-1.0, 1.0);
+  orbitDirectionProp->setSoftRange(-1.0, 1.0);
+  orbitDirectionProp->setDisplayLabel(QStringLiteral("Direction"));
+  orbitDirectionProp->setTooltip(
+      QStringLiteral("1 travels counter-clockwise, -1 travels clockwise."));
+  orbitDirectionProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitDirectionProp);
+
+  auto orbitSpinProp =
+      makeProp(QStringLiteral("orbit.spin"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.spin), -75);
+  orbitSpinProp->setHardRange(-3600.0, 3600.0);
+  orbitSpinProp->setSoftRange(-360.0, 360.0);
+  orbitSpinProp->setDisplayLabel(QStringLiteral("Spin"));
+  orbitSpinProp->setTooltip(
+      QStringLiteral("Self-rotation of the layer in degrees per second."));
+  orbitSpinProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitSpinProp);
+
+  auto orbitCenterXProp =
+      makeProp(QStringLiteral("orbit.center.x"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.centerX), -74);
+  orbitCenterXProp->setHardRange(-100000.0, 100000.0);
+  orbitCenterXProp->setSoftRange(-2000.0, 2000.0);
+  orbitCenterXProp->setDisplayLabel(QStringLiteral("Center X"));
+  orbitCenterXProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitCenterXProp);
+
+  auto orbitCenterYProp =
+      makeProp(QStringLiteral("orbit.center.y"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.centerY), -73);
+  orbitCenterYProp->setHardRange(-100000.0, 100000.0);
+  orbitCenterYProp->setSoftRange(-2000.0, 2000.0);
+  orbitCenterYProp->setDisplayLabel(QStringLiteral("Center Y"));
+  orbitCenterYProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitCenterYProp);
+
+  auto orbitCenterZProp =
+      makeProp(QStringLiteral("orbit.center.z"), PropertyType::Float,
+               static_cast<double>(impl_->celestialOrbit_.centerZ), -72);
+  orbitCenterZProp->setHardRange(-100000.0, 100000.0);
+  orbitCenterZProp->setSoftRange(-2000.0, 2000.0);
+  orbitCenterZProp->setDisplayLabel(QStringLiteral("Center Z"));
+  orbitCenterZProp->setAnimatable(true);
+  orbitGroup.addProperty(orbitCenterZProp);
+
+  auto orbitOrientProp =
+      makeProp(QStringLiteral("orbit.orientToVelocity"), PropertyType::Boolean,
+               impl_->celestialOrbit_.orientToVelocity, -71);
+  orbitOrientProp->setDisplayLabel(QStringLiteral("Orient to Velocity"));
+  orbitOrientProp->setTooltip(
+      QStringLiteral("Face the direction of travel while orbiting."));
+  orbitGroup.addProperty(orbitOrientProp);
+
+  // Cache the animatable orbit channels on the impl. The per-frame orbit
+  // evaluation reads them directly, so the hot path neither constructs
+  // QStrings nor repeats the property cache lookup.
+  cacheCelestialOrbitChannels();
+
   PropertyGroup fractureGroup(QStringLiteral("Fracture"));
   auto fractureEnabledProp =
       makeProp(QStringLiteral("fracture.enabled"), PropertyType::Boolean,
@@ -967,11 +1112,12 @@ ArtifactAbstractLayer::getLayerPropertyGroups() const {
   layerGroup.addProperty(isAdjustmentProp);
 
   std::vector<PropertyGroup> groups;
-  groups.reserve(9 + static_cast<std::size_t>(maskCount()));
+  groups.reserve(10 + static_cast<std::size_t>(maskCount()));
   groups.push_back(std::move(initialGroup));
   groups.push_back(std::move(transformGroup));
   groups.push_back(std::move(physicsGroup));
   groups.push_back(std::move(motionGroup));
+  groups.push_back(std::move(orbitGroup));
   groups.push_back(std::move(fractureGroup));
   groups.push_back(std::move(trailGroup));
   groups.push_back(std::move(fragmentAppearanceGroup));

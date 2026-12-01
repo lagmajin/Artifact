@@ -1,10 +1,8 @@
 module;
 #include <memory>
-#include <vector>
 
 #include <QObject>
 #include <QDateTime>
-#include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QPair>
@@ -13,8 +11,6 @@ module;
 #include <QVector>
 
 export module Artifact.Project.RevisionService;
-
-import Artifact.Project.Manager;
 
 export namespace Artifact {
 
@@ -133,6 +129,8 @@ public:
   void noteProjectChanged();
 
 private:
+  static void recordRecoveryPoint(const ProjectRevisionRecord& record,
+                                  const QString& projectKey, const QString& message);
   class Impl;
   std::unique_ptr<Impl> impl_;
 };

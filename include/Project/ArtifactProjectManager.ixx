@@ -1,22 +1,19 @@
 module;
-#include <utility>
-
-#include <memory>
 #include <functional>
-#include <atomic>
 #include <wobjectdefs.h>
 #include <QString>
 #include <QStringList>
+#include <QSize>
+#include <QVector>
 #include <QObject>
 export module Artifact.Project.Manager;
 
-import Utils;
+import Utils.Id;
 import Utils.String.UniString;
 
 import Artifact.Project;
 export import Artifact.Project.Exporter;
 import Artifact.Project.Importer;
-import Composition.Settings;
 import Artifact.Project.Result;
 import Artifact.Composition.Result;
 import Artifact.Composition.Abstract;

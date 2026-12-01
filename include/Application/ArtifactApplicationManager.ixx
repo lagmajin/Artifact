@@ -1,6 +1,5 @@
 module;
-#include <utility>
-#include <entt/entt.hpp>
+#include <entt/entity/fwd.hpp>
 
 export  module Artifact.Application.Manager;
 

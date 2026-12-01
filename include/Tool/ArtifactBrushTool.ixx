@@ -2,7 +2,6 @@ module;
 #include <wobjectdefs.h>
 #include <QObject>
 #include <QPointF>
-#include <QString>
 #include <algorithm>
 #include <cmath>
 #include <vector>

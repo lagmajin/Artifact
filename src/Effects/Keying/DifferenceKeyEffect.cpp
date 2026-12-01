@@ -16,6 +16,7 @@ import Artifact.Effect.ImplBase;
 import Image.ImageF32x4_RGBA;
 import Image.ImageF32x4RGBAWithCache;
 import Image.GpuImageUpload;
+import Graphics.SurfaceColorContract;
 import ImageProcessing;
 import Property.Abstract;
 import Utils.String.UniString;

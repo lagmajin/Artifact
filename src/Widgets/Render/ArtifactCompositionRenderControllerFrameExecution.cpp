@@ -7170,6 +7170,12 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
 
   renderCostGuard.finish();
 
+  // Commits this frame's per-pass GPU timestamp brackets. Results land a few
+  // frames later; no readback or wait happens here.
+  if (renderer_) {
+    renderer_->endGpuPassFrame(renderFrameCounter_);
+  }
+
   renderCrashTrace("render-cost-end", renderFrameCounter_);
 
 

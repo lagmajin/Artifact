@@ -9,6 +9,12 @@
     "SolidRectVerbose": false
   },
 
+  "Diagnostics": {
+    "_comment": "Profiling switches. All default to off and cost nothing when off.",
+    "_GpuPassTiming": "Set true to record per-pass GPU timestamps (Setup/Base/Surface/Mask/Composite/Post/Overlay/Present) and show them in the frame pipeline diagnostics. Results are read back a few frames late; no frame is stalled. Same as the ARTIFACT_ENABLE_GPU_PASS_TIMING environment variable.",
+    "GpuPassTiming": false
+  },
+
   "RenderQueue": {
     "_comment": "Optional XPU switches: XpuSpec (for example mixed=on,igpu=full), XpuMaxInFlight, XpuIncludeIntegrated, XpuPreviewMinIntervalMs, XpuAsyncSequence, XpuParityHash, XpuPipeline, XpuBench, XpuCloneCheck, XpuEncoderThreads, XpuPreset, and XpuMaxHwEncoders. JSON wins over the corresponding ARTIFACT_XPU* environment variable. Omit unset overrides to keep automatic/default behavior."
   }

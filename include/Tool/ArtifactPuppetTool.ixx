@@ -1,9 +1,7 @@
 module;
-#include <utility>
 #include <QObject>
 #include <QPointF>
 #include <QString>
-#include <QImage>
 #include <QMatrix4x4>
 #include <QJsonObject>
 #include <wobjectdefs.h>

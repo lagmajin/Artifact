@@ -259,6 +259,9 @@ public:
                               : QStringLiteral("unavailable"))
                      .arg(QString::number(snapshot_.renderGpuTimingExecutionId))
                      .arg(QString::number(snapshot_.renderGpuFrameMs, 'f', 3));
+        if (!snapshot_.gpuPassTiming.isEmpty()) {
+            lines << QStringLiteral("gpuPassTiming: %1").arg(snapshot_.gpuPassTiming);
+        }
         lines << QStringLiteral("playback: %1")
                      .arg(snapshot_.playbackState.isEmpty() ? QStringLiteral("<none>") : snapshot_.playbackState);
         lines << QStringLiteral("selectedLayer: %1")

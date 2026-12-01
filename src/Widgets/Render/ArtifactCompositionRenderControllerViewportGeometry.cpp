@@ -107,11 +107,11 @@ float groundGridMajorInterval(float configuredMajorInterval,
       QVector3D(0.0f, 0.0f, 0.0f), view, projection, viewport);
   const QVector3D unitX = ViewportMath::projectToTopDown(
       QVector3D(1.0f, 0.0f, 0.0f), view, projection, viewport);
-  const QVector3D unitY = ViewportMath::projectToTopDown(
-      QVector3D(0.0f, 1.0f, 0.0f), view, projection, viewport);
+  const QVector3D unitZ = ViewportMath::projectToTopDown(
+      QVector3D(0.0f, 0.0f, 1.0f), view, projection, viewport);
   const float projectedPixels = std::max(
       std::hypot(unitX.x() - origin.x(), unitX.y() - origin.y()),
-      std::hypot(unitY.x() - origin.x(), unitY.y() - origin.y()));
+      std::hypot(unitZ.x() - origin.x(), unitZ.y() - origin.y()));
   const float pixelsPerWorldUnit =
       std::isfinite(projectedPixels) && projectedPixels > 0.0001f
           ? std::clamp(projectedPixels, 0.0001f, 10000.0f)

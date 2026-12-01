@@ -1,28 +1,24 @@
 module;
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <QUuid>
 #include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <optional>
-#include <random>
 #include <string>
 #include <typeindex>
 #include <utility>
 #include <vector>
 #include <QDebug>
-#include <QFile>
 #include <QImage>
 #include <QPointF>
 #include <QSet>
 #include <QRectF>
 #include <QSize>
 #include <QSizeF>
-#include <QMetaObject>
 #include <QPointer>
-#include <QThread>
 #include <QTransform>
 #include <QVector>
 #include <QVector3D>
@@ -72,24 +68,13 @@ import Artifact.Layer.Modifier;
 import Artifact.Layer.Matte;
 import Artifact.Layer.MaskMatteState;
 import Artifact.Layer.Serialization;
-import Artifact.Layer.ThumbnailSupport;
 import Color.Float;
 import Geometry.Fracture;
 import Physics.Fluid;
 import Physics.SoftBody;
 import Physics2D;
 import Layer.Matte;
-import Artifact.Composition.Abstract;
 import Artifact.Effect.Abstract;
-import Artifact.Render.ROI;
-import Artifact.Effect.ImplBase;
-import Artifact.Effect.Keying.ChromaKey;
-import Artifact.Effect.Keying.LumaKey;
-import Artifact.Effect.Keying.DifferenceKey;
-import Artifact.Effect.Rasterizer.DifferenceMatte;
-import Artifact.Effect.Rasterizer.PosterizeTime;
-import Artifact.Effect.Keying.IBKKeyer;
-import Artifact.Effect.Generator.Cloner;
 import Artifact.Mask.LayerMask;
 import Artifact.Mask.Path;
 import Container.NamedVector;
@@ -99,16 +84,10 @@ import Graphics.ParticleData;
 import Core.ArtifactArray;
 import Property.Abstract;
 import Property.Group;
-import Property.SerializationBridge;
-import Script.Expression.Evaluator;
 import Audio.Modulation.Router;
-import Artifact.Event.Types;
-import Event.Bus;
 import Artifact.Layer.RuntimeSupport;
-import Artifact.Layer.RuntimeRenderSupport;
 import Artifact.Layer.FluidRuntimeState;
 import Artifact.Layer.Abstract.Utilities;
-import Artifact.Layer.PhysicsBridge;
 import Script.ArtifactScript;
 
 using namespace Artifact;
@@ -196,6 +175,14 @@ public:
     float motionDynamicsLagTau_ = 0.1f;
     bool motionDynamicsClampOvershoot_ = false;
     float motionDynamicsOvershootLimit_ = 0.3f;
+    // Celestial orbit: procedural elliptical motion around a central body.
+    LayerCelestialOrbitSettings celestialOrbit_;
+    // Cached property channels for the animatable orbit parameters, in the
+    // order used by celestialOrbitMotionAt().  Holding the handles keeps the
+    // per-frame evaluation free of QString construction and repeated
+    // property cache lookups (see HOT_PATH_RULES).
+    std::array<SharedPtr<AbstractProperty>, 12> celestialOrbitChannels_{};
+    bool celestialOrbitChannelsCached_ = false;
     bool fractureEnabled_ = false;
     int fracturePreset_ = static_cast<int>(FracturePreset::Glass);
     float fractureCrackThreshold_ = 1.0f;

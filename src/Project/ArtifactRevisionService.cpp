@@ -24,8 +24,7 @@ module;
 module Artifact.Project.RevisionService;
 
 import Artifact.Project;
-import Artifact.Render.Queue.Service;
-import Core.Diagnostics.SessionLedger;
+import Artifact.Project.Manager;
 
 namespace
 {
@@ -1714,16 +1713,7 @@ bool ArtifactRevisionService::commitCurrentProject(const QString &message,
     impl_->saveBranches();
   }
 
-  if (auto *rq = ArtifactRenderQueueService::instance()) {
-    ArtifactCore::RecoveryPoint rp;
-    rp.id = record.id;
-    rp.timestampMs = record.timestampUtc.toMSecsSinceEpoch();
-    rp.projectId = impl_->activeProjectKey_;
-    rp.projectName = record.projectName;
-    rp.snapshotPath = record.snapshotFile;
-    rp.isAutosave = message.contains(QStringLiteral("Auto"), Qt::CaseInsensitive);
-    rq->sessionLedger().addRecoveryPoint(rp);
-  }
+  recordRecoveryPoint(record, impl_->activeProjectKey_, message);
 
   // Only the newly created record is appended, so the write cost does not grow
   // with the number of revisions already stored.

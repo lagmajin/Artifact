@@ -248,7 +248,7 @@ set(APP_IMPL ${_artifact_normalized_app_impl})
 set(_artifact_module_partitions)
 foreach(_artifact_impl IN LISTS APP_IMPL)
     file(STRINGS "${_artifact_impl}" _artifact_partition_declarations
-        REGEX "^[ \t]*module[ \t]+[A-Za-z_][A-Za-z0-9_.]*:")
+        REGEX "^[ \t]*(export[ \t]+)?module[ \t]+[A-Za-z_][A-Za-z0-9_.]*:")
     if(_artifact_partition_declarations)
         list(APPEND _artifact_module_partitions "${_artifact_impl}")
     endif()
@@ -3148,10 +3148,6 @@ endif()
 find_package(OpenCV REQUIRED)
 target_link_libraries(Artifact PRIVATE ${OpenCV_LIBS})
 
-# OpenMP
-find_package(OpenMP REQUIRED)
-target_link_libraries(Artifact PRIVATE OpenMP::OpenMP_CXX)
-
 find_package(TBB REQUIRED)
 target_link_libraries(Artifact PRIVATE TBB::tbb)
 
@@ -3354,6 +3350,7 @@ foreach(_artifact_shared_compile_property IN ITEMS
     endif()
 endforeach()
 
+target_link_libraries(Artifact PRIVATE ArtifactCoreMeshImport)
 get_target_property(_artifact_shared_link_libraries Artifact LINK_LIBRARIES)
 list(REMOVE_ITEM _artifact_shared_link_libraries ArtifactAppRuntime)
 target_link_libraries(ArtifactAppRuntime PUBLIC ${_artifact_shared_link_libraries})

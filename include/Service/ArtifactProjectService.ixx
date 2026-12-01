@@ -1,10 +1,7 @@
 module;
-#include <utility>
-#include <memory>
 #include <functional>
 #include <vector>
 
-//#include <winrt/impl/Windows.UI.Composition.1.h>
 
 #include <wobjectdefs.h>
 #include <QSize>
@@ -15,11 +12,9 @@ module;
 #include <QUuid>
 export module Artifact.Service.Project;
 
-import Utils;
-import Utils.String.Like;
+import Utils.Id;
 import Utils.String.UniString;
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
 import Core.Diagnostics.ProjectDiagnostic;
 import Artifact.Layer.InitParams;
 import Artifact.Project.Settings;
@@ -86,9 +81,10 @@ export namespace Artifact {
  private:
   // M-UG-1: 子コンポ長さ変更を親プリコンポレイヤーへ伝播する（setFrameRange の
   // CompositionChangedEvent を購読）。
-  void onChildCompositionFrameRangeChanged(const Artifact::CompositionChangedEvent& e);
+  void onChildCompositionFrameRangeChanged(const CompositionID& childCompId);
   void propagateChildFrameRangeToParents(const CompositionID& childCompId);
   void propagateParentFrameRangeToChildren(const CompositionID& parentCompId);
+  static void recordProjectOpened(const QString& projectName, const QString& requestedName);
   class Impl;
   Impl* impl_;
  public:

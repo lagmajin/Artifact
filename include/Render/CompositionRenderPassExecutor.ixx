@@ -10,9 +10,51 @@ export module Artifact.Render.CompositionPassExecutor;
 
 export import Artifact.Render.CompositionRenderPassContext;
 export import Artifact.Render.CompositionRenderPassPlan;
+import Artifact.Render.IRenderer;
 import Graphics.RenderGraph;
 
 export namespace Artifact {
+
+// Stable literals for GPU pass timing labels. Returned by pointer so the hot
+// path never builds or allocates a string.
+inline const char* gpuPassLabelFor(FrameRenderPassKind kind) {
+  switch (kind) {
+    case FrameRenderPassKind::Setup:     return "Setup";
+    case FrameRenderPassKind::Base:      return "Base";
+    case FrameRenderPassKind::Surface:   return "Surface";
+    case FrameRenderPassKind::Mask:      return "Mask";
+    case FrameRenderPassKind::Composite: return "Composite";
+    case FrameRenderPassKind::Post:      return "Post";
+    case FrameRenderPassKind::Overlay:   return "Overlay";
+    case FrameRenderPassKind::Flush:     return "Flush";
+    case FrameRenderPassKind::Present:   return "Present";
+  }
+  return "Unknown";
+}
+
+// Tells the renderer which pass is submitting. Renderer draw calls only append
+// packets to the command buffer, so the GPU timestamp bracket is opened inside
+// submitQueuedDraws(); this scope supplies the label for it.
+class ScopedGpuPassLabel {
+public:
+  ScopedGpuPassLabel(ArtifactIRenderer* renderer, const char* name)
+      : renderer_(renderer) {
+    if (renderer_) {
+      active_ = renderer_->beginGpuPassTiming(name);
+    }
+  }
+  ~ScopedGpuPassLabel() {
+    if (active_) {
+      renderer_->endGpuPassTiming();
+    }
+  }
+  ScopedGpuPassLabel(const ScopedGpuPassLabel&) = delete;
+  ScopedGpuPassLabel& operator=(const ScopedGpuPassLabel&) = delete;
+
+private:
+  ArtifactIRenderer* renderer_ = nullptr;
+  bool active_ = false;
+};
 
 class RenderPass {
 public:
@@ -58,6 +100,7 @@ struct RenderPassExecutor {
     if (!context.renderer || !pass.setup(resources)) {
       return false;
     }
+    ScopedGpuPassLabel label(context.renderer, gpuPassLabelFor(pass.kind()));
     return pass.execute(context, resources);
   }
 

@@ -2,6 +2,7 @@ module;
 #include <algorithm>
 #include <QUuid>
 #include <cmath>
+#include <iterator>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -75,13 +76,6 @@ import Artifact.Composition.Abstract;
 import Artifact.Effect.Abstract;
 import Artifact.Render.ROI;
 import Artifact.Effect.ImplBase;
-import Artifact.Effect.Keying.ChromaKey;
-import Artifact.Effect.Keying.LumaKey;
-import Artifact.Effect.Keying.DifferenceKey;
-import Artifact.Effect.Rasterizer.DifferenceMatte;
-import Artifact.Effect.Rasterizer.PosterizeTime;
-import Artifact.Effect.Keying.IBKKeyer;
-import Artifact.Effect.Generator.Cloner;
 import Artifact.Mask.LayerMask;
 import Artifact.Mask.Path;
 import Container.NamedVector;
@@ -381,6 +375,47 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
   motionObj["clampOvershoot"] = impl_->motionDynamicsClampOvershoot_;
   motionObj["overshootLimit"] = static_cast<double>(impl_->motionDynamicsOvershootLimit_);
   obj["motion"] = motionObj;
+  QJsonObject orbitObj;
+  orbitObj["enabled"] = impl_->celestialOrbit_.enabled;
+  orbitObj["orientToVelocity"] = impl_->celestialOrbit_.orientToVelocity;
+  orbitObj["semiMajorAxis"] = static_cast<double>(impl_->celestialOrbit_.semiMajorAxis);
+  orbitObj["eccentricity"] = static_cast<double>(impl_->celestialOrbit_.eccentricity);
+  orbitObj["inclination"] = static_cast<double>(impl_->celestialOrbit_.inclination);
+  orbitObj["ascendingNode"] = static_cast<double>(impl_->celestialOrbit_.ascendingNode);
+  orbitObj["argumentOfPeriapsis"] = static_cast<double>(impl_->celestialOrbit_.argumentOfPeriapsis);
+  orbitObj["period"] = static_cast<double>(impl_->celestialOrbit_.period);
+  orbitObj["phase"] = static_cast<double>(impl_->celestialOrbit_.phase);
+  orbitObj["direction"] = static_cast<double>(impl_->celestialOrbit_.direction);
+  orbitObj["spin"] = static_cast<double>(impl_->celestialOrbit_.spin);
+  orbitObj["centerX"] = static_cast<double>(impl_->celestialOrbit_.centerX);
+  orbitObj["centerY"] = static_cast<double>(impl_->celestialOrbit_.centerY);
+  orbitObj["centerZ"] = static_cast<double>(impl_->celestialOrbit_.centerZ);
+  obj["orbit"] = orbitObj;
+  // The orbit parameters are animatable, so their curves have to survive a
+  // save/load round trip the same way the Reveal progress channel does.
+  {
+    QJsonObject animated;
+    for (std::size_t index = 0; index < kCelestialOrbitAnimatedPaths.size();
+         ++index) {
+      const auto channel = getProperty(
+          QString::fromLatin1(kCelestialOrbitAnimatedPaths[index]));
+      if (!channel) continue;
+      const auto serialized =
+          ArtifactCore::PropertySerializationBridge::serializeProperty(channel);
+      if (serialized.keyframes.isEmpty() && serialized.expression.isEmpty() &&
+          serialized.envelopes.isEmpty()) {
+        continue;
+      }
+      QJsonObject entry;
+      entry["keyframes"] = serialized.keyframes;
+      entry["expression"] = serialized.expression;
+      entry["envelopes"] = serialized.envelopes;
+      animated[QString::fromLatin1(kCelestialOrbitAnimatedPaths[index])] = entry;
+    }
+    if (!animated.isEmpty()) {
+      obj["orbit.animatedProperties"] = animated;
+    }
+  }
   QJsonObject fractureObj;
   fractureObj["enabled"] = impl_->fractureEnabled_;
   fractureObj["preset"] = impl_->fracturePreset_;
@@ -1077,6 +1112,71 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
           finiteClamped(motionObj.value(QStringLiteral("overshootLimit")).toDouble(0.3),
                         0.3, 0.0, 2.0));
       impl_->motionLastFrame_ = std::numeric_limits<int64_t>::min();
+  }
+  if (obj.contains("orbit") && obj["orbit"].isObject()) {
+      const QJsonObject orbitObj = obj["orbit"].toObject();
+      impl_->celestialOrbit_.enabled = orbitObj.value(QStringLiteral("enabled")).toBool(false);
+      impl_->celestialOrbit_.orientToVelocity =
+          orbitObj.value(QStringLiteral("orientToVelocity")).toBool(false);
+      impl_->celestialOrbit_.semiMajorAxis = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("semiMajorAxis")).toDouble(200.0),
+                        200.0, 0.0, 100000.0));
+      impl_->celestialOrbit_.eccentricity = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("eccentricity")).toDouble(0.0),
+                        0.0, 0.0, 0.999));
+      impl_->celestialOrbit_.inclination = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("inclination")).toDouble(0.0),
+                        0.0, -90.0, 90.0));
+      impl_->celestialOrbit_.ascendingNode = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("ascendingNode")).toDouble(0.0),
+                        0.0, -360.0, 360.0));
+      impl_->celestialOrbit_.argumentOfPeriapsis = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("argumentOfPeriapsis")).toDouble(0.0),
+                        0.0, -360.0, 360.0));
+      impl_->celestialOrbit_.period = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("period")).toDouble(10.0),
+                        10.0, 0.0, 100000.0));
+      impl_->celestialOrbit_.phase = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("phase")).toDouble(0.0),
+                        0.0, -360.0, 360.0));
+      impl_->celestialOrbit_.direction = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("direction")).toDouble(1.0),
+                        1.0, -1.0, 1.0));
+      impl_->celestialOrbit_.spin = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("spin")).toDouble(0.0),
+                        0.0, -3600.0, 3600.0));
+      impl_->celestialOrbit_.centerX = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("centerX")).toDouble(0.0),
+                        0.0, -100000.0, 100000.0));
+      impl_->celestialOrbit_.centerY = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("centerY")).toDouble(0.0),
+                        0.0, -100000.0, 100000.0));
+      impl_->celestialOrbit_.centerZ = static_cast<float>(
+          finiteClampedValue(orbitObj.value(QStringLiteral("centerZ")).toDouble(0.0),
+                        0.0, -100000.0, 100000.0));
+  }
+  // Restore the animated orbit parameters.  The property groups have to be
+  // rebuilt first, otherwise the channels do not exist yet and the curves
+  // would be dropped (getProperty() returns null on a cache miss).
+  if (obj.contains(QStringLiteral("orbit.animatedProperties")) &&
+      obj[QStringLiteral("orbit.animatedProperties")].isObject()) {
+    const QJsonObject animatedObj =
+        obj[QStringLiteral("orbit.animatedProperties")].toObject();
+    static_cast<void>(getLayerPropertyGroups());
+    for (std::size_t index = 0; index < std::size(kCelestialOrbitAnimatedPaths);
+         ++index) {
+      const QString path =
+          QString::fromLatin1(kCelestialOrbitAnimatedPaths[index]);
+      if (!animatedObj.contains(path)) continue;
+      const auto channel = getProperty(path);
+      if (!channel) continue;
+      const QJsonObject entry = animatedObj.value(path).toObject();
+      SerializedProperty serialized;
+      serialized.keyframes = entry.value(QStringLiteral("keyframes")).toArray();
+      serialized.expression = entry.value(QStringLiteral("expression")).toString();
+      serialized.envelopes = entry.value(QStringLiteral("envelopes")).toArray();
+      PropertySerializationBridge::deserializeProperty(channel, serialized);
+    }
   }
   if (obj.contains("fracture") && obj["fracture"].isObject()) {
       const QJsonObject fractureObj = obj["fracture"].toObject();

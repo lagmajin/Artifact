@@ -169,6 +169,32 @@ struct LayerRevealSettings {
   float centerY = 0.5f;
   int seed = 0;
 };
+/// Parameters of the procedural Celestial Orbit feature.  The values mirror
+/// the "Celestial Orbit" property group and are animated through the regular
+/// layer property channels.
+struct LayerCelestialOrbitSettings {
+  bool enabled = false;
+  bool orientToVelocity = false;
+  float semiMajorAxis = 200.0f;
+  float eccentricity = 0.0f;
+  float inclination = 0.0f;
+  float ascendingNode = 0.0f;
+  float argumentOfPeriapsis = 0.0f;
+  float period = 10.0f;
+  float phase = 0.0f;
+  float direction = 1.0f;
+  float spin = 0.0f;
+  float centerX = 0.0f;
+  float centerY = 0.0f;
+  float centerZ = 0.0f;
+};
+/// Property paths of the animatable Celestial Orbit parameters.  The order
+/// matches the channel cache indices used by the per-frame orbit evaluation.
+inline constexpr const char* kCelestialOrbitAnimatedPaths[] = {
+    "orbit.semiMajorAxis", "orbit.eccentricity", "orbit.inclination",
+    "orbit.ascendingNode", "orbit.argumentOfPeriapsis", "orbit.period",
+    "orbit.phase", "orbit.direction", "orbit.spin", "orbit.center.x",
+    "orbit.center.y", "orbit.center.z"};
 using ArtifactAbstractLayerPtr = SharedPtr<ArtifactAbstractLayer>;
 using ArtifactLayerJsonFactory =
     ArtifactAbstractLayerPtr (*)(const QJsonObject &);
@@ -497,6 +523,25 @@ public:
   QMatrix4x4 getGlobalTransform4x4At(const ArtifactCore::RationalTime& time) const;
   QMatrix4x4 getLocalTransform4x4() const;
   QMatrix4x4 getLocalTransform4x4At(const ArtifactCore::RationalTime& time) const;
+  /// Procedural orbital motion for this layer at an explicit time.
+  /// Returns a disabled contribution when the Celestial Orbit feature is off.
+  /// The returned offsets are relative to the layer's own transform, and the
+  /// orientation matrix aligns the layer with the orbital plane.
+  struct CelestialOrbitMotion {
+    bool enabled = false;
+    float positionX = 0.0f;
+    float positionY = 0.0f;
+    float positionZ = 0.0f;
+    float spinDegrees = 0.0f;
+    QMatrix4x4 orientation;
+  };
+  CelestialOrbitMotion celestialOrbitMotionAt(const ArtifactCore::RationalTime& time) const;
+  /// Current Celestial Orbit parameters of this layer.
+  LayerCelestialOrbitSettings celestialOrbitSettings() const;
+  void setCelestialOrbitSettings(const LayerCelestialOrbitSettings& settings);
+  /// Captures the animatable orbit property channels on the impl so the
+  /// per-frame orbit evaluation does not rebuild property lookups.
+  void cacheCelestialOrbitChannels();
   NamedVector<TwoPointFiveDRenderPass> twoPointFiveDRenderPasses(
       const QMatrix4x4 &baseTransform) const;
   float4x4 getGlobalTransformMatrix() const;

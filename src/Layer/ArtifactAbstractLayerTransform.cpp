@@ -1,45 +1,17 @@
 module;
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <string>
-#include <typeindex>
-#include <utility>
-#include <vector>
-#include <QDebug>
-#include <QImage>
+#include <limits>
+#include <QJsonObject>
 #include <QMatrix4x4>
 #include <QPointF>
-#include <QSet>
 #include <QRectF>
-#include <QSize>
-#include <QSizeF>
-#include <QMetaObject>
-#include <QPointer>
-#include <QThread>
-#include <QTransform>
-#include <QVector>
-#include <QVector2D>
-#include <QVector3D>
-#include <QVector4D>
 #include <QString>
-#include <QStringList>
-#include <wobjectcpp.h>
-#include <wobjectimpl.h>
-
-// JSON and QVariant used in serialization
-#include <QColor>
-#include <QHash>
-#include <QJsonArray>
-#include <QJsonObject>
-#include <QJsonValue>
+#include <QTransform>
 #include <QVariant>
-#include <DiligentCore/Common/interface/BasicMath.hpp>
-#include <limits>
+#include <QVector2D>
 
 module Artifact.Layer.Abstract;
 
@@ -61,44 +33,14 @@ import Time.TimeRemap;
 import Artifact.Layer.Settings;
 import Artifact.Layer.Physics;
 import Artifact.Layer.Component.System;
-import Artifact.Layer.Modifier;
-import Artifact.Layer.Matte;
-import Artifact.Layer.MaskMatteState;
-import Artifact.Layer.Serialization;
-import Artifact.Layer.ThumbnailSupport;
-import Color.Float;
 import Geometry.Fracture;
 import Physics.Fluid;
-import Physics.SoftBody;
 import Physics2D;
-import Layer.Matte;
 import Artifact.Composition.Abstract;
-import Artifact.Effect.Abstract;
-import Artifact.Render.ROI;
-import Artifact.Effect.ImplBase;
-import Artifact.Effect.Keying.ChromaKey;
-import Artifact.Effect.Keying.LumaKey;
-import Artifact.Effect.Keying.DifferenceKey;
-import Artifact.Effect.Rasterizer.DifferenceMatte;
-import Artifact.Effect.Rasterizer.PosterizeTime;
-import Artifact.Effect.Keying.IBKKeyer;
-import Artifact.Effect.Generator.Cloner;
-import Artifact.Mask.LayerMask;
-import Artifact.Mask.Path;
 import Container.NamedVector;
-import Image.ImageF32x4_RGBA;
-import Image.ImageF32x4RGBAWithCache;
-import Graphics.ParticleData;
 import Property.Abstract;
 import Property.Group;
-import Property.SerializationBridge;
-import Script.Expression.Evaluator;
 import Audio.Modulation.Router;
-import Artifact.Event.Types;
-import Event.Bus;
-import Artifact.Layer.RuntimeSupport;
-import Artifact.Layer.RuntimeRenderSupport;
-import Artifact.Layer.FluidRuntimeState;
 import Artifact.Layer.Abstract.Utilities;
 import Artifact.Layer.PhysicsBridge;
 
@@ -392,6 +334,17 @@ QTransform ArtifactAbstractLayer::getLocalTransform() const {
     scaleX = impl_->motionScaleX_.update(static_cast<float>(scaleX), dt);
     scaleY = impl_->motionScaleY_.update(static_cast<float>(scaleY), dt);
     impl_->motionLastFrame_ = frame;
+  }
+
+  // Celestial orbit adds a procedural offset on top of the keyed transform.
+  // This preview path must match getLocalTransformAt() so the viewport and
+  // the render queue agree on the orbital phase.
+  const ArtifactAbstractLayer::CelestialOrbitMotion orbit =
+      celestialOrbitMotionAt(time);
+  if (orbit.enabled) {
+    positionX += orbit.positionX;
+    positionY += orbit.positionY;
+    rotation += orbit.spinDegrees;
   }
 
   const int64_t curFrame = currentTimelineFrame(this);
@@ -688,6 +641,17 @@ QTransform ArtifactAbstractLayer::getLocalTransformAt(int64_t frameNumber) const
 
   // Skip physics for random access evaluating (e.g. motion path rendering) to maintain determinism.
 
+  // Celestial orbit adds a procedural offset on top of the keyed transform.
+  // The offset is relative to the layer's own origin, so it composes with
+  // the parent chain exactly like a keyed position would.
+  const ArtifactAbstractLayer::CelestialOrbitMotion orbit =
+      celestialOrbitMotionAt(time);
+  if (orbit.enabled) {
+    positionX += orbit.positionX;
+    positionY += orbit.positionY;
+    rotation += orbit.spinDegrees;
+  }
+
   applyCompositionTransformFields(this, positionX, positionY, scaleX, scaleY);
   applyResponsiveLayoutConstraints(this, positionX, positionY, scaleX, scaleY,
                                    anchorX, anchorY, impl_->layoutComponentEnabled_,
@@ -721,6 +685,15 @@ QMatrix4x4 ArtifactAbstractLayer::getLocalTransform4x4() const {
     result.rotate(snapshot.rotationZ, 0.0f, 0.0f, 1.0f);
     result.scale(snapshot.scaleX, snapshot.scaleY, snapshot.scaleZ);
     result.translate(-snapshot.anchorX, -snapshot.anchorY, -snapshot.anchorZ);
+    // Celestial orbit is a procedural override on top of the keyed
+    // transform.  The GPU draw path goes through this function, so the
+    // orbital motion has to be applied here as well as in the At() variant.
+    const ArtifactAbstractLayer::CelestialOrbitMotion orbit =
+        celestialOrbitMotionAt(time);
+    if (orbit.enabled) {
+      result = orbit.orientation * result;
+      result.translate(orbit.positionX, orbit.positionY, orbit.positionZ);
+    }
     return result;
   }
   const int64_t frame = impl_->currentFrame_;
@@ -819,6 +792,17 @@ QMatrix4x4 ArtifactAbstractLayer::getLocalTransform4x4() const {
     positionY = impl_->motionY_.update(static_cast<float>(positionY), dt);
     rotation = impl_->motionRotation_.update(static_cast<float>(rotation), dt);
     impl_->motionLastFrame_ = frame;
+  }
+
+  // Celestial orbit adds a procedural offset on top of the keyed transform.
+  // The 2D branch of this function has to carry it as well, otherwise the
+  // 2.5D / card draw path would disagree with getLocalTransform4x4At().
+  const ArtifactAbstractLayer::CelestialOrbitMotion orbit =
+      celestialOrbitMotionAt(time);
+  if (orbit.enabled) {
+    positionX += orbit.positionX;
+    positionY += orbit.positionY;
+    rotation += orbit.spinDegrees;
   }
 
   if (!impl_->collisionComponentEnabled_ && !impl_->jointComponentEnabled_ &&

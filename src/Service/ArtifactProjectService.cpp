@@ -24,7 +24,7 @@ module;
 #include <QRegularExpression>
 #include <QSet>
 #include <QVector3D>
-#include <QtConcurrent>
+#include <QtConcurrentRun>
 #include <QtSvg/QSvgRenderer>
 #include <QFileSystemWatcher>
 #include <QTimer>
@@ -38,8 +38,6 @@ import Artifact.Layer.InitParams;
 import Artifact.Layer.Composition;
 import Artifact.Layer.Abstract;
 import Artifact.Project.Manager;
-import Artifact.Render.Queue.Service;
-import Artifact.Project.RevisionService;
 import Artifact.Project.CreationDefaults;
 import Artifact.Layer.Factory;
 import Artifact.Layer.Result;
@@ -57,21 +55,17 @@ import Artifact.Layer.Group;
 import Artifact.Project.Health;
 import Asset.Sequence;
 import Asset;
-import Artifact.Diagnostics.AppValidationRules;
-import Core.Diagnostics.DiagnosticEngine;
 import Image.PSDDocument;
 import ImageAsset;
 import File.TypeDetector;
 import Artifact.Layers.Selection.Manager;
 import Event.Bus;
 import Artifact.Event.Types;
-import Core.Diagnostics.SessionLedger;
 import MediaSource;
 import Core.Diagnostics.ProjectDiagnostic;
 import Artifact.Service.ActiveContext;
 import Memory.SharedPtr;
 import Artifact.Service.Playback;
-import Artifact.Audio.ScrubController;
 import Asset.Manager;
 import Asset.Database;
 import Asset.Importer;
@@ -83,6 +77,8 @@ import ArtifactCore.Control.External;
 // import Artifact.Render.FrameCache;
 
 namespace Artifact {
+void noteProjectRevisionChanged();
+
 namespace {
 template <typename Predicate>
 bool pushUndoCommandAndVerify(std::unique_ptr<UndoCommand> command,
@@ -402,212 +398,6 @@ void notifyLayerMutation(const QString &compositionId, const LayerID &layerId) {
   ArtifactCore::globalEventBus().post<LayerChangedEvent>(
       LayerChangedEvent{compositionId, layerId.toString(),
                         LayerChangedEvent::ChangeType::Modified});
-}
-
-auto mapHealthSeverityToDiagnostic(HealthIssueSeverity severity)
-    -> ArtifactCore::DiagnosticSeverity {
-  switch (severity) {
-  case HealthIssueSeverity::Error:
-    return ArtifactCore::DiagnosticSeverity::Error;
-  case HealthIssueSeverity::Warning:
-    return ArtifactCore::DiagnosticSeverity::Warning;
-  case HealthIssueSeverity::Info:
-  default:
-    return ArtifactCore::DiagnosticSeverity::Info;
-  }
-}
-
-auto mapHealthCategoryToDiagnostic(const QString &category)
-    -> ArtifactCore::DiagnosticCategory {
-  if (category == QStringLiteral("CircularReference")) {
-    return ArtifactCore::DiagnosticCategory::CircularDep;
-  }
-  if (category == QStringLiteral("MissingAsset") ||
-      category == QStringLiteral("AssetPathMissing")) {
-    return ArtifactCore::DiagnosticCategory::File;
-  }
-  if (category == QStringLiteral("AssetOrphan") ||
-      category == QStringLiteral("AssetDuplicateDecode") ||
-      category == QStringLiteral("AssetPayloadLeak")) {
-    return ArtifactCore::DiagnosticCategory::Performance;
-  }
-  if (category == QStringLiteral("AssetVersion")) {
-    return ArtifactCore::DiagnosticCategory::Configuration;
-  }
-  if (category == QStringLiteral("FrameRange")) {
-    return ArtifactCore::DiagnosticCategory::Configuration;
-  }
-  if (category == QStringLiteral("BrokenReference")) {
-    return ArtifactCore::DiagnosticCategory::Reference;
-  }
-  return ArtifactCore::DiagnosticCategory::Custom;
-}
-
-auto convertProjectHealthReportToDiagnosticsImpl(const ProjectHealthReport &report)
-    -> std::vector<ArtifactCore::ProjectDiagnostic> {
-  std::vector<ArtifactCore::ProjectDiagnostic> diagnostics;
-  diagnostics.reserve(static_cast<size_t>(report.issues.size()));
-
-  const auto fixActionForCategory = [](const QString &category) {
-    if (category == QStringLiteral("MissingAsset") ||
-        category == QStringLiteral("AssetPathMissing")) {
-      return QStringLiteral("Relink the missing asset or remove the footage entry");
-    }
-    if (category == QStringLiteral("AssetOrphan")) {
-      return QStringLiteral("Remove the unused source entry or relink a layer to it");
-    }
-    if (category == QStringLiteral("AssetDuplicateDecode")) {
-      return QStringLiteral("Relink duplicate source identities to one canonical asset entry");
-    }
-    if (category == QStringLiteral("AssetPayloadLeak")) {
-      return QStringLiteral("Release the stale source payload or reload the source");
-    }
-    if (category == QStringLiteral("AssetVersion")) {
-      return QStringLiteral("Reload the source to rebuild its cache version");
-    }
-    if (category == QStringLiteral("BrokenReference")) {
-      return QStringLiteral("Open the composition and replace or remove the broken reference");
-    }
-    if (category == QStringLiteral("CircularReference")) {
-      return QStringLiteral("Break the composition nesting cycle");
-    }
-    if (category == QStringLiteral("FrameRange")) {
-      return QStringLiteral("Normalize the composition or layer frame range");
-    }
-    if (category == QStringLiteral("Naming")) {
-      return QStringLiteral("Rename the item to a production-safe label");
-    }
-    if (category == QStringLiteral("Spelling")) {
-      return QStringLiteral("Review the suggested spelling correction");
-    }
-    return QStringLiteral("Inspect the reported issue");
-  };
-
-  for (const auto &issue : report.issues) {
-    ArtifactCore::ProjectDiagnostic diagnostic(
-        mapHealthSeverityToDiagnostic(issue.severity),
-        mapHealthCategoryToDiagnostic(issue.category), issue.message);
-    diagnostic.setDescription(issue.message);
-    diagnostic.setSourceCompId(issue.targetName);
-    diagnostic.setFixAction(fixActionForCategory(issue.category));
-    diagnostics.push_back(diagnostic);
-  }
-
-  return diagnostics;
-}
-
-auto appValidationEngine() -> ArtifactCore::DiagnosticEngine&
-{
-  static ArtifactCore::DiagnosticEngine engine;
-  static const bool initialized = []() {
-    engine.ruleRegistry().clearRules();
-    engine.ruleRegistry().registerRule(std::make_unique<ArtifactMissingFileRule>());
-    engine.ruleRegistry().registerRule(std::make_unique<ArtifactPerformanceRule>());
-    engine.ruleRegistry().registerRule(std::make_unique<ArtifactMatteReferenceRule>());
-    return true;
-  }();
-  (void)initialized;
-  return engine;
-}
-
-auto convertDiagnosticResultToDiagnostics(const ArtifactCore::DiagnosticResult& result)
-    -> std::vector<ArtifactCore::ProjectDiagnostic> {
-  return result.getDiagnostics();
-}
-
-QString projectHealthSummaryFromDiagnostics(const std::vector<ArtifactCore::ProjectDiagnostic>& diagnostics)
-{
-  const int errorCount = static_cast<int>(std::count_if(
-      diagnostics.begin(), diagnostics.end(),
-      [](const auto& diagnostic) { return diagnostic.isError(); }));
-  const int warningCount = static_cast<int>(std::count_if(
-      diagnostics.begin(), diagnostics.end(),
-      [](const auto& diagnostic) { return diagnostic.isWarning(); }));
-  const int infoCount = static_cast<int>(diagnostics.size()) - errorCount - warningCount;
-  const QString warningText =
-      errorCount > 0 ? QStringLiteral("%1 critical").arg(errorCount)
-                     : (warningCount > 0 ? QStringLiteral("%1 warnings").arg(warningCount)
-                                         : QStringLiteral("none"));
-  const QString nextText =
-      errorCount > 0 ? QStringLiteral("open items")
-                     : (warningCount > 0 ? QStringLiteral("review items")
-                                         : QStringLiteral("continue editing"));
-  const QString nowText = QStringLiteral("%1 items e%2 w%3 i%4")
-                              .arg(static_cast<int>(diagnostics.size()))
-                              .arg(errorCount)
-                              .arg(warningCount)
-                              .arg(std::max(0, infoCount));
-  return QStringLiteral("goal: keep the project healthy | now: %1 | warning: %2 | next: %3")
-      .arg(nowText)
-      .arg(warningText)
-      .arg(nextText);
-}
-
-void appendAppValidationDiagnostics(
-    const ArtifactProjectPtr& project,
-    std::vector<ArtifactCore::ProjectDiagnostic>& diagnostics)
-{
-  if (!project) {
-    return;
-  }
-
-  const auto items = project->projectItems();
-  for (auto* root : items) {
-    std::function<void(ProjectItem*)> walk = [&](ProjectItem* item) {
-      if (!item) {
-        return;
-      }
-
-      if (item->type() == eProjectItemType::Composition) {
-        auto* compItem = static_cast<CompositionItem*>(item);
-        const auto found = project->findComposition(compItem->compositionId);
-        if (found.success) {
-          if (auto comp = found.ptr.lock()) {
-            const auto result = appValidationEngine().validateAll(comp.get());
-            const auto validationDiagnostics = convertDiagnosticResultToDiagnostics(result);
-            diagnostics.insert(diagnostics.end(),
-                               validationDiagnostics.begin(),
-                               validationDiagnostics.end());
-          }
-        }
-      }
-
-      for (auto* child : item->children) {
-        walk(child);
-      }
-    };
-
-    walk(root);
-  }
-}
-
-void appendUniqueDiagnostic(
-    std::vector<ArtifactCore::ProjectDiagnostic>& diagnostics,
-    const ArtifactCore::ProjectDiagnostic& diagnostic)
-{
-  const auto signature = [&diagnostic]() {
-    return QStringLiteral("%1|%2|%3|%4|%5")
-        .arg(static_cast<int>(diagnostic.getSeverity()))
-        .arg(static_cast<int>(diagnostic.getCategory()))
-        .arg(diagnostic.getMessage())
-        .arg(diagnostic.getSourceCompId())
-        .arg(diagnostic.getSourceLayerId());
-  }();
-
-  const bool alreadyPresent = std::any_of(
-      diagnostics.begin(), diagnostics.end(),
-      [&signature](const ArtifactCore::ProjectDiagnostic& existing) {
-        return QStringLiteral("%1|%2|%3|%4|%5")
-            .arg(static_cast<int>(existing.getSeverity()))
-            .arg(static_cast<int>(existing.getCategory()))
-            .arg(existing.getMessage())
-            .arg(existing.getSourceCompId())
-            .arg(existing.getSourceLayerId()) == signature;
-      });
-
-  if (!alreadyPresent) {
-    diagnostics.push_back(diagnostic);
-  }
 }
 
 void updateLastUsedCreationDefaults(const ArtifactProjectPtr& project,
@@ -1819,12 +1609,6 @@ private:
 
 } // namespace
 
-std::vector<ArtifactCore::ProjectDiagnostic>
-Artifact::convertProjectHealthReportToDiagnostics(const ProjectHealthReport &report)
-{
-  return convertProjectHealthReportToDiagnosticsImpl(report);
-}
-
 class ArtifactProjectService::Impl {
 private:
 public:
@@ -3014,18 +2798,18 @@ ArtifactProjectService::ArtifactProjectService(QObject *parent)
       impl_->eventBus_.subscribe<ProjectCreatedEvent>([this](const ProjectCreatedEvent&) {
         impl_->currentCompositionId_ = {};
         impl_->refreshFileWatcherPaths();
-        ArtifactRevisionService::instance()->noteProjectChanged();
+        noteProjectRevisionChanged();
       }));
   impl_->eventBusSubscriptions_.push_back(
       impl_->eventBus_.subscribe<ProjectChangedEvent>([this](const ProjectChangedEvent&) {
         impl_->refreshFileWatcherPaths();
-        ArtifactRevisionService::instance()->noteProjectChanged();
+        noteProjectRevisionChanged();
       }));
   // M-UG-1: 子コンポ長さ変更を親プリコンポレイヤーへ伝播する。
   impl_->eventBusSubscriptions_.push_back(
       impl_->eventBus_.subscribe<Artifact::CompositionChangedEvent>(
           [this](const Artifact::CompositionChangedEvent& e) {
-            onChildCompositionFrameRangeChanged(e);
+            onChildCompositionFrameRangeChanged(CompositionID(e.compositionId));
           }));
   impl_->installSelectionBridge(this);
 }
@@ -4524,11 +4308,10 @@ void ArtifactProjectService::setSuspendFrameRangeCascade(bool suspend) {
 }
 
 void ArtifactProjectService::onChildCompositionFrameRangeChanged(
-    const Artifact::CompositionChangedEvent& e) {
+    const CompositionID& childCompId) {
   if (impl_->suspendFrameRangeCascade_) {
     return;
   }
-  const CompositionID childCompId = CompositionID(e.compositionId);
   if (childCompId.isNil()) {
     return;
   }
@@ -5711,39 +5494,6 @@ bool ArtifactProjectService::removeComposition(const CompositionID &id) {
   return ok;
 }
 
-int ArtifactProjectService::renderQueueCountForComposition(
-    const CompositionID &id) const {
-  auto *queueService = ArtifactRenderQueueService::instance();
-  return queueService ? queueService->renderQueueCountForComposition(id) : 0;
-}
-
-QString ArtifactProjectService::compositionRemovalConfirmationMessage(
-    const CompositionID &id) const {
-  const int queuedCount = renderQueueCountForComposition(id);
-  if (queuedCount <= 0) {
-    return QStringLiteral("このコンポジションを削除しますか？");
-  }
-  return QStringLiteral(
-             "このコンポジションはレンダーキューに %1 件登録されています。\n"
-             "削除すると該当キューも削除されます。\n"
-             "続行しますか？")
-      .arg(queuedCount);
-}
-
-bool ArtifactProjectService::removeCompositionWithRenderQueueCleanup(
-    const CompositionID &id, int *removedQueueCount) {
-  int queuedCount = renderQueueCountForComposition(id);
-  if (removedQueueCount) {
-    *removedQueueCount = queuedCount;
-  }
-  if (queuedCount > 0) {
-    if (auto *queueService = ArtifactRenderQueueService::instance()) {
-      queueService->removeRenderQueuesForComposition(id);
-    }
-  }
-  return removeComposition(id);
-}
-
 bool ArtifactProjectService::duplicateComposition(const CompositionID &id) {
   auto result = impl_->projectManager().duplicateComposition(id);
   if (!result.success) {
@@ -5851,72 +5601,6 @@ ArtifactCompositionWeakPtr ArtifactProjectService::currentComposition() {
 ArtifactProjectPtr
 ArtifactProjectService::getCurrentProjectSharedPtr() const {
   return impl_->projectManager().getCurrentProjectSharedPtr();
-}
-
-ProjectHealthReport ArtifactProjectService::currentProjectHealthReport() const {
-  auto project = getCurrentProjectSharedPtr();
-  if (!project) {
-    return {};
-  }
-  return ArtifactProjectHealthChecker::check(project.get());
-}
-
-std::vector<ArtifactCore::ProjectDiagnostic>
-ArtifactProjectService::currentProjectDiagnostics() const {
-  std::vector<ArtifactCore::ProjectDiagnostic> diagnostics =
-      Artifact::convertProjectHealthReportToDiagnostics(currentProjectHealthReport());
-
-  const auto project = getCurrentProjectSharedPtr();
-  if (project) {
-    std::vector<ArtifactCore::ProjectDiagnostic> appDiagnostics;
-    appendAppValidationDiagnostics(project, appDiagnostics);
-    for (const auto& diagnostic : appDiagnostics) {
-      appendUniqueDiagnostic(diagnostics, diagnostic);
-    }
-
-    // Audio scrub runtime diagnostics
-    const auto scrubDiagnostics =
-        ArtifactAudioScrubController::instance().gatherDiagnostics();
-    for (const auto& diag : scrubDiagnostics) {
-      appendUniqueDiagnostic(diagnostics, diag);
-    }
-  }
-
-  return diagnostics;
-}
-
-QString ArtifactProjectService::currentProjectHealthSummaryText() const
-{
-  const auto project = getCurrentProjectSharedPtr();
-  if (!project) {
-    return QStringLiteral("Status: Open a project to inspect details");
-  }
-  return projectHealthSummaryFromDiagnostics(currentProjectDiagnostics());
-}
-
-QString ArtifactProjectService::currentProjectHealthStateToken() const
-{
-  const auto project = getCurrentProjectSharedPtr();
-  if (!project) {
-    return QStringLiteral("none");
-  }
-
-  const auto diagnostics = currentProjectDiagnostics();
-  const bool hasErrors = std::any_of(
-      diagnostics.begin(), diagnostics.end(),
-      [](const auto& diagnostic) { return diagnostic.isError(); });
-  if (hasErrors) {
-    return QStringLiteral("error");
-  }
-
-  const bool hasWarnings = std::any_of(
-      diagnostics.begin(), diagnostics.end(),
-      [](const auto& diagnostic) { return diagnostic.isWarning(); });
-  if (hasWarnings) {
-    return QStringLiteral("warning");
-  }
-
-  return QStringLiteral("healthy");
 }
 
 ChangeCompositionResult
@@ -6076,17 +5760,13 @@ void ArtifactProjectService::createComposition(
       result.success ? QStringLiteral("succeeded") : QStringLiteral("failed"));
 }
 
-void ArtifactProjectService::createProject(
-    const ArtifactProjectSettings &setting) {
-  auto &manager = impl_->projectManager();
+void ArtifactProjectService::createProject(const ArtifactProjectSettings& setting) {
+  auto& manager = impl_->projectManager();
   manager.createProject(setting.projectName());
-    if (auto project = manager.getCurrentProjectSharedPtr()) {
-      if (auto *rq = ArtifactRenderQueueService::instance()) {
-      rq->sessionLedger().recordProjectOpened(
-          project->settings().projectName(), setting.projectName());
-      }
-    }
+  if (auto project = manager.getCurrentProjectSharedPtr()) {
+    recordProjectOpened(project->settings().projectName(), setting.projectName());
   }
+}
 
 void ArtifactProjectService::removeAllAssets() {
   // removeall assets via projectmanager instance

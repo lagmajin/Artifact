@@ -76,6 +76,13 @@ propertyPresentationProfile(const ArtifactAbstractLayerPtr &layer) {
 
 bool presentationAllowsGroup(const PropertyPresentationProfile &profile,
                              const QString &groupName) {
+  // Celestial Orbit is a layer-wide motion block that every layer type
+  // inherits from the base class, so it is allowed for every profile rather
+  // than being listed per profile.
+  if (groupName.trimmed().compare(QStringLiteral("Celestial Orbit"),
+                                  Qt::CaseInsensitive) == 0) {
+    return true;
+  }
   if (profile.visibleGroups.isEmpty()) {
     return true;
   }

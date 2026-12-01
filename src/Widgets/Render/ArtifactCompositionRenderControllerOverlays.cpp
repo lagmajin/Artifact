@@ -2414,6 +2414,8 @@ void CompositionRenderController::Impl::drawThreeDimensionalGroundGrid() {
       groundSettings.majorInterval * 20.0f,
       std::min(cameraDistance * 1.5f,
                groundSettings.majorInterval * 80.0f));
+  groundGridNumberLabelsMajorInterval_ = groundSettings.majorInterval;
+  groundGridNumberLabelsExtent_ = groundSettings.extent;
   groundSettings.fadeStart = groundSettings.extent * 0.60f;
   groundSettings.fadeEnd = groundSettings.extent;
   groundSettings.majorColor = gridSettings_.majorColor;
@@ -2440,11 +2442,91 @@ void CompositionRenderController::Impl::drawThreeDimensionalGroundGrid() {
         {-axisExtent, 0.0f, 0.0f}, {axisExtent, 0.0f, 0.0f},
         gridSettings_.axisColor, gridSettings_.axisStyle.thickness);
     renderer_->draw3DLine(
-        {0.0f, -axisExtent, 0.0f}, {0.0f, axisExtent, 0.0f},
+        {0.0f, 0.0f, -axisExtent}, {0.0f, 0.0f, axisExtent},
         gridSettings_.axisColor, gridSettings_.axisStyle.thickness);
   }
   renderer_->flushGizmo3D();
   renderer_->resetGizmoCameraMatrices();
+}
+
+void CompositionRenderController::Impl::drawThreeDimensionalGroundGridNumbers() {
+  if (!renderer_ || !showGrid_ || !gridSettings_.showMajor ||
+      !gridSettings_.showNumbers || !gizmo3DCameraMatricesValid_ ||
+      isFrontOrthographicViewport()) {
+    return;
+  }
+
+  // Format a fixed, pre-reserved label set only when the snapped grid step
+  // changes; steady-state viewport frames reuse these strings.
+  if (groundGridNumberLabelsInterval_ !=
+      groundGridNumberLabelsMajorInterval_) {
+    for (int index = -groundGridLabelRadius_;
+         index <= groundGridLabelRadius_; ++index) {
+      groundGridNumberLabels_[index + groundGridLabelRadius_].setNum(
+          static_cast<double>(index) * groundGridNumberLabelsMajorInterval_,
+          'g', 7);
+    }
+    groundGridNumberLabelsInterval_ = groundGridNumberLabelsMajorInterval_;
+  }
+
+  const QRect viewport(0, 0, std::max(1, static_cast<int>(hostWidth_)),
+                       std::max(1, static_cast<int>(hostHeight_)));
+  const QVector3D origin = ViewportMath::projectToTopDown(
+      QVector3D(0.0f, 0.0f, 0.0f), gizmo3DViewMatrix_,
+      gizmo3DProjectionMatrix_, viewport);
+  const QVector3D xStep = ViewportMath::projectToTopDown(
+      QVector3D(groundGridNumberLabelsMajorInterval_, 0.0f, 0.0f),
+      gizmo3DViewMatrix_, gizmo3DProjectionMatrix_, viewport);
+  const QVector3D zStep = ViewportMath::projectToTopDown(
+      QVector3D(0.0f, 0.0f, groundGridNumberLabelsMajorInterval_),
+      gizmo3DViewMatrix_, gizmo3DProjectionMatrix_, viewport);
+  const float xScreenStep = std::hypot(xStep.x() - origin.x(),
+                                       xStep.y() - origin.y());
+  const float zScreenStep = std::hypot(zStep.x() - origin.x(),
+                                       zStep.y() - origin.y());
+  const int majorCount = std::clamp(
+      static_cast<int>(std::floor(groundGridNumberLabelsExtent_ /
+                                  groundGridNumberLabelsMajorInterval_)),
+      0, groundGridLabelRadius_);
+  constexpr int maxLabelsPerAxis = 24;
+  const int labelStride = std::max(
+      1, (majorCount * 2 + maxLabelsPerAxis - 1) / maxLabelsPerAxis);
+
+  const auto drawNumberAtWorldPoint = [&](const QVector3D &worldPoint,
+                                          const QString &label) {
+    const QVector3D projected = ViewportMath::projectToTopDown(
+        worldPoint, gizmo3DViewMatrix_, gizmo3DProjectionMatrix_, viewport);
+    if (!std::isfinite(projected.x()) || !std::isfinite(projected.y()) ||
+        !std::isfinite(projected.z()) || projected.z() < 0.0f ||
+        projected.z() > 1.0f || projected.x() < 24.0f ||
+        projected.x() > viewport.width() - 24.0f ||
+        projected.y() < 10.0f || projected.y() > viewport.height() - 10.0f) {
+      return;
+    }
+    const auto canvasPoint = renderer_->viewportToCanvas(
+        {projected.x(), projected.y()});
+    renderer_->drawText(
+        QRectF(canvasPoint.x - 24.0f, canvasPoint.y - 8.0f, 48.0f, 16.0f),
+        label, groundGridNumberLabelFont_, gridSettings_.majorColor,
+        Qt::AlignCenter, 1.0f,
+        ArtifactCore::FloatColor(0.0f, 0.0f, 0.0f, 0.8f), 1.0f);
+  };
+
+  for (int index = -majorCount; index <= majorCount; ++index) {
+    if (index == 0 || std::abs(index) % labelStride != 0) {
+      continue;
+    }
+    const QString &label =
+        groundGridNumberLabels_[index + groundGridLabelRadius_];
+    const float coordinate =
+        static_cast<float>(index) * groundGridNumberLabelsMajorInterval_;
+    if (xScreenStep >= 56.0f) {
+      drawNumberAtWorldPoint(QVector3D(coordinate, 0.0f, 0.0f), label);
+    }
+    if (zScreenStep >= 56.0f) {
+      drawNumberAtWorldPoint(QVector3D(0.0f, 0.0f, coordinate), label);
+    }
+  }
 }
 
 void CompositionRenderController::Impl::drawViewportCanvasOverlay(
@@ -3314,6 +3396,7 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
                                  showPixelGrid_);
   ViewportOverlay::drawCompositionBoundary(renderer_.get(), cw, ch,
                                            showOutsideComposition_);
+  drawThreeDimensionalGroundGridNumbers();
 
 }
 

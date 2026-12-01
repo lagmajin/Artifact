@@ -1297,6 +1297,39 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   std::array<RefCntAutoPtr<IQuery>, FrameQueryCount> m_frameQueries;
   std::array<bool, FrameQueryCount> m_frameQuerySubmitted{};
   std::array<Uint64, FrameQueryCount> m_frameQueryExecutionIds{};
+  // Pass-level GPU timestamps. Each pass bracket owns one start/end timestamp
+  // query pair per ring slot; results are collected a few frames late because a
+  // timestamp is only readable once its command list has completed.
+  static constexpr Uint32 GpuPassSlotCount = 3;
+  // One bracket per GPU submission, not per pass: a pass that flushes mid-frame
+  // produces several brackets under the same label.
+  static constexpr Uint32 GpuPassMaxPasses = 24;
+  struct GpuPassTimestampPair {
+    RefCntAutoPtr<IQuery> start;
+    RefCntAutoPtr<IQuery> end;
+  };
+  struct GpuPassSlot {
+    std::array<GpuPassTimestampPair, GpuPassMaxPasses> pairs;
+    // Literal names from the call site: stored by pointer, never copied, so the
+    // per-pass bracket stays allocation free.
+    std::array<const char*, GpuPassMaxPasses> names{};
+    Uint32 passCount = 0;
+    bool submitted = false;
+    Uint64 executionId = 0;
+  };
+  bool m_gpuPassTimingInitialized = false;
+  // Written from the const submit path (submitQueuedDraws is const).
+  mutable Uint32 m_gpuPassSlotIndex = 0;
+  mutable GpuPassSlot m_gpuPassSlots[GpuPassSlotCount];
+  GpuPassSlot m_lastGpuPassResult;
+  std::array<double, GpuPassMaxPasses> m_lastGpuPassTimesMs{};
+  Uint32 m_lastGpuPassCount = 0;
+  bool m_hasGpuPassTiming = false;
+  // Label of the pass currently executing. Draws are buffered into cmdBuf_ and
+  // only reach the GPU inside submitQueuedDraws(), so timing has to be opened
+  // there, not at the pass boundary. The label is a literal pointer owned by
+  // the caller; it is never copied.
+  mutable const char* m_currentGpuPassLabel = nullptr;
   int m_offlineWidth  = 0;
   int m_offlineHeight = 0;
   float m_viewportWidth  = 0.0f;
@@ -1400,6 +1433,9 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
     // instance can be used serially on the worker without creating a second
     // particle resource set or racing the immediate submitter.
     deferredPacketRecordWorker_.setParticleRenderer(particleRenderer_.get());
+    // The async worker path only records here; its command list executes in a
+    // later submitQueuedDraws()/completeDeferredPacketRecording() call, which is
+    // where the GPU bracket is opened.
     const bool workerRecorded = !m_frameCostCaptureActive_ &&
         !m_frameDebugCaptureActive_ &&
         deferredPacketRecordWorker_.submit(
@@ -1412,7 +1448,9 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
       if (workerHasPendingGizmo) {
         submitter_.setPrimitiveRenderer3D(nullptr);
       }
+      openGpuPassBracket(ctx);
       submitter_.submit(cmdBuf_, ctx);
+      closeGpuPassBracket(ctx);
       if (workerHasPendingGizmo) {
         deferredPacketRecordWorker_.flushPendingGizmo(ctx, targetRTV);
         submitter_.setPrimitiveRenderer3D(&primitiveRenderer3D_);
@@ -1454,8 +1492,12 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   }
   bool completeDeferredPacketRecording(IDeviceContext* ctx) const {
     if (!deferredPacketRecordPending_) return true;
+    // This is where the worker's recorded command list actually reaches the
+    // GPU, so the pass bracket belongs here rather than at dispatch time.
+    openGpuPassBracket(ctx);
     const bool workerRecorded =
         deferredPacketRecordWorker_.executeAndRelease(ctx);
+    closeGpuPassBracket(ctx);
     deferredPacketRecordPending_ = false;
     if (!workerRecorded) {
       // Recording can be rejected after the conservative preflight (for
@@ -1467,7 +1509,9 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
       if (workerHasPendingGizmo) {
         submitter_.setPrimitiveRenderer3D(nullptr);
       }
+      openGpuPassBracket(ctx);
       submitter_.submit(deferredPacketRecordBuffer_, ctx);
+      closeGpuPassBracket(ctx);
       if (workerHasPendingGizmo) {
         deferredPacketRecordWorker_.flushPendingGizmo(ctx, targetRTV);
         submitter_.setPrimitiveRenderer3D(&primitiveRenderer3D_);
@@ -3160,6 +3204,13 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   void beginFrameGpuProfiling(quint64 executionId);
   void endFrameGpuProfiling();
    double lastFrameGpuTimeMs() const;
+  // Pass-level GPU timestamps. Per-pass brackets use QUERY_TYPE_TIMESTAMP only:
+  // BeginQuery on a timestamp query does not increment Diligent's active-query
+  // counter, so an intermediate ctx->Flush() inside the bracket stays legal on
+  // D3D12 (DeviceContextD3D12Impl::BeginQuery increments it for every other
+  // type, and Flush() asserts that counter is zero).
+  bool beginGpuPassTiming(const char* passName);
+  void endGpuPassTiming();
   bool hasFrameGpuTiming() const { return m_hasGpuFrameTiming; }
   quint64 lastFrameGpuTimingExecutionId() const {
     return m_lastGpuFrameTimingExecutionId;
@@ -3205,6 +3256,12 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   void endFrameCostCapture();
   ArtifactCore::RenderCostStats frameCostStats() const;
   QString pipelineStateCacheDebugState() const;
+  void initGpuPassQueries();
+  void collectGpuPassResults();
+  void endGpuPassFrame(quint64 executionId);
+  void openGpuPassBracket(IDeviceContext* ctx) const;
+  void closeGpuPassBracket(IDeviceContext* ctx) const;
+  QString gpuPassTimingDebugState() const;
   QString shadowMapDebugState() const;
   std::vector<ArtifactCore::FrameDebugPassRecord> frameDebugPasses() const;
    bool isInitialized() const { return m_initialized; }
@@ -5374,6 +5431,180 @@ void ArtifactIRenderer::Impl::setRenderTargetOverrides(ITextureView* colorRTV,
   return m_lastGpuFrameTimeMs;
  }
 
+ void ArtifactIRenderer::Impl::initGpuPassQueries()
+ {
+  if (m_gpuPassTimingInitialized || !deviceManager_.device()) return;
+
+  QueryDesc desc;
+  desc.Type = QUERY_TYPE_TIMESTAMP;
+  for (auto& slot : m_gpuPassSlots) {
+   slot.passCount = 0;
+   slot.submitted = false;
+   for (auto& pair : slot.pairs) {
+    desc.Name = "GpuPassStartTimestamp";
+    if (!pair.start) {
+     deviceManager_.device()->CreateQuery(desc, &pair.start);
+    }
+    if (!pair.start) {
+     return;
+    }
+    desc.Name = "GpuPassEndTimestamp";
+    if (!pair.end) {
+     deviceManager_.device()->CreateQuery(desc, &pair.end);
+    }
+    if (!pair.end) {
+     return;
+    }
+   }
+  }
+  m_gpuPassTimingInitialized = true;
+ }
+
+ void ArtifactIRenderer::Impl::collectGpuPassResults()
+ {
+  for (auto& slot : m_gpuPassSlots) {
+   if (!slot.submitted) continue;
+   bool complete = true;
+   std::array<double, GpuPassMaxPasses> durationsMs{};
+   for (Uint32 i = 0; i < slot.passCount; ++i) {
+    QueryDataTimestamp startData;
+    QueryDataTimestamp endData;
+    // Read both edges with AutoInvalidate=false so a partially resolved slot can
+    // be retried on a later frame without losing an edge that already reported.
+    if (!slot.pairs[i].start->GetData(&startData, sizeof(startData), false) ||
+        !slot.pairs[i].end->GetData(&endData, sizeof(endData), false) ||
+        startData.Frequency == 0 || endData.Frequency == 0) {
+     complete = false;
+     break;
+    }
+    durationsMs[i] =
+        (static_cast<double>(endData.Counter) / static_cast<double>(endData.Frequency) -
+         static_cast<double>(startData.Counter) / static_cast<double>(startData.Frequency)) *
+        1000.0;
+   }
+   if (!complete) continue;
+
+   // The whole slot reported, so release every query for reuse.
+   for (Uint32 i = 0; i < slot.passCount; ++i) {
+    slot.pairs[i].start->Invalidate();
+    slot.pairs[i].end->Invalidate();
+   }
+   m_lastGpuPassResult = slot;
+   m_lastGpuPassTimesMs = durationsMs;
+   m_lastGpuPassCount = slot.passCount;
+   m_hasGpuPassTiming = true;
+   slot.submitted = false;
+  }
+ }
+
+ bool ArtifactIRenderer::Impl::beginGpuPassTiming(const char* passName)
+ {
+  // Records the pass label only. The GPU bracket is opened in
+  // submitQueuedDraws(), because renderer draw calls append packets to cmdBuf_
+  // and do no GPU work themselves. Timing here would report ~0 ms for every
+  // buffered pass.
+  m_currentGpuPassLabel = nullptr;
+  static const bool enabled = [] {
+    constexpr auto environmentName = "ARTIFACT_ENABLE_GPU_PASS_TIMING";
+    constexpr auto configKey = "Diagnostics/GpuPassTiming";
+    const QByteArray environmentValue = qgetenv(environmentName);
+    const QVariant configured =
+        ArtifactCore::LayeredConfigStore::instance().value(
+            QString::fromLatin1(configKey));
+    if (configured.isValid()) {
+      if (!environmentValue.isEmpty()) {
+        qWarning().noquote()
+            << "[StartupFlags]" << environmentName << "is set in the environment but"
+            << configKey << "is set in ArtifactStartup.json; the JSON value wins.";
+      }
+      return configured.toBool();
+    }
+    if (environmentValue.isEmpty()) {
+      return false;
+    }
+    bool ok = false;
+    const int parsed = environmentValue.toInt(&ok);
+    return ok && parsed != 0;
+  }();
+  if (!enabled || !passName) return false;
+
+  initGpuPassQueries();
+  if (!m_gpuPassTimingInitialized) return false;
+  collectGpuPassResults();
+
+  GpuPassSlot& slot = m_gpuPassSlots[m_gpuPassSlotIndex];
+  if (slot.submitted || slot.passCount >= GpuPassMaxPasses) return false;
+
+  m_currentGpuPassLabel = passName;
+  return true;
+ }
+
+ void ArtifactIRenderer::Impl::endGpuPassTiming()
+ {
+  m_currentGpuPassLabel = nullptr;
+ }
+
+ void ArtifactIRenderer::Impl::endGpuPassFrame(const quint64 executionId)
+ {
+  m_currentGpuPassLabel = nullptr;
+  GpuPassSlot& slot = m_gpuPassSlots[m_gpuPassSlotIndex];
+  if (slot.passCount > 0) {
+   slot.submitted = true;
+   slot.executionId = executionId;
+   m_gpuPassSlotIndex = (m_gpuPassSlotIndex + 1) % GpuPassSlotCount;
+   GpuPassSlot& next = m_gpuPassSlots[m_gpuPassSlotIndex];
+   if (!next.submitted) {
+    next.passCount = 0;
+    next.names = {};
+   }
+  }
+ }
+
+ // Called from submitQueuedDraws() right before the queued packets are
+ // submitted. Opens the GPU bracket for the current pass label, if one is
+ // active. Called twice per submission (start/end) via the scripted helper.
+ void ArtifactIRenderer::Impl::openGpuPassBracket(IDeviceContext* ctx) const
+ {
+  if (!ctx || !m_currentGpuPassLabel) return;
+  GpuPassSlot& slot = m_gpuPassSlots[m_gpuPassSlotIndex];
+  if (slot.submitted || slot.passCount >= GpuPassMaxPasses) return;
+  auto& pair = slot.pairs[slot.passCount];
+  if (!pair.start || !pair.end) return;
+  // QUERY_TYPE_TIMESTAMP takes its sample at EndQuery, and BeginQuery is
+  // disabled for that type; the start edge is the first EndQuery.
+  ctx->EndQuery(pair.start);
+  slot.names[slot.passCount] = m_currentGpuPassLabel;
+ }
+
+ void ArtifactIRenderer::Impl::closeGpuPassBracket(IDeviceContext* ctx) const
+ {
+  if (!ctx || !m_currentGpuPassLabel) return;
+  GpuPassSlot& slot = m_gpuPassSlots[m_gpuPassSlotIndex];
+  if (slot.submitted || slot.passCount >= GpuPassMaxPasses) return;
+  auto& pair = slot.pairs[slot.passCount];
+  if (!pair.start || !pair.end) return;
+  ctx->EndQuery(pair.end);
+  ++slot.passCount;
+  // A pass may submit more than once (mid-frame flush). Keep the same label so
+  // the extra submission gets its own bracket pair.
+ }
+
+ QString ArtifactIRenderer::Impl::gpuPassTimingDebugState() const
+ {
+  if (!m_hasGpuPassTiming || m_lastGpuPassCount == 0) {
+   return {};
+  }
+  QString state = QStringLiteral("gpuPassTiming=available passes=%1")
+                      .arg(m_lastGpuPassCount);
+  for (Uint32 i = 0; i < m_lastGpuPassCount; ++i) {
+   const char* name = m_lastGpuPassResult.names[i];
+   state += QStringLiteral(" | %1=%2ms")
+                .arg(QString::fromLatin1(name ? name : "unknown"))
+                .arg(m_lastGpuPassTimesMs[i], 0, 'f', 3);
+  }
+  return state;
+ }
+
 void ArtifactIRenderer::Impl::beginFrameCostCapture()
 {
   m_frameCostCaptureActive_ = true;
@@ -6005,7 +6236,11 @@ quintptr ArtifactIRenderer::lastShadowMapExecutionThreadId() const noexcept
  void ArtifactIRenderer::endFrameGpuProfiling() { impl_->endFrameGpuProfiling(); }
  ArtifactCore::RenderCostStats ArtifactIRenderer::frameCostStats() const { return impl_->frameCostStats(); }
  std::vector<ArtifactCore::FrameDebugPassRecord> ArtifactIRenderer::frameDebugPasses() const { return impl_->frameDebugPasses(); }
- double ArtifactIRenderer::lastFrameGpuTimeMs() const { return impl_->lastFrameGpuTimeMs(); }
+  double ArtifactIRenderer::lastFrameGpuTimeMs() const { return impl_->lastFrameGpuTimeMs(); }
+  bool ArtifactIRenderer::beginGpuPassTiming(const char* passName) { return impl_->beginGpuPassTiming(passName); }
+  void ArtifactIRenderer::endGpuPassTiming() { impl_->endGpuPassTiming(); }
+  void ArtifactIRenderer::endGpuPassFrame(quint64 executionId) { impl_->endGpuPassFrame(executionId); }
+  QString ArtifactIRenderer::gpuPassTimingDebugState() const { return impl_->gpuPassTimingDebugState(); }
  bool ArtifactIRenderer::hasFrameGpuTiming() const { return impl_->hasFrameGpuTiming(); }
  quint64 ArtifactIRenderer::lastFrameGpuTimingExecutionId() const { return impl_->lastFrameGpuTimingExecutionId(); }
 
