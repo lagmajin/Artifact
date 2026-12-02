@@ -676,25 +676,7 @@ QMatrix4x4 ArtifactAbstractLayer::getLocalTransform4x4() const {
   const auto &t = transform3D();
   const RationalTime time = currentTimelineTime(this);
   if (is3D()) {
-    const auto snapshot = t.snapshotAt(time);
-    QMatrix4x4 result;
-    result.setToIdentity();
-    result.translate(snapshot.positionX, snapshot.positionY, snapshot.positionZ);
-    result.rotate(snapshot.rotationX, 1.0f, 0.0f, 0.0f);
-    result.rotate(snapshot.rotationY, 0.0f, 1.0f, 0.0f);
-    result.rotate(snapshot.rotationZ, 0.0f, 0.0f, 1.0f);
-    result.scale(snapshot.scaleX, snapshot.scaleY, snapshot.scaleZ);
-    result.translate(-snapshot.anchorX, -snapshot.anchorY, -snapshot.anchorZ);
-    // Celestial orbit is a procedural override on top of the keyed
-    // transform.  The GPU draw path goes through this function, so the
-    // orbital motion has to be applied here as well as in the At() variant.
-    const ArtifactAbstractLayer::CelestialOrbitMotion orbit =
-        celestialOrbitMotionAt(time);
-    if (orbit.enabled) {
-      result = orbit.orientation * result;
-      result.translate(orbit.positionX, orbit.positionY, orbit.positionZ);
-    }
-    return result;
+    return getLocalTransform4x4At(time);
   }
   const int64_t frame = impl_->currentFrame_;
   const double fps = effectiveLayerFrameRate(this);

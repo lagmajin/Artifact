@@ -115,22 +115,19 @@ QMatrix4x4 ArtifactAbstractLayer::getLocalTransform4x4At(
     const RationalTime& time) const {
   if (is3D()) {
     const auto snapshot = transform3D().snapshotAt(time);
+    const CelestialOrbitMotion orbit = celestialOrbitMotionAt(time);
     QMatrix4x4 result;
-    result.setToIdentity();
-    result.translate(snapshot.positionX, snapshot.positionY, snapshot.positionZ);
+    // Orbit displacement is in parent space. Point the body along the
+    // tangent around its own anchor, before applying the authored rotation.
+    result.translate(snapshot.positionX + orbit.positionX,
+                     snapshot.positionY + orbit.positionY,
+                     snapshot.positionZ + orbit.positionZ);
+    if (orbit.enabled) result *= orbit.orientation;
     result.rotate(snapshot.rotationX, 1.0f, 0.0f, 0.0f);
     result.rotate(snapshot.rotationY, 0.0f, 1.0f, 0.0f);
-    result.rotate(snapshot.rotationZ, 0.0f, 0.0f, 1.0f);
+    result.rotate(snapshot.rotationZ + orbit.spinDegrees, 0.0f, 0.0f, 1.0f);
     result.scale(snapshot.scaleX, snapshot.scaleY, snapshot.scaleZ);
     result.translate(-snapshot.anchorX, -snapshot.anchorY, -snapshot.anchorZ);
-    // Celestial orbit is a procedural override on top of the keyed
-    // transform, so it is applied after the snapshot is composed.
-    const ArtifactAbstractLayer::CelestialOrbitMotion orbit =
-        celestialOrbitMotionAt(time);
-    if (orbit.enabled) {
-      result = orbit.orientation * result;
-      result.translate(orbit.positionX, orbit.positionY, orbit.positionZ);
-    }
     return result;
   }
 
