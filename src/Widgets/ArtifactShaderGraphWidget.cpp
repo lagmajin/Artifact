@@ -180,7 +180,7 @@ ArtifactCompositionEditor* findActiveCompositionEditor(QWidget* origin) {
 
 enum class ShaderGraphNodeKind {
     Value, RGB, TexCoord, Mapping, ImageTexture, Noise, Voronoi,
-    Math, MixRGB, ColorRamp, Principled, Emission, MixShader,
+    Math, MixRGB, ColorRamp, Principled, Diffuse, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
     Invert, Gamma, HueSatVal, Luminance, SeparateColor, MapRange, Clamp, MaterialOutput
 };
@@ -212,6 +212,7 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::MapRange, "Converter > Map Range", "Map Range", "maprange"},
         {ShaderGraphNodeKind::Clamp, "Converter > Clamp", "Clamp", "clamp"},
         {ShaderGraphNodeKind::Principled, "Shader > Principled BSDF", "Principled BSDF", "principled"},
+        {ShaderGraphNodeKind::Diffuse, "Shader > Diffuse BSDF", "Diffuse BSDF", "diffuse"},
         {ShaderGraphNodeKind::Emission, "Shader > Emission", "Emission", "emission"},
         {ShaderGraphNodeKind::MixShader, "Shader > Mix Shader", "Mix Shader", "mixshader"},
         {ShaderGraphNodeKind::Fresnel, "Shader > Fresnel", "Fresnel", "fresnel"},
@@ -548,6 +549,7 @@ public:
             case ShaderGraphNodeKind::MixRGB: return graph_.addNode(std::make_unique<MixRGBNode>(id));
             case ShaderGraphNodeKind::ColorRamp: return graph_.addNode(std::make_unique<ColorRampNode>(id));
             case ShaderGraphNodeKind::Principled: return graph_.addNode(std::make_unique<PrincipledBSDFNode>(id));
+            case ShaderGraphNodeKind::Diffuse: return graph_.addNode(std::make_unique<DiffuseBSDFNode>(id));
             case ShaderGraphNodeKind::Emission: return graph_.addNode(std::make_unique<EmissionNode>(id));
             case ShaderGraphNodeKind::MixShader: return graph_.addNode(std::make_unique<MixShaderNode>(id));
             case ShaderGraphNodeKind::Geometry: return graph_.addNode(std::make_unique<GeometryNode>(id));
@@ -584,6 +586,7 @@ public:
         if (dynamic_cast<MixRGBNode*>(node)) { kind = ShaderGraphNodeKind::MixRGB; return true; }
         if (dynamic_cast<ColorRampNode*>(node)) { kind = ShaderGraphNodeKind::ColorRamp; return true; }
         if (dynamic_cast<PrincipledBSDFNode*>(node)) { kind = ShaderGraphNodeKind::Principled; return true; }
+        if (dynamic_cast<DiffuseBSDFNode*>(node)) { kind = ShaderGraphNodeKind::Diffuse; return true; }
         if (dynamic_cast<EmissionNode*>(node)) { kind = ShaderGraphNodeKind::Emission; return true; }
         if (dynamic_cast<MixShaderNode*>(node)) { kind = ShaderGraphNodeKind::MixShader; return true; }
         if (dynamic_cast<GeometryNode*>(node)) { kind = ShaderGraphNodeKind::Geometry; return true; }
