@@ -13,7 +13,6 @@ import Audio.Mixer;
 import Memory.SharedPtr;
 
 
-import Artifact.Layer.Abstract;
 import Artifact.Composition.Abstract;
 import Audio.Bus;
 import Audio.Mixer;
