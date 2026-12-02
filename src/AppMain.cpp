@@ -129,6 +129,7 @@ module;
 #include <ios>
 #include <ostream>
 #include <utility>
+#include "Application/ArtifactSessionState.hpp"
 
 module Artifact.AppMain;
 
@@ -5615,139 +5616,6 @@ private:
   QByteArray lastPayload_;
 };
 
-QString sessionStateFilePath() {
-  const QString appDataDir =
-      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-  QDir dataDir(appDataDir);
-  if (!dataDir.exists()) {
-    dataDir.mkpath(QStringLiteral("."));
-  }
-  return dataDir.filePath(QStringLiteral("session_state.cbor"));
-}
-
-QString recoveryDirectoryPath() {
-  const QString appDataDir =
-      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-  QDir dataDir(appDataDir);
-  if (!dataDir.exists()) {
-    dataDir.mkpath(QStringLiteral("."));
-  }
-  return dataDir.filePath(QStringLiteral("Recovery"));
-}
-
-bool isStartupDialogSuppressed() {
-  ArtifactCore::FastSettingsStore sessionStore(sessionStateFilePath());
-  const QString suppressUntilIso =
-      sessionStore
-          .value(QStringLiteral("Session/startupDialogSuppressUntil"),
-                 QString())
-          .toString();
-  if (suppressUntilIso.isEmpty()) {
-    return false;
-  }
-
-  const QDateTime suppressUntil =
-      QDateTime::fromString(suppressUntilIso, Qt::ISODate);
-  if (!suppressUntil.isValid()) {
-    return false;
-  }
-  return QDateTime::currentDateTime() < suppressUntil;
-}
-
-void suppressStartupDialogForDays(int days) {
-  ArtifactCore::FastSettingsStore sessionStore(sessionStateFilePath());
-  const QDateTime suppressUntil =
-      QDateTime::currentDateTime().addDays(std::max(1, days));
-  sessionStore.setValue(QStringLiteral("Session/startupDialogSuppressUntil"),
-                        suppressUntil.toString(Qt::ISODate));
-  sessionStore.sync();
-}
-
-void sanitizeSessionStateStore() {
-  ArtifactCore::FastSettingsStore sessionStore(sessionStateFilePath());
-  const QVariant running =
-      sessionStore.value(QStringLiteral("Session/isRunning"), false);
-  if (running.isValid() && running.typeId() != QMetaType::Bool) {
-    sessionStore.setValue(QStringLiteral("Session/isRunning"), false);
-  }
-
-  const QVariant pid = sessionStore.value(QStringLiteral("Session/pid"));
-  if (pid.isValid() && !pid.canConvert<qlonglong>()) {
-    sessionStore.remove(QStringLiteral("Session/pid"));
-  }
-
-  const QVariant startTs =
-      sessionStore.value(QStringLiteral("Session/startTimestamp"));
-  if (startTs.isValid() && startTs.typeId() != QMetaType::QString) {
-    sessionStore.remove(QStringLiteral("Session/startTimestamp"));
-  }
-
-  const QVariant cleanTs =
-      sessionStore.value(QStringLiteral("Session/lastCleanExitTimestamp"));
-  if (cleanTs.isValid() && cleanTs.typeId() != QMetaType::QString) {
-    sessionStore.remove(QStringLiteral("Session/lastCleanExitTimestamp"));
-  }
-
-  const QVariant layoutAttempted =
-      sessionStore.value(QStringLiteral("Session/layoutRestoreAttempted"));
-  if (layoutAttempted.isValid() &&
-      layoutAttempted.typeId() != QMetaType::Bool) {
-    sessionStore.remove(QStringLiteral("Session/layoutRestoreAttempted"));
-  }
-
-  const QVariant layoutGeomRestored =
-      sessionStore.value(QStringLiteral("Session/layoutGeometryRestored"));
-  if (layoutGeomRestored.isValid() &&
-      layoutGeomRestored.typeId() != QMetaType::Bool) {
-    sessionStore.remove(QStringLiteral("Session/layoutGeometryRestored"));
-  }
-
-  const QVariant layoutStateRestored =
-      sessionStore.value(QStringLiteral("Session/layoutStateRestored"));
-  if (layoutStateRestored.isValid() &&
-      layoutStateRestored.typeId() != QMetaType::Bool) {
-    sessionStore.remove(QStringLiteral("Session/layoutStateRestored"));
-  }
-
-  const QVariant layoutResetApplied =
-      sessionStore.value(QStringLiteral("Session/layoutResetApplied"));
-  if (layoutResetApplied.isValid() &&
-      layoutResetApplied.typeId() != QMetaType::Bool) {
-    sessionStore.remove(QStringLiteral("Session/layoutResetApplied"));
-  }
-
-  const QVariant layoutRestoreTs =
-      sessionStore.value(QStringLiteral("Session/layoutRestoreTimestamp"));
-  if (layoutRestoreTs.isValid() &&
-      layoutRestoreTs.typeId() != QMetaType::QString) {
-    sessionStore.remove(QStringLiteral("Session/layoutRestoreTimestamp"));
-  }
-
-  const QVariant startupDialogSuppressUntil =
-      sessionStore.value(QStringLiteral("Session/startupDialogSuppressUntil"));
-  if (startupDialogSuppressUntil.isValid() &&
-      startupDialogSuppressUntil.typeId() != QMetaType::QString) {
-    sessionStore.remove(QStringLiteral("Session/startupDialogSuppressUntil"));
-  }
-  sessionStore.sync();
-}
-
-void recordLayoutRestoreResult(bool attempted, bool geometryRestored,
-                               bool stateRestored, bool resetApplied) {
-  ArtifactCore::FastSettingsStore sessionStore(sessionStateFilePath());
-  sessionStore.setValue(QStringLiteral("Session/layoutRestoreAttempted"),
-                        attempted);
-  sessionStore.setValue(QStringLiteral("Session/layoutGeometryRestored"),
-                        geometryRestored);
-  sessionStore.setValue(QStringLiteral("Session/layoutStateRestored"),
-                        stateRestored);
-  sessionStore.setValue(QStringLiteral("Session/layoutResetApplied"),
-                        resetApplied);
-  sessionStore.setValue(QStringLiteral("Session/layoutRestoreTimestamp"),
-                        QDateTime::currentDateTime().toString(Qt::ISODate));
-  sessionStore.sync();
-}
-
 void sanitizeLayoutStore(ArtifactCore::FastSettingsStore &layoutStore) {
   const QVariant geometry =
       layoutStore.value(QStringLiteral("MainWindow/geometry"));
@@ -5795,29 +5663,6 @@ QIcon buildArtifactAppIcon() {
   return QIcon(QStringLiteral(":/icons/Studio/artifact_app.png"));
 }
 
-bool markSessionStartAndDetectUncleanExit() {
-  sanitizeSessionStateStore();
-  ArtifactCore::FastSettingsStore sessionStore(sessionStateFilePath());
-  const bool wasRunning =
-      sessionStore.value(QStringLiteral("Session/isRunning"), false).toBool();
-  sessionStore.setValue(QStringLiteral("Session/isRunning"), true);
-  sessionStore.setValue(QStringLiteral("Session/startTimestamp"),
-                        QDateTime::currentDateTime().toString(Qt::ISODate));
-  sessionStore.setValue(
-      QStringLiteral("Session/pid"),
-      static_cast<qlonglong>(QCoreApplication::applicationPid()));
-  sessionStore.sync();
-  return wasRunning;
-}
-
-void markSessionEndClean() {
-  ArtifactCore::FastSettingsStore sessionStore(sessionStateFilePath());
-  sessionStore.setValue(QStringLiteral("Session/isRunning"), false);
-  sessionStore.setValue(QStringLiteral("Session/lastCleanExitTimestamp"),
-                        QDateTime::currentDateTime().toString(Qt::ISODate));
-  sessionStore.sync();
-}
-
 char shutdownDiagnosticPathForExit[4096]{};
 
 void recordFinalProcessExitReached() {
@@ -5860,7 +5705,7 @@ void showUncleanExitNoticeIfNeeded(bool hadUncleanExit, QWidget *parent) {
   box.exec();
 
   if (box.clickedButton() == openFolder) {
-    const QString recoveryDir = recoveryDirectoryPath();
+    const QString recoveryDir = Artifact::recoveryDirectoryPath();
     QDir dir(recoveryDir);
     if (!dir.exists()) {
       dir.mkpath(QStringLiteral("."));
@@ -7408,7 +7253,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
 
   bootstrapPythonScripts();
   ArtifactPythonHookManager::runHook(QStringLiteral("on_startup"));
-  const bool hadUncleanExit = markSessionStartAndDetectUncleanExit();
+  const bool hadUncleanExit = Artifact::markSessionStartAndDetectUncleanExit();
   const QIcon appIcon = buildArtifactAppIcon();
   QApplication::setWindowIcon(appIcon);
   using namespace Artifact;
@@ -8288,12 +8133,12 @@ int Artifact::runApplication(int argc, char *argv[]) {
         std::filesystem::path("ArtifactProject"),
         std::filesystem::path(recoveryDir.toStdWString()));
     autoSaveManager->start();
-    if (!isStartupDialogSuppressed()) {
+    if (!Artifact::isStartupDialogSuppressed()) {
       const bool hasRecoveryPoint = autoSaveManager->hasRecoveryPoint();
       showUncleanExitNoticeIfNeeded(hadUncleanExit, mw);
       showRecoveryPrompt(*autoSaveManager, mw);
       if (hadUncleanExit || hasRecoveryPoint) {
-        suppressStartupDialogForDays(3);
+        Artifact::suppressStartupDialogForDays(3);
       }
     }
 
@@ -9039,7 +8884,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
       mw->resize(1600, 900);
       resetApplied = true;
     }
-    recordLayoutRestoreResult(hasGeometry, geometryRestored, true, resetApplied);
+    Artifact::recordLayoutRestoreResult(hasGeometry, geometryRestored, true, resetApplied);
     // ADS の dock 配置を復元。全 dock が DockManager に登録された後でなければ
     // ならないため、setStartupLayoutFrozen(false) の直前で呼ぶ。
     // 古い version 1 のレイアウト（dockState 無し）はスキップされる。
@@ -9220,7 +9065,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
       autoSaveManager = nullptr;
       appendShutdownDiagnostic(QStringLiteral("autosave shutdown complete"));
     }
-    markSessionEndClean();
+    Artifact::markSessionEndClean();
     appendShutdownDiagnostic(QStringLiteral("foreground services complete"));
     qInfo() << "[AppMain][Shutdown] foreground services stopped ms="
             << shutdownTimer.elapsed();
