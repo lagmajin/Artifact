@@ -978,8 +978,9 @@ public:
             }
             case ShaderGraphNodeKind::Mapping: {
                 const auto* n = static_cast<const MappingNode*>(item->node);
-                text = QStringLiteral("scale %1,%2  offset %3,%4")
+                text = QStringLiteral("scale %1,%2  rot %3°  offset %4,%5")
                            .arg(n->scaleX, 0, 'f', 2).arg(n->scaleY, 0, 'f', 2)
+                           .arg(static_cast<double>(n->rotationRadians) * 57.29577951308232, 0, 'f', 1)
                            .arg(n->offsetX, 0, 'f', 2).arg(n->offsetY, 0, 'f', 2);
                 break;
             }
@@ -1133,21 +1134,23 @@ public:
             }
             case ShaderGraphNodeKind::Mapping: {
                 auto* n = static_cast<MappingNode*>(item->node);
-                const QString current = QStringLiteral("%1 %2 %3 %4")
+                const QString current = QStringLiteral("%1 %2 %3 %4 %5")
                                             .arg(n->scaleX).arg(n->scaleY)
+                                            .arg(static_cast<double>(n->rotationRadians) * 57.29577951308232)
                                             .arg(n->offsetX).arg(n->offsetY);
                 const QString text = QInputDialog::getText(
                     owner_, QStringLiteral("Mapping"),
-                    QStringLiteral("scaleX scaleY offsetX offsetY:"),
+                    QStringLiteral("scaleX scaleY rotationDegrees offsetX offsetY:"),
                     QLineEdit::Normal, current, &ok);
                 std::vector<float> values;
-                if (ok && parseFloatList(text, values, 4)) {
+                if (ok && parseFloatList(text, values, 5)) {
                     n->scaleX = values[0];
                     n->scaleY = values[1];
-                    n->offsetX = values[2];
-                    n->offsetY = values[3];
+                    n->rotationRadians = values[2] * 0.017453292519943295f;
+                    n->offsetX = values[3];
+                    n->offsetY = values[4];
                 } else if (ok) {
-                    setStatus(QStringLiteral("Mapping needs 4 finite numbers."));
+                    setStatus(QStringLiteral("Mapping needs 5 finite numbers."));
                     return;
                 }
                 break;
