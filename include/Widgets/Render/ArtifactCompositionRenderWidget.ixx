@@ -11,7 +11,6 @@ export module Artifact.Widgets.CompositionRenderWidget;
 import Color.Float;
 import Math.Vec;
 import Artifact.Composition.Abstract;
-import Artifact.Render.IRenderer;
 
 export namespace Artifact {
 
