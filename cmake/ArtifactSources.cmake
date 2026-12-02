@@ -293,6 +293,7 @@ set(ARTIFACT_APP_MODULE_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../include/Layer/Artifact3DModelLayer.ixx"
     "${CMAKE_CURRENT_LIST_DIR}/../include/Layer/ArtifactAbstract2DLayer.ixx"
     "${CMAKE_CURRENT_LIST_DIR}/../include/Layer/ArtifactAbstractLayer.ixx"
+    "${CMAKE_CURRENT_LIST_DIR}/../include/Layer/ArtifactLayerType.ixx"
     "${CMAKE_CURRENT_LIST_DIR}/../include/Layer/ArtifactLayerPhysicsBridge.ixx"
     "${CMAKE_CURRENT_LIST_DIR}/../include/Layer/ArtifactLayerRuntimeSupport.ixx"
     "${CMAKE_CURRENT_LIST_DIR}/../include/Layer/ArtifactLayerFluidRuntimeState.ixx"

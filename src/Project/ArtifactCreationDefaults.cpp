@@ -9,7 +9,7 @@ module Artifact.Project.CreationDefaults;
 import Serialization.Registry;
 import Serialization.SchemaMigration;
 import Color.Float;
-import Artifact.Layer.Abstract;
+import Artifact.Layer.Type;
 
 
 namespace Artifact {

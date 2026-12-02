@@ -2762,6 +2762,12 @@ else()
     set_property(TARGET ArtifactAppRuntime PROPERTY CXX_MODULE_STD OFF)
 endif()
 
+set(_artifact_app_core_support_sources
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Layer/ArtifactAbstractLayerModulation.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Application/ArtifactSessionState.cpp"
+)
+list(REMOVE_ITEM APP_IMPL ${_artifact_app_core_support_sources})
+
 target_sources(ArtifactAppRuntime PRIVATE ${APP_IMPL})
 if(_artifact_module_partitions)
     target_sources(ArtifactAppRuntime PRIVATE FILE_SET artifact_module_partitions
@@ -3350,10 +3356,38 @@ foreach(_artifact_shared_compile_property IN ITEMS
     endif()
 endforeach()
 
+# Keep Core-only implementation helpers out of the application-wide object
+# target, so their compile dependencies do not include unrelated app DLLs.
+add_library(ArtifactAppCoreSupport STATIC ${_artifact_app_core_support_sources})
+set_target_properties(ArtifactAppCoreSupport PROPERTIES
+    CXX_STANDARD 23
+    CXX_STANDARD_REQUIRED ON
+    FOLDER "Artifact/Libraries"
+)
+if(ARTIFACT_CXX23_MODULE_STD_AVAILABLE AND TARGET __CMAKE::CXX23)
+    set_property(TARGET ArtifactAppCoreSupport PROPERTY CXX_MODULE_STD ON)
+else()
+    set_property(TARGET ArtifactAppCoreSupport PROPERTY CXX_MODULE_STD OFF)
+endif()
+target_link_libraries(ArtifactAppCoreSupport PRIVATE ArtifactCore)
+foreach(_artifact_shared_compile_property IN ITEMS
+    COMPILE_DEFINITIONS
+    COMPILE_OPTIONS
+    INCLUDE_DIRECTORIES)
+    get_target_property(_artifact_core_support_compile_values
+        ArtifactAppRuntime ${_artifact_shared_compile_property})
+    if(_artifact_core_support_compile_values)
+        set_property(TARGET ArtifactAppCoreSupport APPEND PROPERTY
+            ${_artifact_shared_compile_property}
+            ${_artifact_core_support_compile_values})
+    endif()
+endforeach()
+
 target_link_libraries(Artifact PRIVATE ArtifactCoreMeshImport)
 get_target_property(_artifact_shared_link_libraries Artifact LINK_LIBRARIES)
 list(REMOVE_ITEM _artifact_shared_link_libraries ArtifactAppRuntime)
 target_link_libraries(ArtifactAppRuntime PUBLIC ${_artifact_shared_link_libraries})
+target_link_libraries(ArtifactAppRuntime INTERFACE ArtifactAppCoreSupport)
 set_property(TARGET Artifact PROPERTY LINK_LIBRARIES ArtifactAppRuntime)
 
 get_target_property(_artifact_ui_test_link_options Artifact LINK_OPTIONS)
