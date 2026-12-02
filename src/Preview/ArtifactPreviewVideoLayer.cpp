@@ -7,7 +7,6 @@ import Artifact.Layer.CloneEffectSupport;
 import Artifact.Layer.Video;
 import Image.ImageF32x4_RGBA;
 import Artifact.Layer.Abstract;
-import Artifact.Composition.Abstract;
 import Color.Float;
 import Utils.Id;
 

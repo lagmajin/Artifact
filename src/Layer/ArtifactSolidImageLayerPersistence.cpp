@@ -6,7 +6,6 @@ module;
 #include <QVariant>
 
 module Artifact.Layers.SolidImage;
-import Artifact.Layer.Abstract;
 import Artifact.Layers.Abstract._2D;
 import Color.Float;
 import Property.Abstract;

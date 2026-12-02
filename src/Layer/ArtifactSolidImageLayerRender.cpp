@@ -8,7 +8,6 @@ module;
 
 module Artifact.Layers.SolidImage;
 import Artifact.Color.OCIOManager;
-import Artifact.Layer.Abstract;
 import Artifact.Layer.CloneEffectSupport;
 import Artifact.Layers.Abstract._2D;
 import Artifact.Render.IRenderer;

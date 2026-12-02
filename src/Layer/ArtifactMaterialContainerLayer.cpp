@@ -12,7 +12,6 @@ module;
 module Artifact.Layer.MaterialContainer;
 
 import Artifact.Layer.Abstract;
-import Artifact.Composition.Abstract;
 import Artifact.Render.IRenderer;
 import Color.Float;
 import Property.Abstract;
