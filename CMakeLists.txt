@@ -2704,11 +2704,15 @@ if(ARTIFACT_FRONTEND_MSVC AND ARTIFACT_COMPILER_MSVC_CL)
         "/FI${CMAKE_CURRENT_SOURCE_DIR}/../ArtifactCore/include/Compat/QtListForward.h")
 endif()
 if(ARTIFACT_BUILD_TESTS)
-    target_compile_definitions(ArtifactAppRuntime PRIVATE
+    set_property(SOURCE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/Render/ArtifactRenderQueueService.cpp"
+        APPEND PROPERTY COMPILE_DEFINITIONS
         ARTIFACT_RENDER_QUEUE_ENABLE_TEST_HOOKS=1)
 endif()
 if(WIN32 AND ARTIFACT_AGILITY_SDK_DIR)
-    target_compile_definitions(ArtifactAppRuntime PRIVATE
+    set_property(SOURCE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/AppMain.cpp"
+        APPEND PROPERTY COMPILE_DEFINITIONS
         ARTIFACT_HAS_AGILITY_SDK=1)
 endif()
 
@@ -2747,8 +2751,11 @@ set_source_files_properties(
 )
 
 if(ARTIFACT_FEATURE_COMMAND_PALETTE)
-    target_compile_definitions(Artifact PRIVATE ARTIFACT_FEATURE_COMMAND_PALETTE=1)
-    target_compile_definitions(ArtifactAppRuntime PRIVATE ARTIFACT_FEATURE_COMMAND_PALETTE=1)
+    set_property(SOURCE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/Widgets/ArtifactMainWindow.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/Widgets/ArtifactMainWindow.cpp"
+        APPEND PROPERTY COMPILE_DEFINITIONS
+        ARTIFACT_FEATURE_COMMAND_PALETTE=1)
 else()
     list(REMOVE_ITEM APP_MODULES
         "${CMAKE_CURRENT_SOURCE_DIR}/include/Widgets/CommandPalette/ArtifactCommandPaletteWidget.ixx")
