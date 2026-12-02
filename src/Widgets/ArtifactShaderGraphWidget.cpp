@@ -103,6 +103,49 @@ bool parseFloatList(const QString& text, std::vector<float>& out, int count) {
     return true;
 }
 
+bool parseFloatValues(const QString& text, float* out, int count) {
+    if (!out || count < 1 || count > 4) {
+        return false;
+    }
+    const QString normalized = QString(text).replace(QLatin1Char(','), QLatin1Char(' '));
+    const QStringList parts = normalized.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (parts.size() != count) {
+        return false;
+    }
+    for (int index = 0; index < count; ++index) {
+        bool ok = false;
+        const float value = parts[index].toFloat(&ok);
+        if (!ok || !std::isfinite(value)) {
+            return false;
+        }
+        out[index] = value;
+    }
+    return true;
+}
+
+int shaderPinDefaultLaneCount(ShaderNode::PinType type) {
+    using PinType = ShaderNode::PinType;
+    switch (type) {
+        case PinType::Float: return 1;
+        case PinType::Vector2: return 2;
+        case PinType::Vector3: return 3;
+        case PinType::Vector4: return 4;
+        default: return 0;
+    }
+}
+
+QString shaderPinDefaultText(const ShaderNode::Pin* pin) {
+    if (!pin || !pin->hasDefaultValue) {
+        return {};
+    }
+    QStringList components;
+    const int laneCount = shaderPinDefaultLaneCount(pin->type);
+    for (int lane = 0; lane < laneCount; ++lane) {
+        components.push_back(QString::number(pin->defaultValue[lane], 'g', 4));
+    }
+    return components.join(QLatin1Char(' '));
+}
+
 ArtifactCompositionEditor* findActiveCompositionEditor(QWidget* origin) {
     QWidget* window = origin ? origin->window() : nullptr;
     if (!window) {
@@ -184,6 +227,8 @@ public:
     QString title;
     QString summary;
     std::function<void()> positionChanged;
+    std::function<void(const QString&)> socketDefaultChanged;
+    QWidget* dialogParent = nullptr;
 
     ShaderGraphNodeItem(ShaderNode::ShaderNodeBase* backendNode,
                         ShaderGraphNodeKind nodeKind,
@@ -192,6 +237,7 @@ public:
         setFlag(ItemIsMovable);
         setFlag(ItemIsSelectable);
         setFlag(ItemSendsGeometryChanges);
+        setToolTip(QStringLiteral("Double-click a numeric input row to edit its default. Enter 'inherit' to clear it."));
         refreshRect();
     }
 
@@ -259,13 +305,18 @@ public:
         painter->setFont(smallFont);
         for (int i = 0; i < inputCount(); ++i) {
             const QPointF local = mapFromScene(inputPortPos(i));
+            const ShaderNode::Pin* pin = node->inputs[static_cast<size_t>(i)].get();
             painter->setPen(QPen(QColor(20, 20, 20)));
-            painter->setBrush(shaderPortColor(node->inputs[static_cast<size_t>(i)]->type));
+            painter->setBrush(shaderPortColor(pin->type));
             painter->drawEllipse(local, kPortRadius, kPortRadius);
             painter->setPen(QColor(200, 200, 200));
+            QString label = QString::fromStdString(pin->name);
+            const QString defaultText = shaderPinDefaultText(pin);
+            if (!defaultText.isEmpty()) {
+                label += QStringLiteral(" = ") + defaultText;
+            }
             painter->drawText(QRectF(12.0f, kHeaderHeight + i * kRowHeight, kNodeWidth - 24.0f, kRowHeight),
-                              Qt::AlignLeft | Qt::AlignVCenter,
-                              QString::fromStdString(node->inputs[static_cast<size_t>(i)]->name));
+                              Qt::AlignLeft | Qt::AlignVCenter, label);
         }
         for (int i = 0; i < outputCount(); ++i) {
             const QPointF local = mapFromScene(outputPortPos(i));
@@ -284,6 +335,58 @@ public:
                                      bounds.width() - 16.0f, 14.0f),
                               Qt::AlignLeft | Qt::AlignVCenter, summary);
         }
+    }
+
+    void mouseDoubleClickEvent(QGraphicsSceneMouseEvent* event) override {
+        const int row = static_cast<int>((event->pos().y() - kHeaderHeight) / kRowHeight);
+        if (node && event->pos().x() >= 10.0 && event->pos().x() <= kNodeWidth * 0.72f &&
+            row >= 0 && row < inputCount()) {
+            ShaderNode::Pin* pin = node->inputs[static_cast<size_t>(row)].get();
+            const int laneCount = pin ? shaderPinDefaultLaneCount(pin->type) : 0;
+            if (pin && laneCount > 0) {
+                const QString initial = pin->hasDefaultValue
+                    ? shaderPinDefaultText(pin)
+                    : QStringLiteral("inherit");
+                bool accepted = false;
+                const QString value = QInputDialog::getText(
+                    dialogParent, QString::fromStdString(node->name) + QStringLiteral(" Input"),
+                    QString::fromStdString(pin->name) +
+                        QStringLiteral(" (space-separated values; current: %1; use inherit to clear):")
+                            .arg(pin->hasDefaultValue ? shaderPinDefaultText(pin)
+                                                      : QStringLiteral("inherit")),
+                    QLineEdit::Normal, initial, &accepted);
+                if (accepted) {
+                    if (value.trimmed().compare(QStringLiteral("inherit"), Qt::CaseInsensitive) == 0) {
+                        pin->hasDefaultValue = false;
+                        update();
+                        if (socketDefaultChanged) {
+                            socketDefaultChanged(QStringLiteral("Socket uses its inherited default. Apply to rebuild the material."));
+                        }
+                    } else {
+                        float values[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+                        if (!parseFloatValues(value, values, laneCount)) {
+                            if (socketDefaultChanged) {
+                                socketDefaultChanged(QStringLiteral("Socket default needs finite values matching its type."));
+                            }
+                        } else {
+                            for (int lane = 0; lane < 4; ++lane) {
+                                pin->defaultValue[lane] = lane < laneCount
+                                    ? values[lane]
+                                    : (lane == 3 ? 1.0f : 0.0f);
+                            }
+                            pin->hasDefaultValue = true;
+                            update();
+                            if (socketDefaultChanged) {
+                                socketDefaultChanged(QStringLiteral("Socket default saved. Apply to rebuild the material."));
+                            }
+                        }
+                    }
+                }
+                event->accept();
+                return;
+            }
+        }
+        QGraphicsRectItem::mouseDoubleClickEvent(event);
     }
 
     QVariant itemChange(QGraphicsItem::GraphicsItemChange change,
@@ -852,6 +955,7 @@ public:
                 continue;
             }
             auto* item = new ShaderGraphNodeItem(backend.get(), kind, titleForKind(kind));
+            item->dialogParent = owner_;
             QPointF pos(cascade * 24.0, cascade * 24.0);
             for (const auto& placed : layout) {
                 if (placed.nodeId == backend->id) {
@@ -861,6 +965,7 @@ public:
             }
             item->setPos(pos);
             item->positionChanged = [this]() { refreshEdges(); };
+            item->socketDefaultChanged = [this](const QString& message) { setStatus(message); };
             refreshSummary(item);
             scene_->addItem(item);
             items_.push_back(item);
