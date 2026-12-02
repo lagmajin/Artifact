@@ -7,7 +7,6 @@ module;
 export module Artifact.Project.Health;
 
 import Artifact.Project;
-import Artifact.Composition.Abstract;
 import Utils.Id;
 
 export namespace Artifact {
