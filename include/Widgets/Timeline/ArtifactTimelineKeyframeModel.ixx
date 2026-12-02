@@ -10,10 +10,8 @@ module;
 
 export module Artifact.Timeline.KeyframeModel;
 
-import Artifact.Service.Project;
-import Artifact.Composition.Abstract;
-import Artifact.Layer.Abstract;
 import Property.Abstract;
+import Property.Group;
 import Math.Interpolate;
 import Time.Rational;
 import Frame.Position;
