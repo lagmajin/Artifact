@@ -43,7 +43,6 @@ export module Artifact.Project.Statistics;
 
 import Artifact.Project;
 import Artifact.Composition.Abstract;
-import Artifact.Effect.Abstract;
 import Utils.Id;
 import Project.MetadataCollector;
 import Font.LicenseRegistry;
