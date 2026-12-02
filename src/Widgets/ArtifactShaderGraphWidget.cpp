@@ -132,10 +132,10 @@ ArtifactCompositionEditor* findActiveCompositionEditor(QWidget* origin) {
 } // namespace
 
 enum class ShaderGraphNodeKind {
-    Value, RGB, TexCoord, ImageTexture, Noise, Voronoi,
-    Math, MixRGB, ColorRamp, Principled, MixShader,
+    Value, RGB, TexCoord, Mapping, ImageTexture, Noise, Voronoi,
+    Math, MixRGB, ColorRamp, Principled, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
-    Invert, Gamma, HueSatVal, Luminance, MapRange, Clamp, MaterialOutput
+    Invert, Gamma, HueSatVal, Luminance, SeparateColor, MapRange, Clamp, MaterialOutput
 };
 
 struct ShaderGraphNodeDef {
@@ -149,6 +149,7 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::Value, "Input > Value", "Value", "value"},
         {ShaderGraphNodeKind::RGB, "Input > RGB", "RGB", "rgb"},
         {ShaderGraphNodeKind::TexCoord, "Input > Texture Coordinate", "Texture Coordinate", "texcoord"},
+        {ShaderGraphNodeKind::Mapping, "Vector > Mapping", "Mapping", "mapping"},
         {ShaderGraphNodeKind::Geometry, "Input > Geometry", "Geometry", "geometry"},
         {ShaderGraphNodeKind::ImageTexture, "Texture > Image Texture", "Image Texture", "image"},
         {ShaderGraphNodeKind::Noise, "Texture > Noise Texture", "Noise Texture", "noise"},
@@ -160,9 +161,11 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::Gamma, "Color > Gamma", "Gamma", "gamma"},
         {ShaderGraphNodeKind::HueSatVal, "Color > Hue Saturation Value", "Hue Saturation Value", "hsv"},
         {ShaderGraphNodeKind::Luminance, "Color > Luminance", "Luminance", "luma"},
+        {ShaderGraphNodeKind::SeparateColor, "Color > Separate Color", "Separate Color", "separatecolor"},
         {ShaderGraphNodeKind::MapRange, "Converter > Map Range", "Map Range", "maprange"},
         {ShaderGraphNodeKind::Clamp, "Converter > Clamp", "Clamp", "clamp"},
         {ShaderGraphNodeKind::Principled, "Shader > Principled BSDF", "Principled BSDF", "principled"},
+        {ShaderGraphNodeKind::Emission, "Shader > Emission", "Emission", "emission"},
         {ShaderGraphNodeKind::MixShader, "Shader > Mix Shader", "Mix Shader", "mixshader"},
         {ShaderGraphNodeKind::Fresnel, "Shader > Fresnel", "Fresnel", "fresnel"},
         {ShaderGraphNodeKind::LayerWeight, "Shader > Layer Weight", "Layer Weight", "layerweight"},
@@ -430,6 +433,7 @@ public:
             case ShaderGraphNodeKind::Value: return graph_.addNode(std::make_unique<ValueNode>(id));
             case ShaderGraphNodeKind::RGB: return graph_.addNode(std::make_unique<RGBNode>(id));
             case ShaderGraphNodeKind::TexCoord: return graph_.addNode(std::make_unique<TexCoordNode>(id));
+            case ShaderGraphNodeKind::Mapping: return graph_.addNode(std::make_unique<MappingNode>(id));
             case ShaderGraphNodeKind::ImageTexture: return graph_.addNode(std::make_unique<ImageTextureNode>(id));
             case ShaderGraphNodeKind::Noise: return graph_.addNode(std::make_unique<NoiseTextureNode>(id));
             case ShaderGraphNodeKind::Voronoi: return graph_.addNode(std::make_unique<VoronoiTextureNode>(id));
@@ -437,6 +441,7 @@ public:
             case ShaderGraphNodeKind::MixRGB: return graph_.addNode(std::make_unique<MixRGBNode>(id));
             case ShaderGraphNodeKind::ColorRamp: return graph_.addNode(std::make_unique<ColorRampNode>(id));
             case ShaderGraphNodeKind::Principled: return graph_.addNode(std::make_unique<PrincipledBSDFNode>(id));
+            case ShaderGraphNodeKind::Emission: return graph_.addNode(std::make_unique<EmissionNode>(id));
             case ShaderGraphNodeKind::MixShader: return graph_.addNode(std::make_unique<MixShaderNode>(id));
             case ShaderGraphNodeKind::Geometry: return graph_.addNode(std::make_unique<GeometryNode>(id));
             case ShaderGraphNodeKind::Fresnel: return graph_.addNode(std::make_unique<FresnelNode>(id));
@@ -448,6 +453,7 @@ public:
             case ShaderGraphNodeKind::Gamma: return graph_.addNode(std::make_unique<GammaNode>(id));
             case ShaderGraphNodeKind::HueSatVal: return graph_.addNode(std::make_unique<HueSatValNode>(id));
             case ShaderGraphNodeKind::Luminance: return graph_.addNode(std::make_unique<LuminanceNode>(id));
+            case ShaderGraphNodeKind::SeparateColor: return graph_.addNode(std::make_unique<SeparateColorNode>(id));
             case ShaderGraphNodeKind::MapRange: return graph_.addNode(std::make_unique<MapRangeNode>(id));
             case ShaderGraphNodeKind::Clamp: return graph_.addNode(std::make_unique<ClampNode>(id));
             case ShaderGraphNodeKind::MaterialOutput: return graph_.addNode(std::make_unique<MaterialOutputNode>(id));
@@ -463,6 +469,7 @@ public:
         if (dynamic_cast<ValueNode*>(node)) { kind = ShaderGraphNodeKind::Value; return true; }
         if (dynamic_cast<RGBNode*>(node)) { kind = ShaderGraphNodeKind::RGB; return true; }
         if (dynamic_cast<TexCoordNode*>(node)) { kind = ShaderGraphNodeKind::TexCoord; return true; }
+        if (dynamic_cast<MappingNode*>(node)) { kind = ShaderGraphNodeKind::Mapping; return true; }
         if (dynamic_cast<ImageTextureNode*>(node)) { kind = ShaderGraphNodeKind::ImageTexture; return true; }
         if (dynamic_cast<NoiseTextureNode*>(node)) { kind = ShaderGraphNodeKind::Noise; return true; }
         if (dynamic_cast<VoronoiTextureNode*>(node)) { kind = ShaderGraphNodeKind::Voronoi; return true; }
@@ -470,6 +477,7 @@ public:
         if (dynamic_cast<MixRGBNode*>(node)) { kind = ShaderGraphNodeKind::MixRGB; return true; }
         if (dynamic_cast<ColorRampNode*>(node)) { kind = ShaderGraphNodeKind::ColorRamp; return true; }
         if (dynamic_cast<PrincipledBSDFNode*>(node)) { kind = ShaderGraphNodeKind::Principled; return true; }
+        if (dynamic_cast<EmissionNode*>(node)) { kind = ShaderGraphNodeKind::Emission; return true; }
         if (dynamic_cast<MixShaderNode*>(node)) { kind = ShaderGraphNodeKind::MixShader; return true; }
         if (dynamic_cast<GeometryNode*>(node)) { kind = ShaderGraphNodeKind::Geometry; return true; }
         if (dynamic_cast<FresnelNode*>(node)) { kind = ShaderGraphNodeKind::Fresnel; return true; }
@@ -481,6 +489,7 @@ public:
         if (dynamic_cast<GammaNode*>(node)) { kind = ShaderGraphNodeKind::Gamma; return true; }
         if (dynamic_cast<HueSatValNode*>(node)) { kind = ShaderGraphNodeKind::HueSatVal; return true; }
         if (dynamic_cast<LuminanceNode*>(node)) { kind = ShaderGraphNodeKind::Luminance; return true; }
+        if (dynamic_cast<SeparateColorNode*>(node)) { kind = ShaderGraphNodeKind::SeparateColor; return true; }
         if (dynamic_cast<MapRangeNode*>(node)) { kind = ShaderGraphNodeKind::MapRange; return true; }
         if (dynamic_cast<ClampNode*>(node)) { kind = ShaderGraphNodeKind::Clamp; return true; }
         if (dynamic_cast<MaterialOutputNode*>(node)) { kind = ShaderGraphNodeKind::MaterialOutput; return true; }
@@ -938,6 +947,7 @@ public:
         switch (kind) {
             case ShaderGraphNodeKind::Value:
             case ShaderGraphNodeKind::RGB:
+            case ShaderGraphNodeKind::Mapping:
             case ShaderGraphNodeKind::Math:
             case ShaderGraphNodeKind::MixRGB:
             case ShaderGraphNodeKind::ColorRamp:
@@ -964,6 +974,13 @@ public:
             case ShaderGraphNodeKind::RGB: {
                 const auto* n = static_cast<const RGBNode*>(item->node);
                 text = QStringLiteral("%1,%2,%3,%4").arg(n->r, 0, 'f', 2).arg(n->g, 0, 'f', 2).arg(n->b, 0, 'f', 2).arg(n->a, 0, 'f', 2);
+                break;
+            }
+            case ShaderGraphNodeKind::Mapping: {
+                const auto* n = static_cast<const MappingNode*>(item->node);
+                text = QStringLiteral("scale %1,%2  offset %3,%4")
+                           .arg(n->scaleX, 0, 'f', 2).arg(n->scaleY, 0, 'f', 2)
+                           .arg(n->offsetX, 0, 'f', 2).arg(n->offsetY, 0, 'f', 2);
                 break;
             }
             case ShaderGraphNodeKind::Math: {
@@ -1110,6 +1127,27 @@ public:
                     n->a = values[3];
                 } else if (ok) {
                     setStatus(QStringLiteral("RGB needs 4 numbers."));
+                    return;
+                }
+                break;
+            }
+            case ShaderGraphNodeKind::Mapping: {
+                auto* n = static_cast<MappingNode*>(item->node);
+                const QString current = QStringLiteral("%1 %2 %3 %4")
+                                            .arg(n->scaleX).arg(n->scaleY)
+                                            .arg(n->offsetX).arg(n->offsetY);
+                const QString text = QInputDialog::getText(
+                    owner_, QStringLiteral("Mapping"),
+                    QStringLiteral("scaleX scaleY offsetX offsetY:"),
+                    QLineEdit::Normal, current, &ok);
+                std::vector<float> values;
+                if (ok && parseFloatList(text, values, 4)) {
+                    n->scaleX = values[0];
+                    n->scaleY = values[1];
+                    n->offsetX = values[2];
+                    n->offsetY = values[3];
+                } else if (ok) {
+                    setStatus(QStringLiteral("Mapping needs 4 finite numbers."));
                     return;
                 }
                 break;
