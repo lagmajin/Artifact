@@ -1353,6 +1353,11 @@ public:
                         selectedImage = static_cast<int>(index + 1);
                     }
                 }
+                if (selectedImage < 0 && !n->assetId.empty()) {
+                    imageChoices.push_back(QStringLiteral("Missing project image [%1]")
+                        .arg(QString::fromStdString(n->assetId)));
+                    selectedImage = static_cast<int>(imageChoices.size() - 1);
+                }
                 const QString chosen = QInputDialog::getItem(
                     owner_, QStringLiteral("Image Texture"),
                     QStringLiteral("Project image asset:"), imageChoices,
@@ -1376,6 +1381,7 @@ public:
                         if (index >= 0) {
                             n->slot = static_cast<ImageTextureNode::Slot>(index);
                             n->assetId.clear();
+                            n->srgb = true;
                         }
                     }
                 } else if (chosenIndex > 0 && chosenIndex <= images.size()) {
