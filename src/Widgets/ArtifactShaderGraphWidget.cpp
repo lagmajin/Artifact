@@ -23,6 +23,8 @@ module;
 #include <QWidget>
 #include <QPalette>
 #include <QColor>
+#include <QList>
+#include <QUuid>
 #include <QPainter>
 #include <QPen>
 #include <QBrush>
@@ -46,6 +48,8 @@ module Artifact.Widgets.ShaderGraphWidget;
 import Artifact.ShaderNode.Core;
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
+import Asset.Database;
+import AssetType;
 
 namespace Artifact {
 
@@ -1106,7 +1110,14 @@ public:
             }
             case ShaderGraphNodeKind::ImageTexture: {
                 const auto* n = static_cast<const ImageTextureNode*>(item->node);
-                text = textureSlotName(n->slot);
+                if (n->assetId.empty()) {
+                    text = QStringLiteral("slot: %1").arg(textureSlotName(n->slot));
+                } else {
+                    text = QStringLiteral("asset %1 · %2")
+                        .arg(QString::fromStdString(n->assetId).left(8))
+                        .arg(n->srgb ? QStringLiteral("sRGB")
+                                     : QStringLiteral("Linear"));
+                }
                 break;
             }
             case ShaderGraphNodeKind::MapRange: {
@@ -1326,18 +1337,61 @@ public:
             }
             case ShaderGraphNodeKind::ImageTexture: {
                 auto* n = static_cast<ImageTextureNode*>(item->node);
-                const QStringList textureSlots = {QStringLiteral("BaseColor"), QStringLiteral("Opacity"),
-                                           QStringLiteral("Emission"),
-                                           QStringLiteral("MetallicRoughness"),
-                                           QStringLiteral("Normal"), QStringLiteral("Occlusion")};
-                const QString chosen = QInputDialog::getItem(owner_, QStringLiteral("Image Texture"),
-                                                             QStringLiteral("Texture slot:"),
-                                                             textureSlots, static_cast<int>(n->slot),
-                                                             false, &ok);
-                if (ok) {
-                    const int index = textureSlots.indexOf(chosen);
-                    if (index >= 0) {
-                        n->slot = static_cast<ImageTextureNode::Slot>(index);
+                const QList<ArtifactCore::AssetInfo> images =
+                    ArtifactCore::AssetDatabase::instance().findAssetsByType(
+                        ArtifactCore::AssetType::Image);
+                QStringList imageChoices = {
+                    QStringLiteral("Use bound material slot…")};
+                int selectedImage = n->assetId.empty() ? 0 : -1;
+                for (qsizetype index = 0; index < images.size(); ++index) {
+                    const ArtifactCore::AssetInfo& asset = images.at(index);
+                    const QString id = asset.id.toString(QUuid::WithoutBraces);
+                    imageChoices.push_back(QStringLiteral("%1  [%2]")
+                        .arg(asset.name, id));
+                    if (id.compare(QString::fromStdString(n->assetId),
+                                   Qt::CaseInsensitive) == 0) {
+                        selectedImage = static_cast<int>(index + 1);
+                    }
+                }
+                const QString chosen = QInputDialog::getItem(
+                    owner_, QStringLiteral("Image Texture"),
+                    QStringLiteral("Project image asset:"), imageChoices,
+                    std::max(0, selectedImage), false, &ok);
+                if (!ok) {
+                    break;
+                }
+                const int chosenIndex = imageChoices.indexOf(chosen);
+                if (chosenIndex == 0) {
+                    const QStringList textureSlots = {
+                        QStringLiteral("BaseColor"), QStringLiteral("Opacity"),
+                        QStringLiteral("Emission"),
+                        QStringLiteral("MetallicRoughness"),
+                        QStringLiteral("Normal"), QStringLiteral("Occlusion")};
+                    const QString chosenSlot = QInputDialog::getItem(
+                        owner_, QStringLiteral("Image Texture"),
+                        QStringLiteral("Bound material slot:"), textureSlots,
+                        static_cast<int>(n->slot), false, &ok);
+                    if (ok) {
+                        const int index = textureSlots.indexOf(chosenSlot);
+                        if (index >= 0) {
+                            n->slot = static_cast<ImageTextureNode::Slot>(index);
+                            n->assetId.clear();
+                        }
+                    }
+                } else if (chosenIndex > 0 && chosenIndex <= images.size()) {
+                    const QStringList colorSpaces = {
+                        QStringLiteral("sRGB (color data)"),
+                        QStringLiteral("Linear (data / normal maps)")};
+                    const QString chosenColorSpace = QInputDialog::getItem(
+                        owner_, QStringLiteral("Image Texture"),
+                        QStringLiteral("Interpret image as:"), colorSpaces,
+                        n->srgb ? 0 : 1, false, &ok);
+                    if (ok) {
+                        const ArtifactCore::AssetInfo& asset =
+                            images.at(chosenIndex - 1);
+                        n->assetId = asset.id.toString(
+                            QUuid::WithoutBraces).toStdString();
+                        n->srgb = chosenColorSpace == colorSpaces.at(0);
                     }
                 }
                 break;
