@@ -8,7 +8,6 @@ import Artifact.Layer.CloneEffectSupport;
 import Artifact.Layer.Image;
 import Artifact.Layer.Text;
 import Artifact.Layer.Abstract;
-import Artifact.Composition.Abstract;
 import Color.Float;
 import Utils.Id;
 

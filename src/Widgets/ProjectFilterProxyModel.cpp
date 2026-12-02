@@ -16,7 +16,6 @@ import Artifact.Project.Cleanup;
 import Artifact.Project.Roles;
 import Artifact.Layer.Search.Query;
 import Artifact.Service.Project;
-import Artifact.Composition.Abstract;
 
 namespace Artifact {
 namespace {

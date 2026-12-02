@@ -11,7 +11,6 @@ import Artifact.Layer.CloneEffectSupport;
 import Artifact.Layer.Solid2D;
 import Artifact.Layers.SolidImage;
 import Artifact.Layer.Abstract;
-import Artifact.Composition.Abstract;
 import Color.Float;
 import Utils.Id;
 
