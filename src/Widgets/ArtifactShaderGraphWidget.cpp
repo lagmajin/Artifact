@@ -182,7 +182,7 @@ enum class ShaderGraphNodeKind {
     Value, RGB, TexCoord, Mapping, ImageTexture, Noise, Voronoi,
     Math, MixRGB, ColorRamp, Principled, Diffuse, Glossy, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
-    Invert, Gamma, HueSatVal, Luminance, SeparateColor, SeparateXYZ, MapRange, Clamp, MaterialOutput
+    Invert, Gamma, HueSatVal, Luminance, SeparateColor, SeparateXYZ, CombineXYZ, MapRange, Clamp, MaterialOutput
 };
 
 struct ShaderGraphNodeDef {
@@ -210,6 +210,7 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::Luminance, "Color > Luminance", "Luminance", "luma"},
         {ShaderGraphNodeKind::SeparateColor, "Color > Separate Color", "Separate Color", "separatecolor"},
         {ShaderGraphNodeKind::SeparateXYZ, "Vector > Separate XYZ", "Separate XYZ", "separatexyz"},
+        {ShaderGraphNodeKind::CombineXYZ, "Vector > Combine XYZ", "Combine XYZ", "combinexyz"},
         {ShaderGraphNodeKind::MapRange, "Converter > Map Range", "Map Range", "maprange"},
         {ShaderGraphNodeKind::Clamp, "Converter > Clamp", "Clamp", "clamp"},
         {ShaderGraphNodeKind::Principled, "Shader > Principled BSDF", "Principled BSDF", "principled"},
@@ -567,6 +568,7 @@ public:
             case ShaderGraphNodeKind::Luminance: return graph_.addNode(std::make_unique<LuminanceNode>(id));
             case ShaderGraphNodeKind::SeparateColor: return graph_.addNode(std::make_unique<SeparateColorNode>(id));
             case ShaderGraphNodeKind::SeparateXYZ: return graph_.addNode(std::make_unique<SeparateXYZNode>(id));
+            case ShaderGraphNodeKind::CombineXYZ: return graph_.addNode(std::make_unique<CombineXYZNode>(id));
             case ShaderGraphNodeKind::MapRange: return graph_.addNode(std::make_unique<MapRangeNode>(id));
             case ShaderGraphNodeKind::Clamp: return graph_.addNode(std::make_unique<ClampNode>(id));
             case ShaderGraphNodeKind::MaterialOutput: return graph_.addNode(std::make_unique<MaterialOutputNode>(id));
@@ -606,6 +608,7 @@ public:
         if (dynamic_cast<LuminanceNode*>(node)) { kind = ShaderGraphNodeKind::Luminance; return true; }
         if (dynamic_cast<SeparateColorNode*>(node)) { kind = ShaderGraphNodeKind::SeparateColor; return true; }
         if (dynamic_cast<SeparateXYZNode*>(node)) { kind = ShaderGraphNodeKind::SeparateXYZ; return true; }
+        if (dynamic_cast<CombineXYZNode*>(node)) { kind = ShaderGraphNodeKind::CombineXYZ; return true; }
         if (dynamic_cast<MapRangeNode*>(node)) { kind = ShaderGraphNodeKind::MapRange; return true; }
         if (dynamic_cast<ClampNode*>(node)) { kind = ShaderGraphNodeKind::Clamp; return true; }
         if (dynamic_cast<MaterialOutputNode*>(node)) { kind = ShaderGraphNodeKind::MaterialOutput; return true; }
