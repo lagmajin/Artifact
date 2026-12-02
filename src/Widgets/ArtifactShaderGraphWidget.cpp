@@ -1030,9 +1030,16 @@ public:
         }
         QAction* addStopAction = nullptr;
         QAction* removeStopAction = nullptr;
+        QAction* activeOutputAction = nullptr;
         if (item->kind == ShaderGraphNodeKind::ColorRamp) {
             addStopAction = menu.addAction(QStringLiteral("Add Ramp Stop..."));
             removeStopAction = menu.addAction(QStringLiteral("Remove Last Ramp Stop"));
+        }
+        if (item->kind == ShaderGraphNodeKind::MaterialOutput) {
+            const auto* output = dynamic_cast<const ShaderNode::MaterialOutputNode*>(item->node);
+            activeOutputAction = menu.addAction(QStringLiteral("Set Active Output"));
+            activeOutputAction->setCheckable(true);
+            activeOutputAction->setChecked(output && output->active);
         }
         menu.addSeparator();
         QAction* deleteAction = menu.addAction(QStringLiteral("Delete Node"));
@@ -1046,6 +1053,18 @@ public:
             editRampAddStop(item);
         } else if (removeStopAction && chosen == removeStopAction) {
             editRampRemoveStop(item);
+        } else if (activeOutputAction && chosen == activeOutputAction) {
+            for (const auto& backend : graph_.nodes) {
+                if (auto* output = dynamic_cast<ShaderNode::MaterialOutputNode*>(backend.get())) {
+                    output->active = output == item->node;
+                }
+            }
+            for (ShaderGraphNodeItem* outputItem : items_) {
+                if (outputItem && outputItem->kind == ShaderGraphNodeKind::MaterialOutput) {
+                    refreshSummary(outputItem);
+                }
+            }
+            setStatus(QStringLiteral("Active output changed. Apply to rebuild the material."));
         } else if (chosen == deleteAction) {
             deleteNodeItem(item);
             setStatus(QStringLiteral("Deleted. Apply to rebuild the material."));
@@ -1075,6 +1094,13 @@ public:
         using namespace ShaderNode;
         QString text;
         switch (item->kind) {
+            case ShaderGraphNodeKind::MaterialOutput: {
+                const auto* n = static_cast<const MaterialOutputNode*>(item->node);
+                if (n->active) {
+                    text = QStringLiteral("Active output");
+                }
+                break;
+            }
             case ShaderGraphNodeKind::Value: {
                 const auto* n = static_cast<const ValueNode*>(item->node);
                 text = QStringLiteral("v=%1").arg(n->value, 0, 'f', 3);
