@@ -2102,6 +2102,7 @@ public:
             case ShaderGraphNodeKind::ColorRamp:
             case ShaderGraphNodeKind::ImageTexture:
             case ShaderGraphNodeKind::MapRange:
+            case ShaderGraphNodeKind::SeparateColor:
             case ShaderGraphNodeKind::VectorMath:
                 return true;
             default:
@@ -2131,6 +2132,15 @@ public:
             case ShaderGraphNodeKind::RGB: {
                 const auto* n = static_cast<const RGBNode*>(item->node);
                 text = QStringLiteral("%1,%2,%3,%4").arg(n->r, 0, 'f', 2).arg(n->g, 0, 'f', 2).arg(n->b, 0, 'f', 2).arg(n->a, 0, 'f', 2);
+                break;
+            }
+            case ShaderGraphNodeKind::SeparateColor: {
+                const auto* n = static_cast<const SeparateColorNode*>(item->node);
+                text = n->mode == SeparateColorNode::Mode::HSV
+                    ? QStringLiteral("HSV")
+                    : n->mode == SeparateColorNode::Mode::HSL
+                        ? QStringLiteral("HSL")
+                        : QStringLiteral("RGB");
                 break;
             }
             case ShaderGraphNodeKind::Mapping: {
@@ -2290,6 +2300,42 @@ public:
         using namespace ShaderNode;
         bool ok = false;
         switch (item->kind) {
+            case ShaderGraphNodeKind::SeparateColor: {
+                auto* n = static_cast<SeparateColorNode*>(item->node);
+                const QStringList modes = {
+                    QStringLiteral("RGB"), QStringLiteral("HSV"),
+                    QStringLiteral("HSL")};
+                const QString chosen = QInputDialog::getItem(
+                    owner_, QStringLiteral("Separate Color"),
+                    QStringLiteral("Mode:"), modes,
+                    static_cast<int>(n->mode), false, &ok);
+                if (!ok) {
+                    return;
+                }
+                const int modeIndex = modes.indexOf(chosen);
+                if (modeIndex < 0 || modeIndex == static_cast<int>(n->mode)) {
+                    break;
+                }
+
+                const std::string nodeId = n->id;
+                const auto layout = exportLayout();
+                if (!graph_.setSeparateColorMode(
+                        n, static_cast<SeparateColorNode::Mode>(modeIndex))) {
+                    setStatus(QStringLiteral("Could not change Separate Color mode."));
+                    return;
+                }
+                rebuildFromBackend(layout);
+                for (ShaderGraphNodeItem* rebuiltItem : items_) {
+                    if (rebuiltItem && rebuiltItem->node &&
+                        rebuiltItem->node->id == nodeId) {
+                        rebuiltItem->setSelected(true);
+                        break;
+                    }
+                }
+                setStatus(QStringLiteral(
+                    "Changed Separate Color mode; output links keep their channel positions. Apply to rebuild the material."));
+                return;
+            }
             case ShaderGraphNodeKind::VectorMath: {
                 auto* n = static_cast<VectorMathNode*>(item->node);
                 QStringList operations;
