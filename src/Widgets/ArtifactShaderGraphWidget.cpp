@@ -196,7 +196,8 @@ enum class ShaderGraphNodeKind {
     Value, RGB, TexCoord, Mapping, ImageTexture, Noise, Voronoi,
     Math, MixRGB, ColorRamp, Principled, Diffuse, Glossy, Glass, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
-    Invert, Gamma, HueSatVal, Luminance, SeparateColor, SeparateXYZ, CombineXYZ,
+    Invert, Gamma, HueSatVal, Luminance, SeparateColor, CombineColor,
+    SeparateXYZ, CombineXYZ,
     VectorMath,
     Vector3Scale, Vector3Dot, Vector3Cross, Vector3Distance,
     Vector3Length, Vector3Normalize, MapRange, Clamp, MaterialOutput
@@ -226,6 +227,7 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::HueSatVal, "Color > Hue Saturation Value", "Hue Saturation Value", "hsv"},
         {ShaderGraphNodeKind::Luminance, "Color > Luminance", "Luminance", "luma"},
         {ShaderGraphNodeKind::SeparateColor, "Color > Separate Color", "Separate Color", "separatecolor"},
+        {ShaderGraphNodeKind::CombineColor, "Color > Combine Color", "Combine Color", "combinecolor"},
         {ShaderGraphNodeKind::SeparateXYZ, "Vector > Separate XYZ", "Separate XYZ", "separatexyz"},
         {ShaderGraphNodeKind::CombineXYZ, "Vector > Combine XYZ", "Combine XYZ", "combinexyz"},
         {ShaderGraphNodeKind::VectorMath, "Vector > Vector Math", "Vector Math", "vectormath"},
@@ -1082,6 +1084,7 @@ public:
             case ShaderGraphNodeKind::HueSatVal: return graph_.addNode(std::make_unique<HueSatValNode>(id));
             case ShaderGraphNodeKind::Luminance: return graph_.addNode(std::make_unique<LuminanceNode>(id));
             case ShaderGraphNodeKind::SeparateColor: return graph_.addNode(std::make_unique<SeparateColorNode>(id));
+            case ShaderGraphNodeKind::CombineColor: return graph_.addNode(std::make_unique<CombineColorNode>(id));
             case ShaderGraphNodeKind::SeparateXYZ: return graph_.addNode(std::make_unique<SeparateXYZNode>(id));
             case ShaderGraphNodeKind::CombineXYZ: return graph_.addNode(std::make_unique<CombineXYZNode>(id));
             case ShaderGraphNodeKind::VectorMath: return graph_.addNode(std::make_unique<VectorMathNode>(id));
@@ -1130,6 +1133,7 @@ public:
         if (dynamic_cast<HueSatValNode*>(node)) { kind = ShaderGraphNodeKind::HueSatVal; return true; }
         if (dynamic_cast<LuminanceNode*>(node)) { kind = ShaderGraphNodeKind::Luminance; return true; }
         if (dynamic_cast<SeparateColorNode*>(node)) { kind = ShaderGraphNodeKind::SeparateColor; return true; }
+        if (dynamic_cast<CombineColorNode*>(node)) { kind = ShaderGraphNodeKind::CombineColor; return true; }
         if (dynamic_cast<SeparateXYZNode*>(node)) { kind = ShaderGraphNodeKind::SeparateXYZ; return true; }
         if (dynamic_cast<CombineXYZNode*>(node)) { kind = ShaderGraphNodeKind::CombineXYZ; return true; }
         if (dynamic_cast<VectorMathNode*>(node)) { kind = ShaderGraphNodeKind::VectorMath; return true; }
@@ -2103,6 +2107,7 @@ public:
             case ShaderGraphNodeKind::ImageTexture:
             case ShaderGraphNodeKind::MapRange:
             case ShaderGraphNodeKind::SeparateColor:
+            case ShaderGraphNodeKind::CombineColor:
             case ShaderGraphNodeKind::VectorMath:
                 return true;
             default:
@@ -2139,6 +2144,15 @@ public:
                 text = n->mode == SeparateColorNode::Mode::HSV
                     ? QStringLiteral("HSV")
                     : n->mode == SeparateColorNode::Mode::HSL
+                        ? QStringLiteral("HSL")
+                        : QStringLiteral("RGB");
+                break;
+            }
+            case ShaderGraphNodeKind::CombineColor: {
+                const auto* n = static_cast<const CombineColorNode*>(item->node);
+                text = n->mode == CombineColorNode::Mode::HSV
+                    ? QStringLiteral("HSV")
+                    : n->mode == CombineColorNode::Mode::HSL
                         ? QStringLiteral("HSL")
                         : QStringLiteral("RGB");
                 break;
@@ -2334,6 +2348,42 @@ public:
                 }
                 setStatus(QStringLiteral(
                     "Changed Separate Color mode; output links keep their channel positions. Apply to rebuild the material."));
+                return;
+            }
+            case ShaderGraphNodeKind::CombineColor: {
+                auto* n = static_cast<CombineColorNode*>(item->node);
+                const QStringList modes = {
+                    QStringLiteral("RGB"), QStringLiteral("HSV"),
+                    QStringLiteral("HSL")};
+                const QString chosen = QInputDialog::getItem(
+                    owner_, QStringLiteral("Combine Color"),
+                    QStringLiteral("Mode:"), modes,
+                    static_cast<int>(n->mode), false, &ok);
+                if (!ok) {
+                    return;
+                }
+                const int modeIndex = modes.indexOf(chosen);
+                if (modeIndex < 0 || modeIndex == static_cast<int>(n->mode)) {
+                    break;
+                }
+
+                const std::string nodeId = n->id;
+                const auto layout = exportLayout();
+                if (!graph_.setCombineColorMode(
+                        n, static_cast<CombineColorNode::Mode>(modeIndex))) {
+                    setStatus(QStringLiteral("Could not change Combine Color mode."));
+                    return;
+                }
+                rebuildFromBackend(layout);
+                for (ShaderGraphNodeItem* rebuiltItem : items_) {
+                    if (rebuiltItem && rebuiltItem->node &&
+                        rebuiltItem->node->id == nodeId) {
+                        rebuiltItem->setSelected(true);
+                        break;
+                    }
+                }
+                setStatus(QStringLiteral(
+                    "Changed Combine Color mode; input links and defaults keep their channel positions. Apply to rebuild the material."));
                 return;
             }
             case ShaderGraphNodeKind::VectorMath: {
