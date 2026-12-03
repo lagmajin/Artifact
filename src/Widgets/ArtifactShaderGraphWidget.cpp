@@ -20,6 +20,13 @@ module;
 #include <qevent.h>
 #include <QApplication>
 #include <QClipboard>
+#include <QMimeData>
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QJsonValue>
 #include <QWidget>
 #include <QPalette>
 #include <QColor>
@@ -32,6 +39,7 @@ module;
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPointF>
+#include <QPoint>
 #include <QRectF>
 #include <QPainterPath>
 #include <QString>
@@ -483,6 +491,22 @@ public:
         }
 
         void keyPressEvent(QKeyEvent* event) override {
+            if (impl_ && !event->isAutoRepeat() &&
+                event->modifiers() == Qt::ControlModifier &&
+                event->key() == Qt::Key_C &&
+                impl_->selectedNodeCount() > 0) {
+                impl_->copySelectedNodes();
+                event->accept();
+                return;
+            }
+            if (impl_ && !event->isAutoRepeat() &&
+                event->modifiers() == Qt::ControlModifier &&
+                event->key() == Qt::Key_V &&
+                impl_->hasSelectionClipboard()) {
+                impl_->pasteSelectedNodes(impl_->sceneCenter());
+                event->accept();
+                return;
+            }
             if (impl_ && (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) &&
                 !event->isAutoRepeat()) {
                 impl_->deleteSelected();
@@ -512,7 +536,7 @@ public:
         graphView->setBackgroundBrush(QColor(30, 30, 32));
         view_ = graphView;
         layout->addWidget(view_);
-        status_ = new QLabel(QStringLiteral("Right-click: Add node / Apply. Drag from an output port to link."), parent);
+        status_ = new QLabel(QStringLiteral("Right-click: Add node / Apply. Drag from an output port to link. Ctrl+C/V: copy/paste selected nodes."), parent);
         status_->setWordWrap(true);
         status_->setMinimumHeight(28);
         QPalette statusPalette = status_->palette();
@@ -863,6 +887,14 @@ public:
         menu.addSeparator();
         QAction* copyAction = menu.addAction(QStringLiteral("Copy Graph JSON"));
         QAction* pasteAction = menu.addAction(QStringLiteral("Paste Graph JSON"));
+        QAction* copySelectionAction = nullptr;
+        if (selectedNodeCount() > 0) {
+            copySelectionAction =
+                menu.addAction(QStringLiteral("Copy Selected Nodes"));
+        }
+        QAction* pasteSelectionAction =
+            menu.addAction(QStringLiteral("Paste Nodes"));
+        pasteSelectionAction->setEnabled(hasSelectionClipboard());
         menu.addSeparator();
         QAction* clearAction = menu.addAction(QStringLiteral("Clear Graph"));
         QAction* chosen = menu.exec(globalPos);
@@ -888,6 +920,10 @@ public:
             copyGraphJson();
         } else if (chosen == pasteAction) {
             pasteGraphJson();
+        } else if (copySelectionAction && chosen == copySelectionAction) {
+            copySelectedNodes();
+        } else if (chosen == pasteSelectionAction) {
+            pasteSelectedNodes(scenePos);
         } else if (chosen == clearAction) {
             clearGraph();
         }
@@ -905,6 +941,280 @@ public:
             }
         }
         return layout;
+    }
+
+    int selectedNodeCount() const {
+        return static_cast<int>(std::count_if(
+            items_.begin(), items_.end(),
+            [](const ShaderGraphNodeItem* item) {
+                return item && item->node && item->isSelected();
+            }));
+    }
+
+    bool hasSelectionClipboard() const {
+        QClipboard* clipboard = QApplication::clipboard();
+        const QMimeData* mimeData = clipboard ? clipboard->mimeData() : nullptr;
+        return mimeData && mimeData->hasFormat(
+            QStringLiteral("application/x-artifact-shader-node-selection+json"));
+    }
+
+    QPointF sceneCenter() const {
+        return view_ ? view_->mapToScene(view_->viewport()->rect().center())
+                     : QPointF();
+    }
+
+    QPointF scenePosFromGlobal(const QPoint& globalPos) const {
+        if (!view_) {
+            return {};
+        }
+        return view_->mapToScene(view_->viewport()->mapFromGlobal(globalPos));
+    }
+
+    void copySelectedNodes() {
+        if (!owner_) {
+            return;
+        }
+        QClipboard* clipboard = QApplication::clipboard();
+        if (!clipboard) {
+            setStatus(QStringLiteral("No clipboard available."));
+            return;
+        }
+        QStringList selectedIds;
+        selectedIds.reserve(selectedNodeCount());
+        for (const ShaderGraphNodeItem* item : items_) {
+            if (item && item->node && item->isSelected()) {
+                selectedIds.push_back(QString::fromStdString(item->node->id));
+            }
+        }
+        if (selectedIds.isEmpty()) {
+            setStatus(QStringLiteral("Select nodes to copy."));
+            return;
+        }
+
+        const QByteArray source = QByteArray::fromStdString(
+            graph_.toJson(exportLayout()));
+        QJsonParseError parseError{};
+        const QJsonDocument sourceDocument =
+            QJsonDocument::fromJson(source, &parseError);
+        if (parseError.error != QJsonParseError::NoError ||
+            !sourceDocument.isObject()) {
+            setStatus(QStringLiteral("Could not serialize the selected nodes."));
+            return;
+        }
+
+        const auto isSelectedId = [&selectedIds](const QString& id) {
+            return selectedIds.contains(id);
+        };
+        QJsonObject selection = sourceDocument.object();
+        QJsonArray selectedNodes;
+        for (const QJsonValue& value :
+             selection.value(QStringLiteral("nodes")).toArray()) {
+            const QJsonObject node = value.toObject();
+            if (isSelectedId(node.value(QStringLiteral("id")).toString())) {
+                selectedNodes.push_back(node);
+            }
+        }
+        QJsonArray selectedLinks;
+        for (const QJsonValue& value :
+             selection.value(QStringLiteral("links")).toArray()) {
+            const QJsonObject link = value.toObject();
+            if (isSelectedId(link.value(QStringLiteral("from")).toString()) &&
+                isSelectedId(link.value(QStringLiteral("to")).toString())) {
+                selectedLinks.push_back(link);
+            }
+        }
+        selection[QStringLiteral("nodes")] = selectedNodes;
+        selection[QStringLiteral("links")] = selectedLinks;
+        const QByteArray selectionBytes =
+            QJsonDocument(selection).toJson(QJsonDocument::Compact);
+        auto* mimeData = new QMimeData();
+        mimeData->setData(
+            QStringLiteral("application/x-artifact-shader-node-selection+json"),
+            selectionBytes);
+        mimeData->setText(QString::fromUtf8(selectionBytes.constData(),
+                                             selectionBytes.size()));
+        clipboard->setMimeData(mimeData);
+        setStatus(QStringLiteral("Copied %1 selected node(s).")
+                      .arg(selectedNodes.size()));
+    }
+
+    void pasteSelectedNodes(const QPointF& targetCenter) {
+        if (!owner_) {
+            return;
+        }
+        QClipboard* clipboard = QApplication::clipboard();
+        const QMimeData* mimeData = clipboard ? clipboard->mimeData() : nullptr;
+        const QString selectionMime =
+            QStringLiteral("application/x-artifact-shader-node-selection+json");
+        if (!mimeData || !mimeData->hasFormat(selectionMime)) {
+            setStatus(QStringLiteral("Clipboard has no copied node selection."));
+            return;
+        }
+        const QByteArray sourceBytes = mimeData->data(selectionMime);
+        QJsonParseError parseError{};
+        const QJsonDocument sourceDocument =
+            QJsonDocument::fromJson(sourceBytes, &parseError);
+        if (parseError.error != QJsonParseError::NoError ||
+            !sourceDocument.isObject()) {
+            setStatus(QStringLiteral("Copied node selection is invalid."));
+            return;
+        }
+        const std::string sourceJson(sourceBytes.constData(),
+                                     static_cast<size_t>(sourceBytes.size()));
+        ShaderNode::NodeGraph sourceGraph;
+        const ShaderNode::MaterialGraphLoadResult sourceLoad =
+            sourceGraph.fromJson(sourceJson);
+        if (!sourceLoad.ok) {
+            setStatus(QString::fromStdString(sourceLoad.error));
+            return;
+        }
+
+        const QByteArray targetBytes = QByteArray::fromStdString(
+            graph_.toJson(exportLayout()));
+        QJsonParseError targetParseError{};
+        const QJsonDocument targetDocument =
+            QJsonDocument::fromJson(targetBytes, &targetParseError);
+        if (targetParseError.error != QJsonParseError::NoError ||
+            !targetDocument.isObject()) {
+            setStatus(QStringLiteral("Could not serialize the current graph."));
+            return;
+        }
+
+        QJsonObject merged = targetDocument.object();
+        QJsonArray mergedNodes = merged.value(QStringLiteral("nodes")).toArray();
+        QJsonArray mergedLinks = merged.value(QStringLiteral("links")).toArray();
+        const QJsonArray sourceNodes =
+            sourceDocument.object().value(QStringLiteral("nodes")).toArray();
+        const QJsonArray sourceLinks =
+            sourceDocument.object().value(QStringLiteral("links")).toArray();
+        if (sourceNodes.isEmpty()) {
+            setStatus(QStringLiteral("Copied node selection is empty."));
+            return;
+        }
+
+        double minX = 0.0;
+        double minY = 0.0;
+        double maxX = 0.0;
+        double maxY = 0.0;
+        bool hasPosition = false;
+        for (const QJsonValue& value : sourceNodes) {
+            const QJsonObject node = value.toObject();
+            const double rawX = node.value(QStringLiteral("x")).toDouble(0.0);
+            const double rawY = node.value(QStringLiteral("y")).toDouble(0.0);
+            const double x = std::isfinite(rawX) ? rawX : 0.0;
+            const double y = std::isfinite(rawY) ? rawY : 0.0;
+            if (!hasPosition) {
+                minX = maxX = x;
+                minY = maxY = y;
+                hasPosition = true;
+            } else {
+                minX = std::min(minX, x);
+                minY = std::min(minY, y);
+                maxX = std::max(maxX, x);
+                maxY = std::max(maxY, y);
+            }
+        }
+        const QPointF offset(targetCenter.x() - (minX + maxX) * 0.5,
+                             targetCenter.y() - (minY + maxY) * 0.5);
+
+        QStringList oldIds;
+        QStringList pastedIds;
+        oldIds.reserve(sourceNodes.size());
+        pastedIds.reserve(sourceNodes.size());
+        for (const QJsonValue& value : sourceNodes) {
+            QJsonObject node = value.toObject();
+            const QString oldId = node.value(QStringLiteral("id")).toString();
+            const QString newId = QUuid::createUuid().toString(
+                QUuid::WithoutBraces);
+            oldIds.push_back(oldId);
+            pastedIds.push_back(newId);
+            node[QStringLiteral("id")] = newId;
+            const double rawX = node.value(QStringLiteral("x")).toDouble(0.0);
+            const double rawY = node.value(QStringLiteral("y")).toDouble(0.0);
+            node[QStringLiteral("x")] =
+                (std::isfinite(rawX) ? rawX : 0.0) + offset.x();
+            node[QStringLiteral("y")] =
+                (std::isfinite(rawY) ? rawY : 0.0) + offset.y();
+
+            mergedNodes.push_back(node);
+        }
+        const auto remapId = [&oldIds, &pastedIds](const QString& id) {
+            const qsizetype index = oldIds.indexOf(id);
+            return index >= 0 ? pastedIds.at(index) : id;
+        };
+        for (const QJsonValue& value : sourceLinks) {
+            QJsonObject link = value.toObject();
+            link[QStringLiteral("from")] =
+                remapId(link.value(QStringLiteral("from")).toString());
+            link[QStringLiteral("to")] =
+                remapId(link.value(QStringLiteral("to")).toString());
+            mergedLinks.push_back(link);
+        }
+        QString firstOutputId;
+        QString firstActiveOutputId;
+        int outputCount = 0;
+        int activeOutputCount = 0;
+        for (const QJsonValue& value : mergedNodes) {
+            const QJsonObject node = value.toObject();
+            if (node.value(QStringLiteral("type")).toString() !=
+                QStringLiteral("MaterialOutput")) {
+                continue;
+            }
+            const QString id = node.value(QStringLiteral("id")).toString();
+            if (outputCount == 0) {
+                firstOutputId = id;
+            }
+            ++outputCount;
+            if (node.value(QStringLiteral("params")).toObject()
+                    .value(QStringLiteral("active")).toBool()) {
+                if (activeOutputCount == 0) {
+                    firstActiveOutputId = id;
+                }
+                ++activeOutputCount;
+            }
+        }
+        if (outputCount > 1) {
+            const QString selectedOutputId =
+                activeOutputCount > 0 ? firstActiveOutputId : firstOutputId;
+            for (qsizetype i = 0; i < mergedNodes.size(); ++i) {
+                QJsonObject node = mergedNodes.at(i).toObject();
+                if (node.value(QStringLiteral("type")).toString() !=
+                    QStringLiteral("MaterialOutput")) {
+                    continue;
+                }
+                QJsonObject params =
+                    node.value(QStringLiteral("params")).toObject();
+                params[QStringLiteral("active")] =
+                    node.value(QStringLiteral("id")).toString() ==
+                    selectedOutputId;
+                node[QStringLiteral("params")] = params;
+                mergedNodes.replace(i, node);
+            }
+        }
+        merged[QStringLiteral("nodes")] = mergedNodes;
+        merged[QStringLiteral("links")] = mergedLinks;
+        const QByteArray mergedBytes =
+            QJsonDocument(merged).toJson(QJsonDocument::Compact);
+        const std::string mergedJson(mergedBytes.constData(),
+                                     static_cast<size_t>(mergedBytes.size()));
+        const ShaderNode::MaterialGraphLoadResult mergedLoad =
+            graph_.fromJson(mergedJson);
+        if (!mergedLoad.ok) {
+            setStatus(QString::fromStdString(mergedLoad.error));
+            return;
+        }
+        rebuildFromBackend(mergedLoad.layout);
+        for (ShaderGraphNodeItem* item : items_) {
+            if (item && item->node) {
+                const QString id = QString::fromStdString(item->node->id);
+                item->setSelected(pastedIds.contains(id));
+            }
+        }
+        if (view_) {
+            view_->setFocus(Qt::ShortcutFocusReason);
+        }
+        setStatus(QStringLiteral("Pasted %1 node(s). Apply to rebuild the material.")
+                      .arg(sourceNodes.size()));
     }
 
     void copyGraphJson() {
@@ -1053,6 +1363,14 @@ public:
             activeOutputAction->setCheckable(true);
             activeOutputAction->setChecked(output && output->active);
         }
+        QAction* copySelectionAction = nullptr;
+        if (selectedNodeCount() > 0) {
+            copySelectionAction =
+                menu.addAction(QStringLiteral("Copy Selected Nodes"));
+        }
+        QAction* pasteSelectionAction =
+            menu.addAction(QStringLiteral("Paste Nodes"));
+        pasteSelectionAction->setEnabled(hasSelectionClipboard());
         menu.addSeparator();
         QAction* deleteAction = menu.addAction(QStringLiteral("Delete Node"));
         QAction* chosen = menu.exec(globalPos);
@@ -1061,6 +1379,10 @@ public:
         }
         if (editAction && chosen == editAction) {
             editNodeParameters(item);
+        } else if (copySelectionAction && chosen == copySelectionAction) {
+            copySelectedNodes();
+        } else if (chosen == pasteSelectionAction) {
+            pasteSelectedNodes(scenePosFromGlobal(globalPos));
         } else if (addStopAction && chosen == addStopAction) {
             editRampAddStop(item);
         } else if (removeStopAction && chosen == removeStopAction) {
