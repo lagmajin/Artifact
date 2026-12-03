@@ -193,7 +193,7 @@ ArtifactCompositionEditor* findActiveCompositionEditor(QWidget* origin) {
 } // namespace
 
 enum class ShaderGraphNodeKind {
-    Value, RGB, TexCoord, Mapping, ImageTexture, Noise, Voronoi, Checker,
+    Value, RGB, TexCoord, Mapping, ImageTexture, Noise, Voronoi, Checker, Gradient,
     Math, MixRGB, ColorRamp, Principled, Diffuse, Glossy, Glass, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
     Invert, Gamma, HueSatVal, Luminance, SeparateColor, CombineColor,
@@ -220,6 +220,7 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::Noise, "Texture > Noise Texture", "Noise Texture", "noise"},
         {ShaderGraphNodeKind::Voronoi, "Texture > Voronoi Texture", "Voronoi Texture", "voronoi"},
         {ShaderGraphNodeKind::Checker, "Texture > Checker Texture", "Checker Texture", "checker"},
+        {ShaderGraphNodeKind::Gradient, "Texture > Gradient Texture", "Gradient Texture", "gradient"},
         {ShaderGraphNodeKind::Math, "Converter > Math", "Math", "math"},
         {ShaderGraphNodeKind::MixRGB, "Color > Mix", "Mix", "mix"},
         {ShaderGraphNodeKind::ColorRamp, "Color > Color Ramp", "Color Ramp", "ramp"},
@@ -1066,6 +1067,7 @@ public:
             case ShaderGraphNodeKind::Noise: return graph_.addNode(std::make_unique<NoiseTextureNode>(id));
             case ShaderGraphNodeKind::Voronoi: return graph_.addNode(std::make_unique<VoronoiTextureNode>(id));
             case ShaderGraphNodeKind::Checker: return graph_.addNode(std::make_unique<CheckerTextureNode>(id));
+            case ShaderGraphNodeKind::Gradient: return graph_.addNode(std::make_unique<GradientTextureNode>(id));
             case ShaderGraphNodeKind::Math: return graph_.addNode(std::make_unique<MathNode>(id));
             case ShaderGraphNodeKind::MixRGB: return graph_.addNode(std::make_unique<MixRGBNode>(id));
             case ShaderGraphNodeKind::ColorRamp: return graph_.addNode(std::make_unique<ColorRampNode>(id));
@@ -1116,6 +1118,7 @@ public:
         if (dynamic_cast<NoiseTextureNode*>(node)) { kind = ShaderGraphNodeKind::Noise; return true; }
         if (dynamic_cast<VoronoiTextureNode*>(node)) { kind = ShaderGraphNodeKind::Voronoi; return true; }
         if (dynamic_cast<CheckerTextureNode*>(node)) { kind = ShaderGraphNodeKind::Checker; return true; }
+        if (dynamic_cast<GradientTextureNode*>(node)) { kind = ShaderGraphNodeKind::Gradient; return true; }
         if (dynamic_cast<MathNode*>(node)) { kind = ShaderGraphNodeKind::Math; return true; }
         if (dynamic_cast<MixRGBNode*>(node)) { kind = ShaderGraphNodeKind::MixRGB; return true; }
         if (dynamic_cast<ColorRampNode*>(node)) { kind = ShaderGraphNodeKind::ColorRamp; return true; }
@@ -2592,6 +2595,26 @@ public:
                     const int index = interps.indexOf(chosen);
                     if (index >= 0) {
                         n->interp = static_cast<ColorRampNode::Interp>(index);
+                    }
+                }
+                break;
+            }
+            case ShaderGraphNodeKind::Gradient: {
+                auto* n = static_cast<GradientTextureNode*>(item->node);
+                const QStringList types = {
+                    QStringLiteral("Linear"), QStringLiteral("Quadratic"),
+                    QStringLiteral("Easing"), QStringLiteral("Diagonal"),
+                    QStringLiteral("Radial"), QStringLiteral("Quadratic Sphere"),
+                    QStringLiteral("Spherical")};
+                const QString chosen = QInputDialog::getItem(
+                    owner_, QStringLiteral("Gradient Texture"),
+                    QStringLiteral("Gradient type:"), types,
+                    static_cast<int>(n->gradientType), false, &ok);
+                if (ok) {
+                    const int index = types.indexOf(chosen);
+                    if (index >= 0) {
+                        n->gradientType =
+                            static_cast<GradientTextureNode::Type>(index);
                     }
                 }
                 break;
