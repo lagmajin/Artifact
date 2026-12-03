@@ -193,7 +193,7 @@ ArtifactCompositionEditor* findActiveCompositionEditor(QWidget* origin) {
 } // namespace
 
 enum class ShaderGraphNodeKind {
-    Value, RGB, TexCoord, Mapping, ImageTexture, Noise, Voronoi,
+    Value, RGB, TexCoord, Mapping, ImageTexture, Noise, Voronoi, Checker,
     Math, MixRGB, ColorRamp, Principled, Diffuse, Glossy, Glass, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
     Invert, Gamma, HueSatVal, Luminance, SeparateColor, CombineColor,
@@ -219,6 +219,7 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::ImageTexture, "Texture > Image Texture", "Image Texture", "image"},
         {ShaderGraphNodeKind::Noise, "Texture > Noise Texture", "Noise Texture", "noise"},
         {ShaderGraphNodeKind::Voronoi, "Texture > Voronoi Texture", "Voronoi Texture", "voronoi"},
+        {ShaderGraphNodeKind::Checker, "Texture > Checker Texture", "Checker Texture", "checker"},
         {ShaderGraphNodeKind::Math, "Converter > Math", "Math", "math"},
         {ShaderGraphNodeKind::MixRGB, "Color > Mix", "Mix", "mix"},
         {ShaderGraphNodeKind::ColorRamp, "Color > Color Ramp", "Color Ramp", "ramp"},
@@ -1064,6 +1065,7 @@ public:
             case ShaderGraphNodeKind::ImageTexture: return graph_.addNode(std::make_unique<ImageTextureNode>(id));
             case ShaderGraphNodeKind::Noise: return graph_.addNode(std::make_unique<NoiseTextureNode>(id));
             case ShaderGraphNodeKind::Voronoi: return graph_.addNode(std::make_unique<VoronoiTextureNode>(id));
+            case ShaderGraphNodeKind::Checker: return graph_.addNode(std::make_unique<CheckerTextureNode>(id));
             case ShaderGraphNodeKind::Math: return graph_.addNode(std::make_unique<MathNode>(id));
             case ShaderGraphNodeKind::MixRGB: return graph_.addNode(std::make_unique<MixRGBNode>(id));
             case ShaderGraphNodeKind::ColorRamp: return graph_.addNode(std::make_unique<ColorRampNode>(id));
@@ -1113,6 +1115,7 @@ public:
         if (dynamic_cast<ImageTextureNode*>(node)) { kind = ShaderGraphNodeKind::ImageTexture; return true; }
         if (dynamic_cast<NoiseTextureNode*>(node)) { kind = ShaderGraphNodeKind::Noise; return true; }
         if (dynamic_cast<VoronoiTextureNode*>(node)) { kind = ShaderGraphNodeKind::Voronoi; return true; }
+        if (dynamic_cast<CheckerTextureNode*>(node)) { kind = ShaderGraphNodeKind::Checker; return true; }
         if (dynamic_cast<MathNode*>(node)) { kind = ShaderGraphNodeKind::Math; return true; }
         if (dynamic_cast<MixRGBNode*>(node)) { kind = ShaderGraphNodeKind::MixRGB; return true; }
         if (dynamic_cast<ColorRampNode*>(node)) { kind = ShaderGraphNodeKind::ColorRamp; return true; }
