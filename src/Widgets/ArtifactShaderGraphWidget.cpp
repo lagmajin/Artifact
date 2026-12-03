@@ -39,6 +39,8 @@ module;
 #include <QFont>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QWheelEvent>
+#include <QScrollBar>
 #include <QPointF>
 #include <QPoint>
 #include <QRectF>
@@ -519,6 +521,22 @@ public:
         GraphView(QGraphicsScene* scene, Impl* impl, QWidget* parent = nullptr)
             : QGraphicsView(scene, parent), impl_(impl) {}
 
+    private:
+        bool spaceDown_ = false;
+        bool panning_ = false;
+        Qt::MouseButton panButton_ = Qt::NoButton;
+        QPoint lastPanPosition_;
+
+        void beginPan(QMouseEvent* event) {
+            panning_ = true;
+            panButton_ = event->button();
+            lastPanPosition_ = event->position().toPoint();
+            viewport()->setCursor(Qt::ClosedHandCursor);
+            event->accept();
+        }
+
+    public:
+
         bool event(QEvent* event) override {
             if (impl_ && event->type() == QEvent::ShortcutOverride) {
                 const auto* keyEvent = static_cast<const QKeyEvent*>(event);
@@ -541,6 +559,11 @@ public:
         }
 
         void mousePressEvent(QMouseEvent* event) override {
+            if (event->button() == Qt::MiddleButton ||
+                (event->button() == Qt::LeftButton && spaceDown_)) {
+                beginPan(event);
+                return;
+            }
             if (impl_ && event->button() == Qt::LeftButton) {
                 const QPointF scenePos = mapToScene(event->position().toPoint());
                 impl_->beginPointerEdit(scenePos);
@@ -552,6 +575,13 @@ public:
         }
 
         void mouseReleaseEvent(QMouseEvent* event) override {
+            if (panning_ && event->button() == panButton_) {
+                panning_ = false;
+                panButton_ = Qt::NoButton;
+                viewport()->unsetCursor();
+                event->accept();
+                return;
+            }
             QGraphicsView::mouseReleaseEvent(event);
             if (impl_ && event->button() == Qt::LeftButton) {
                 impl_->finishPointerEdit();
@@ -569,6 +599,17 @@ public:
         }
 
         void mouseMoveEvent(QMouseEvent* event) override {
+            if (panning_) {
+                const QPoint position = event->position().toPoint();
+                const QPoint delta = position - lastPanPosition_;
+                horizontalScrollBar()->setValue(
+                    horizontalScrollBar()->value() - delta.x());
+                verticalScrollBar()->setValue(
+                    verticalScrollBar()->value() - delta.y());
+                lastPanPosition_ = position;
+                event->accept();
+                return;
+            }
             if (impl_) {
                 impl_->handleMouseMove(mapToScene(event->position().toPoint()));
             }
@@ -584,7 +625,43 @@ public:
             QGraphicsView::contextMenuEvent(event);
         }
 
+        void wheelEvent(QWheelEvent* event) override {
+            if (event->modifiers() == Qt::ControlModifier &&
+                event->angleDelta().y() != 0) {
+                const qreal currentZoom = transform().m11();
+                if (currentZoom > 0.0) {
+                    const qreal steps =
+                        static_cast<qreal>(event->angleDelta().y()) / 120.0;
+                    const qreal requestedZoom = currentZoom * std::pow(1.15, steps);
+                    const qreal targetZoom = std::clamp(requestedZoom, 0.4, 2.0);
+                    scale(targetZoom / currentZoom, targetZoom / currentZoom);
+                }
+                event->accept();
+                return;
+            }
+            QGraphicsView::wheelEvent(event);
+        }
+
         void keyPressEvent(QKeyEvent* event) override {
+            if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
+                spaceDown_ = true;
+                event->accept();
+                return;
+            }
+            if (impl_ && !event->isAutoRepeat() &&
+                event->modifiers() == Qt::NoModifier &&
+                event->key() == Qt::Key_F) {
+                impl_->frameGraph(true);
+                event->accept();
+                return;
+            }
+            if (impl_ && !event->isAutoRepeat() &&
+                event->modifiers() == Qt::NoModifier &&
+                event->key() == Qt::Key_Home) {
+                impl_->frameGraph(false);
+                event->accept();
+                return;
+            }
             if (impl_ && !event->isAutoRepeat() &&
                 event->modifiers() == Qt::ControlModifier &&
                 event->key() == Qt::Key_Z && impl_->canUndoGraphEdit()) {
@@ -631,6 +708,15 @@ public:
             }
             QGraphicsView::keyPressEvent(event);
         }
+
+        void keyReleaseEvent(QKeyEvent* event) override {
+            if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
+                spaceDown_ = false;
+                event->accept();
+                return;
+            }
+            QGraphicsView::keyReleaseEvent(event);
+        }
     };
 
     void setupUi(QWidget* parent) {
@@ -644,10 +730,12 @@ public:
             QStringLiteral("Edit the Blender-style material node graph."));
         graphView->setRenderHint(QPainter::Antialiasing);
         graphView->setDragMode(QGraphicsView::RubberBandDrag);
+        graphView->setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
+        graphView->setResizeAnchor(QGraphicsView::AnchorViewCenter);
         graphView->setBackgroundBrush(QColor(30, 30, 32));
         view_ = graphView;
         layout->addWidget(view_);
-        status_ = new QLabel(QStringLiteral("Right-click: Add node / Apply. Drag from an output port to link. Ctrl+C/V: copy/paste selected nodes. Ctrl+Z / Ctrl+Shift+Z: undo / redo graph edits."), parent);
+        status_ = new QLabel(QStringLiteral("Right-click: Add node / Apply. Drag from an output port to link. Ctrl+wheel: zoom; middle-drag or Space+drag: pan. F: focus selection/output; Home: frame all. Ctrl+C/V: copy/paste; Ctrl+Z / Ctrl+Shift+Z: undo / redo."), parent);
         status_->setWordWrap(true);
         status_->setMinimumHeight(28);
         QPalette statusPalette = status_->palette();
@@ -662,6 +750,81 @@ public:
     void setStatus(const QString& text) {
         if (status_) {
             status_->setText(text);
+        }
+    }
+
+    void frameGraph(bool selectionOnly, ShaderGraphNodeItem* explicitItem = nullptr) {
+        if (!view_) {
+            return;
+        }
+        QRectF bounds;
+        bool hasBounds = false;
+        const auto addItemBounds = [&bounds, &hasBounds](
+            const ShaderGraphNodeItem* item) {
+            if (!item) {
+                return;
+            }
+            const QRectF itemBounds = item->sceneBoundingRect();
+            bounds = hasBounds ? bounds.united(itemBounds) : itemBounds;
+            hasBounds = true;
+        };
+        if (explicitItem) {
+            addItemBounds(explicitItem);
+        } else {
+            for (const ShaderGraphNodeItem* item : items_) {
+                if (!item) {
+                    continue;
+                }
+                if (!selectionOnly || item->isSelected()) {
+                    addItemBounds(item);
+                }
+            }
+        }
+        bool focusedActiveOutput = false;
+        bool framedAllFallback = false;
+        if (selectionOnly && !explicitItem && !hasBounds) {
+            for (const ShaderGraphNodeItem* item : items_) {
+                const auto* output = item
+                    ? dynamic_cast<const ShaderNode::MaterialOutputNode*>(item->node)
+                    : nullptr;
+                if (output && output->active) {
+                    addItemBounds(item);
+                    focusedActiveOutput = true;
+                    break;
+                }
+            }
+            if (!hasBounds) {
+                for (const ShaderGraphNodeItem* item : items_) {
+                    addItemBounds(item);
+                }
+                framedAllFallback = hasBounds;
+            }
+        }
+        if (!hasBounds) {
+            setStatus(QStringLiteral("There are no shader nodes to frame."));
+            return;
+        }
+
+        bounds.adjust(-56.0, -40.0, 56.0, 40.0);
+        view_->fitInView(bounds, Qt::KeepAspectRatio);
+        const qreal fittedZoom = view_->transform().m11();
+        if (fittedZoom > 0.0) {
+            const qreal boundedZoom = std::clamp(fittedZoom, 0.4, 2.0);
+            if (boundedZoom != fittedZoom) {
+                view_->scale(boundedZoom / fittedZoom, boundedZoom / fittedZoom);
+            }
+        }
+        view_->centerOn(bounds.center());
+        if (explicitItem) {
+            setStatus(QStringLiteral("Focused %1.").arg(explicitItem->title));
+        } else if (selectionOnly && selectedNodeCount() > 0) {
+            setStatus(QStringLiteral("Focused selected shader nodes."));
+        } else if (focusedActiveOutput) {
+            setStatus(QStringLiteral("Focused the active output."));
+        } else if (framedAllFallback) {
+            setStatus(QStringLiteral("Focused all shader nodes; no active output was selected."));
+        } else {
+            setStatus(QStringLiteral("Framed all shader nodes."));
         }
     }
 
@@ -1195,6 +1358,10 @@ public:
             return;
         }
         QMenu menu;
+        QAction* focusAction =
+            menu.addAction(QStringLiteral("Focus Selection / Active Output"));
+        QAction* frameAllAction = menu.addAction(QStringLiteral("Frame All Nodes"));
+        menu.addSeparator();
         QAction* undoAction = menu.addAction(QStringLiteral("Undo Graph Edit"));
         undoAction->setEnabled(canUndoGraphEdit());
         QAction* redoAction = menu.addAction(QStringLiteral("Redo Graph Edit"));
@@ -1227,6 +1394,14 @@ public:
         QAction* clearAction = menu.addAction(QStringLiteral("Clear Graph"));
         QAction* chosen = menu.exec(globalPos);
         if (!chosen) {
+            return;
+        }
+        if (chosen == focusAction) {
+            frameGraph(true);
+            return;
+        }
+        if (chosen == frameAllAction) {
+            frameGraph(false);
             return;
         }
         if (chosen == undoAction) {
@@ -1681,6 +1856,8 @@ public:
             return;
         }
         QMenu menu;
+        QAction* focusNodeAction = menu.addAction(QStringLiteral("Focus Node"));
+        menu.addSeparator();
         QAction* undoAction = menu.addAction(QStringLiteral("Undo Graph Edit"));
         undoAction->setEnabled(canUndoGraphEdit());
         QAction* redoAction = menu.addAction(QStringLiteral("Redo Graph Edit"));
@@ -1720,7 +1897,9 @@ public:
         if (!chosen) {
             return;
         }
-        if (chosen == undoAction) {
+        if (chosen == focusNodeAction) {
+            frameGraph(true, item);
+        } else if (chosen == undoAction) {
             undoGraphEdit();
         } else if (chosen == redoAction) {
             redoGraphEdit();
