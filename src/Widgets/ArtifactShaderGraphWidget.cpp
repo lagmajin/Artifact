@@ -1088,6 +1088,7 @@ public:
             case ShaderGraphNodeKind::Value:
             case ShaderGraphNodeKind::RGB:
             case ShaderGraphNodeKind::Mapping:
+            case ShaderGraphNodeKind::NormalMap:
             case ShaderGraphNodeKind::Math:
             case ShaderGraphNodeKind::MixRGB:
             case ShaderGraphNodeKind::ColorRamp:
@@ -1129,6 +1130,18 @@ public:
                            .arg(n->scaleX, 0, 'f', 2).arg(n->scaleY, 0, 'f', 2)
                            .arg(static_cast<double>(n->rotationRadians) * 57.29577951308232, 0, 'f', 1)
                            .arg(n->offsetX, 0, 'f', 2).arg(n->offsetY, 0, 'f', 2);
+                break;
+            }
+            case ShaderGraphNodeKind::NormalMap: {
+                const auto* n = static_cast<const NormalMapNode*>(item->node);
+                const QString space = n->space == NormalMapNode::Space::Object
+                    ? QStringLiteral("Object")
+                    : n->space == NormalMapNode::Space::World
+                        ? QStringLiteral("World") : QStringLiteral("Tangent");
+                const QString convention =
+                    n->convention == NormalMapNode::Convention::DirectX
+                        ? QStringLiteral("DirectX") : QStringLiteral("OpenGL");
+                text = space + QStringLiteral(" · ") + convention;
                 break;
             }
             case ShaderGraphNodeKind::Math: {
@@ -1306,6 +1319,36 @@ public:
                 } else if (ok) {
                     setStatus(QStringLiteral("Mapping needs 5 finite numbers."));
                     return;
+                }
+                break;
+            }
+            case ShaderGraphNodeKind::NormalMap: {
+                auto* n = static_cast<NormalMapNode*>(item->node);
+                const QStringList spaces = {
+                    QStringLiteral("Tangent"), QStringLiteral("Object"),
+                    QStringLiteral("World")};
+                const QStringList conventions = {
+                    QStringLiteral("OpenGL"), QStringLiteral("DirectX")};
+                const QString chosenSpace = QInputDialog::getItem(
+                    owner_, QStringLiteral("Normal Map"),
+                    QStringLiteral("Space:"), spaces,
+                    static_cast<int>(n->space), false, &ok);
+                if (!ok) {
+                    break;
+                }
+                const QString chosenConvention = QInputDialog::getItem(
+                    owner_, QStringLiteral("Normal Map"),
+                    QStringLiteral("Convention:"), conventions,
+                    static_cast<int>(n->convention), false, &ok);
+                if (ok) {
+                    const int spaceIndex = spaces.indexOf(chosenSpace);
+                    const int conventionIndex =
+                        conventions.indexOf(chosenConvention);
+                    if (spaceIndex >= 0 && conventionIndex >= 0) {
+                        n->space = static_cast<NormalMapNode::Space>(spaceIndex);
+                        n->convention = static_cast<NormalMapNode::Convention>(
+                            conventionIndex);
+                    }
                 }
                 break;
             }
