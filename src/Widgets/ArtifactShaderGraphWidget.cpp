@@ -2882,16 +2882,17 @@ public:
             setStatus(QStringLiteral("No composition editor is open."));
             return;
         }
+        const ShaderNode::MaterialGraphResult probe = graph_.compileMaterialGraph();
+        if (!probe.ok) {
+            setStatus(QStringLiteral(
+                "Graph was not applied; the stored material remains active: %1")
+                          .arg(QString::fromStdString(probe.error)));
+            return;
+        }
         const std::string json = graph_.toJson(exportLayout());
         if (!controller->setMaterialGraphJsonOnSelectedLayer(json)) {
             setStatus(QStringLiteral(
                 "Could not apply graph. Select an editable 3D model layer."));
-            return;
-        }
-        const ShaderNode::MaterialGraphResult probe = graph_.compileMaterialGraph();
-        if (!probe.ok) {
-            setStatus(QString::fromStdString(probe.error) +
-                      QStringLiteral(" (magenta fallback applies on next frame)"));
             return;
         }
         const QString warning = QString::fromStdString(probe.error);
