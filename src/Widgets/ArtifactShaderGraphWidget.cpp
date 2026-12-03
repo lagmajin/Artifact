@@ -197,6 +197,7 @@ enum class ShaderGraphNodeKind {
     Math, MixRGB, ColorRamp, Principled, Diffuse, Glossy, Glass, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
     Invert, Gamma, HueSatVal, Luminance, SeparateColor, SeparateXYZ, CombineXYZ,
+    VectorMath,
     Vector3Scale, Vector3Dot, Vector3Cross, Vector3Distance,
     Vector3Length, Vector3Normalize, MapRange, Clamp, MaterialOutput
 };
@@ -227,20 +228,7 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::SeparateColor, "Color > Separate Color", "Separate Color", "separatecolor"},
         {ShaderGraphNodeKind::SeparateXYZ, "Vector > Separate XYZ", "Separate XYZ", "separatexyz"},
         {ShaderGraphNodeKind::CombineXYZ, "Vector > Combine XYZ", "Combine XYZ", "combinexyz"},
-        {ShaderGraphNodeKind::Vector3Scale, "Vector > Vector Math > Scale", "Vector Math Scale", "vector3scale"},
-        {ShaderGraphNodeKind::Vector3Dot, "Vector > Vector Math > Dot Product", "Vector Math Dot Product", "vector3dot"},
-        {ShaderGraphNodeKind::Vector3Cross,
-         "Vector > Vector Math > Cross Product", "Vector Math Cross Product",
-         "vector3cross"},
-        {ShaderGraphNodeKind::Vector3Distance,
-         "Vector > Vector Math > Distance", "Vector Math Distance",
-         "vector3distance"},
-        {ShaderGraphNodeKind::Vector3Length,
-         "Vector > Vector Math > Length", "Vector Math Length",
-         "vector3length"},
-        {ShaderGraphNodeKind::Vector3Normalize,
-         "Vector > Vector Math > Normalize", "Vector Math Normalize",
-         "vector3normalize"},
+        {ShaderGraphNodeKind::VectorMath, "Vector > Vector Math", "Vector Math", "vectormath"},
         {ShaderGraphNodeKind::MapRange, "Converter > Map Range", "Map Range", "maprange"},
         {ShaderGraphNodeKind::Clamp, "Converter > Clamp", "Clamp", "clamp"},
         {ShaderGraphNodeKind::Principled, "Shader > Principled BSDF", "Principled BSDF", "principled"},
@@ -1096,6 +1084,7 @@ public:
             case ShaderGraphNodeKind::SeparateColor: return graph_.addNode(std::make_unique<SeparateColorNode>(id));
             case ShaderGraphNodeKind::SeparateXYZ: return graph_.addNode(std::make_unique<SeparateXYZNode>(id));
             case ShaderGraphNodeKind::CombineXYZ: return graph_.addNode(std::make_unique<CombineXYZNode>(id));
+            case ShaderGraphNodeKind::VectorMath: return graph_.addNode(std::make_unique<VectorMathNode>(id));
             case ShaderGraphNodeKind::Vector3Scale: return graph_.addNode(std::make_unique<Vector3ScaleNode>(id));
             case ShaderGraphNodeKind::Vector3Dot: return graph_.addNode(std::make_unique<Vector3DotNode>(id));
             case ShaderGraphNodeKind::Vector3Cross: return graph_.addNode(std::make_unique<Vector3CrossNode>(id));
@@ -1143,6 +1132,7 @@ public:
         if (dynamic_cast<SeparateColorNode*>(node)) { kind = ShaderGraphNodeKind::SeparateColor; return true; }
         if (dynamic_cast<SeparateXYZNode*>(node)) { kind = ShaderGraphNodeKind::SeparateXYZ; return true; }
         if (dynamic_cast<CombineXYZNode*>(node)) { kind = ShaderGraphNodeKind::CombineXYZ; return true; }
+        if (dynamic_cast<VectorMathNode*>(node)) { kind = ShaderGraphNodeKind::VectorMath; return true; }
         if (dynamic_cast<Vector3ScaleNode*>(node)) { kind = ShaderGraphNodeKind::Vector3Scale; return true; }
         if (dynamic_cast<Vector3DotNode*>(node)) { kind = ShaderGraphNodeKind::Vector3Dot; return true; }
         if (dynamic_cast<Vector3CrossNode*>(node)) { kind = ShaderGraphNodeKind::Vector3Cross; return true; }
@@ -1155,11 +1145,15 @@ public:
         return false;
     }
 
-    static QString titleForKind(ShaderGraphNodeKind kind) {
+    static QString titleForKind(ShaderGraphNodeKind kind,
+                                const ShaderNode::ShaderNodeBase* node = nullptr) {
         for (const auto& def : shaderGraphNodeDefs()) {
             if (def.kind == kind) {
                 return QString::fromUtf8(def.title);
             }
+        }
+        if (node && !node->name.empty()) {
+            return QString::fromStdString(node->name);
         }
         return QStringLiteral("Node");
     }
@@ -1918,7 +1912,8 @@ public:
             if (!kindForBackendNode(backend.get(), kind)) {
                 continue;
             }
-            auto* item = new ShaderGraphNodeItem(backend.get(), kind, titleForKind(kind));
+            auto* item = new ShaderGraphNodeItem(
+                backend.get(), kind, titleForKind(kind, backend.get()));
             item->dialogParent = owner_;
             QPointF pos(cascade * 24.0, cascade * 24.0);
             for (const auto& placed : layout) {
@@ -2058,6 +2053,23 @@ public:
         }
     }
 
+    static QString vectorMathOperationName(
+        ShaderNode::VectorMathNode::Op operation) {
+        using Op = ShaderNode::VectorMathNode::Op;
+        switch (operation) {
+            case Op::Add: return QStringLiteral("Add");
+            case Op::Subtract: return QStringLiteral("Subtract");
+            case Op::Multiply: return QStringLiteral("Multiply");
+            case Op::Scale: return QStringLiteral("Scale");
+            case Op::Dot: return QStringLiteral("Dot Product");
+            case Op::Cross: return QStringLiteral("Cross Product");
+            case Op::Distance: return QStringLiteral("Distance");
+            case Op::Length: return QStringLiteral("Length");
+            case Op::Normalize: return QStringLiteral("Normalize");
+        }
+        return QStringLiteral("Add");
+    }
+
     static bool nodeHasEditableParams(ShaderGraphNodeKind kind) {
         switch (kind) {
             case ShaderGraphNodeKind::Value:
@@ -2069,6 +2081,7 @@ public:
             case ShaderGraphNodeKind::ColorRamp:
             case ShaderGraphNodeKind::ImageTexture:
             case ShaderGraphNodeKind::MapRange:
+            case ShaderGraphNodeKind::VectorMath:
                 return true;
             default:
                 return false;
@@ -2122,6 +2135,11 @@ public:
             case ShaderGraphNodeKind::Math: {
                 const auto* n = static_cast<const MathNode*>(item->node);
                 text = mathOpName(n->op) + (n->clampResult ? QStringLiteral(" clamp") : QString());
+                break;
+            }
+            case ShaderGraphNodeKind::VectorMath: {
+                const auto* n = static_cast<const VectorMathNode*>(item->node);
+                text = vectorMathOperationName(n->operation());
                 break;
             }
             case ShaderGraphNodeKind::MixRGB: {
@@ -2251,6 +2269,51 @@ public:
         using namespace ShaderNode;
         bool ok = false;
         switch (item->kind) {
+            case ShaderGraphNodeKind::VectorMath: {
+                auto* n = static_cast<VectorMathNode*>(item->node);
+                QStringList operations;
+                for (int index = static_cast<int>(VectorMathNode::Op::Add);
+                     index <= static_cast<int>(VectorMathNode::Op::Normalize);
+                     ++index) {
+                    operations.push_back(vectorMathOperationName(
+                        static_cast<VectorMathNode::Op>(index)));
+                }
+                const QString chosen = QInputDialog::getItem(
+                    owner_, QStringLiteral("Vector Math"),
+                    QStringLiteral("Operation:"), operations,
+                    static_cast<int>(n->operation()), false, &ok);
+                if (!ok) {
+                    return;
+                }
+                const int operationIndex = operations.indexOf(chosen);
+                if (operationIndex < 0 ||
+                    operationIndex == static_cast<int>(n->operation())) {
+                    break;
+                }
+
+                const std::string nodeId = n->id;
+                const auto layout = exportLayout();
+                const size_t previousLinkCount = graph_.links.size();
+                if (!graph_.setVectorMathOperation(
+                        n, static_cast<VectorMathNode::Op>(operationIndex))) {
+                    setStatus(QStringLiteral("Could not change Vector Math operation."));
+                    return;
+                }
+                const size_t removedLinkCount =
+                    previousLinkCount - graph_.links.size();
+                rebuildFromBackend(layout);
+                for (ShaderGraphNodeItem* rebuiltItem : items_) {
+                    if (rebuiltItem && rebuiltItem->node &&
+                        rebuiltItem->node->id == nodeId) {
+                        rebuiltItem->setSelected(true);
+                        break;
+                    }
+                }
+                setStatus(QStringLiteral(
+                    "Changed operation; removed %1 incompatible links. Apply to rebuild the material.")
+                    .arg(removedLinkCount));
+                return;
+            }
             case ShaderGraphNodeKind::Value: {
                 auto* n = static_cast<ValueNode*>(item->node);
                 const double v = QInputDialog::getDouble(owner_, QStringLiteral("Value"),
