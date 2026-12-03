@@ -11,6 +11,8 @@ module;
 #include <QMenu>
 #include <QAction>
 #include <QInputDialog>
+#include <QComboBox>
+#include <QCompleter>
 #include <QLineEdit>
 #include <QLabel>
 #include <QVBoxLayout>
@@ -550,7 +552,10 @@ public:
                      (keyEvent->modifiers() == Qt::ControlModifier &&
                       keyEvent->key() == Qt::Key_Y)) &&
                     impl_->canRedoGraphEdit();
-                if (undoShortcut || redoShortcut) {
+                const bool addNodeShortcut =
+                    keyEvent->modifiers() == Qt::ShiftModifier &&
+                    keyEvent->key() == Qt::Key_A;
+                if (undoShortcut || redoShortcut || addNodeShortcut) {
                     event->accept();
                     return true;
                 }
@@ -663,6 +668,13 @@ public:
                 return;
             }
             if (impl_ && !event->isAutoRepeat() &&
+                event->modifiers() == Qt::ShiftModifier &&
+                event->key() == Qt::Key_A) {
+                impl_->searchAddNode();
+                event->accept();
+                return;
+            }
+            if (impl_ && !event->isAutoRepeat() &&
                 event->modifiers() == Qt::ControlModifier &&
                 event->key() == Qt::Key_Z && impl_->canUndoGraphEdit()) {
                 impl_->undoGraphEdit();
@@ -727,7 +739,8 @@ public:
         auto* graphView = new GraphView(scene_, this, parent);
         graphView->setAccessibleName(QStringLiteral("Shader graph view"));
         graphView->setAccessibleDescription(
-            QStringLiteral("Edit the Blender-style material node graph."));
+            QStringLiteral(
+                "Edit the Blender-style material node graph. Press Shift+A to search and add a node."));
         graphView->setRenderHint(QPainter::Antialiasing);
         graphView->setDragMode(QGraphicsView::RubberBandDrag);
         graphView->setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
@@ -735,7 +748,13 @@ public:
         graphView->setBackgroundBrush(QColor(30, 30, 32));
         view_ = graphView;
         layout->addWidget(view_);
-        status_ = new QLabel(QStringLiteral("Right-click: Add node / Apply. Drag from an output port to link. Ctrl+wheel: zoom; middle-drag or Space+drag: pan. F: focus selection/output; Home: frame all. Ctrl+C/V: copy/paste; Ctrl+Z / Ctrl+Shift+Z: undo / redo."), parent);
+        status_ = new QLabel(
+            QStringLiteral("Shift+A: Search/add node. Right-click: Add node / Apply. ") +
+                QStringLiteral("Drag from an output port to link. Ctrl+wheel: zoom; ") +
+                QStringLiteral("middle-drag or Space+drag: pan. F: focus selection/output; ") +
+                QStringLiteral("Home: frame all. Ctrl+C/V: copy/paste; ") +
+                QStringLiteral("Ctrl+Z / Ctrl+Shift+Z: undo / redo."),
+            parent);
         status_->setWordWrap(true);
         status_->setMinimumHeight(28);
         QPalette statusPalette = status_->palette();
@@ -1112,6 +1131,81 @@ public:
             }
         }
         return QStringLiteral("Node");
+    }
+
+    void searchAddNode() {
+        QStringList choices;
+        for (const ShaderGraphNodeDef& def : shaderGraphNodeDefs()) {
+            const QString title = QString::fromUtf8(def.title);
+            const QString category =
+                QString::fromUtf8(def.menuLabel)
+                    .section(QLatin1Char('>'), 0, 0).trimmed();
+            choices.push_back(QStringLiteral("%1  —  %2")
+                                  .arg(title, category));
+        }
+
+        QInputDialog dialog(owner_);
+        dialog.setWindowTitle(QStringLiteral("Add Shader Node"));
+        dialog.setLabelText(QStringLiteral("Search by node name or category:"));
+        dialog.setInputMode(QInputDialog::TextInput);
+        dialog.setComboBoxItems(choices);
+        dialog.setComboBoxEditable(true);
+        dialog.setTextValue(QString());
+        if (auto* combo = dialog.findChild<QComboBox*>()) {
+            combo->setCurrentIndex(-1);
+            combo->clearEditText();
+            if (auto* completer = combo->completer()) {
+                completer->setCaseSensitivity(Qt::CaseInsensitive);
+                completer->setFilterMode(Qt::MatchContains);
+                completer->setCompletionMode(QCompleter::PopupCompletion);
+            }
+        }
+        if (dialog.exec() != QDialog::Accepted) {
+            return;
+        }
+
+        const QString query = dialog.textValue().trimmed();
+        if (query.isEmpty()) {
+            return;
+        }
+        const ShaderGraphNodeDef* selected = nullptr;
+        const ShaderGraphNodeDef* partialMatch = nullptr;
+        bool ambiguous = false;
+        for (const ShaderGraphNodeDef& def : shaderGraphNodeDefs()) {
+            const QString title = QString::fromUtf8(def.title);
+            const QString menuPath = QString::fromUtf8(def.menuLabel);
+            const QString category =
+                menuPath.section(QLatin1Char('>'), 0, 0).trimmed();
+            const QString display =
+                QStringLiteral("%1  —  %2").arg(title, category);
+            if (query.compare(title, Qt::CaseInsensitive) == 0 ||
+                query.compare(display, Qt::CaseInsensitive) == 0) {
+                selected = &def;
+                break;
+            }
+            if (title.contains(query, Qt::CaseInsensitive) ||
+                category.contains(query, Qt::CaseInsensitive)) {
+                if (partialMatch) {
+                    ambiguous = true;
+                } else {
+                    partialMatch = &def;
+                }
+            }
+        }
+        if (!selected && !ambiguous) {
+            selected = partialMatch;
+        }
+        if (!selected) {
+            setStatus(ambiguous
+                          ? QStringLiteral(
+                                "Several nodes match. Choose a full node name.")
+                          : QStringLiteral("No shader node matches that search."));
+            return;
+        }
+
+        addNode(selected->kind, sceneCenter());
+        setStatus(QStringLiteral("Added %1.")
+                      .arg(QString::fromUtf8(selected->title)));
     }
 
     void addNode(ShaderGraphNodeKind kind, const QPointF& scenePos) {
