@@ -193,7 +193,7 @@ ArtifactCompositionEditor* findActiveCompositionEditor(QWidget* origin) {
 } // namespace
 
 enum class ShaderGraphNodeKind {
-    Value, RGB, TexCoord, Mapping, ImageTexture, Noise, Voronoi, Checker, Gradient,
+    Value, RGB, TexCoord, Mapping, Mapping3D, ImageTexture, Noise, Voronoi, Checker, Gradient,
     Math, MixRGB, ColorRamp, Principled, Diffuse, Glossy, Glass, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
     Invert, Gamma, HueSatVal, Luminance, SeparateColor, CombineColor,
@@ -215,6 +215,7 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::RGB, "Input > RGB", "RGB", "rgb"},
         {ShaderGraphNodeKind::TexCoord, "Input > Texture Coordinate", "Texture Coordinate", "texcoord"},
         {ShaderGraphNodeKind::Mapping, "Vector > Mapping", "Mapping", "mapping"},
+        {ShaderGraphNodeKind::Mapping3D, "Vector > Mapping 3D", "Mapping 3D", "mapping3d"},
         {ShaderGraphNodeKind::Geometry, "Input > Geometry", "Geometry", "geometry"},
         {ShaderGraphNodeKind::ImageTexture, "Texture > Image Texture", "Image Texture", "image"},
         {ShaderGraphNodeKind::Noise, "Texture > Noise Texture", "Noise Texture", "noise"},
@@ -1063,6 +1064,7 @@ public:
             case ShaderGraphNodeKind::RGB: return graph_.addNode(std::make_unique<RGBNode>(id));
             case ShaderGraphNodeKind::TexCoord: return graph_.addNode(std::make_unique<TexCoordNode>(id));
             case ShaderGraphNodeKind::Mapping: return graph_.addNode(std::make_unique<MappingNode>(id));
+            case ShaderGraphNodeKind::Mapping3D: return graph_.addNode(std::make_unique<Mapping3DNode>(id));
             case ShaderGraphNodeKind::ImageTexture: return graph_.addNode(std::make_unique<ImageTextureNode>(id));
             case ShaderGraphNodeKind::Noise: return graph_.addNode(std::make_unique<NoiseTextureNode>(id));
             case ShaderGraphNodeKind::Voronoi: return graph_.addNode(std::make_unique<VoronoiTextureNode>(id));
@@ -1114,6 +1116,7 @@ public:
         if (dynamic_cast<RGBNode*>(node)) { kind = ShaderGraphNodeKind::RGB; return true; }
         if (dynamic_cast<TexCoordNode*>(node)) { kind = ShaderGraphNodeKind::TexCoord; return true; }
         if (dynamic_cast<MappingNode*>(node)) { kind = ShaderGraphNodeKind::Mapping; return true; }
+        if (dynamic_cast<Mapping3DNode*>(node)) { kind = ShaderGraphNodeKind::Mapping3D; return true; }
         if (dynamic_cast<ImageTextureNode*>(node)) { kind = ShaderGraphNodeKind::ImageTexture; return true; }
         if (dynamic_cast<NoiseTextureNode*>(node)) { kind = ShaderGraphNodeKind::Noise; return true; }
         if (dynamic_cast<VoronoiTextureNode*>(node)) { kind = ShaderGraphNodeKind::Voronoi; return true; }
@@ -2106,6 +2109,7 @@ public:
             case ShaderGraphNodeKind::Value:
             case ShaderGraphNodeKind::RGB:
             case ShaderGraphNodeKind::Mapping:
+            case ShaderGraphNodeKind::Mapping3D:
             case ShaderGraphNodeKind::NormalMap:
             case ShaderGraphNodeKind::Math:
             case ShaderGraphNodeKind::MixRGB:
@@ -2169,6 +2173,11 @@ public:
                            .arg(n->scaleX, 0, 'f', 2).arg(n->scaleY, 0, 'f', 2)
                            .arg(static_cast<double>(n->rotationRadians) * 57.29577951308232, 0, 'f', 1)
                            .arg(n->offsetX, 0, 'f', 2).arg(n->offsetY, 0, 'f', 2);
+                break;
+            }
+            case ShaderGraphNodeKind::Mapping3D: {
+                const auto* n = static_cast<const Mapping3DNode*>(item->node);
+                text = mapping3DTypeName(n->mappingType);
                 break;
             }
             case ShaderGraphNodeKind::NormalMap: {
@@ -2317,6 +2326,17 @@ public:
             case Type::Spherical: return QStringLiteral("Spherical");
         }
         return QStringLiteral("Linear");
+    }
+
+    static QString mapping3DTypeName(ShaderNode::Mapping3DNode::Type type) {
+        using Type = ShaderNode::Mapping3DNode::Type;
+        switch (type) {
+            case Type::Point: return QStringLiteral("Point");
+            case Type::Texture: return QStringLiteral("Texture");
+            case Type::Vector: return QStringLiteral("Vector");
+            case Type::Normal: return QStringLiteral("Normal");
+        }
+        return QStringLiteral("Point");
     }
 
     static bool askYesNo(QWidget* parent, const QString& title, const QString& label,
@@ -2506,6 +2526,67 @@ public:
                     return;
                 }
                 break;
+            }
+            case ShaderGraphNodeKind::Mapping3D: {
+                auto* n = static_cast<Mapping3DNode*>(item->node);
+                const QStringList modes = {
+                    QStringLiteral("Point"), QStringLiteral("Texture"),
+                    QStringLiteral("Vector"), QStringLiteral("Normal")};
+                const QString chosen = QInputDialog::getItem(
+                    owner_, QStringLiteral("Mapping 3D"),
+                    QStringLiteral("Type:"), modes,
+                    static_cast<int>(n->mappingType), false, &ok);
+                if (!ok) {
+                    return;
+                }
+                const int modeIndex = modes.indexOf(chosen);
+                if (modeIndex < 0 || modeIndex == static_cast<int>(n->mappingType)) {
+                    break;
+                }
+
+                const bool hidesLocation =
+                    modeIndex == static_cast<int>(Mapping3DNode::Type::Vector) ||
+                    modeIndex == static_cast<int>(Mapping3DNode::Type::Normal);
+                bool removedLocationLink = false;
+                if (hidesLocation) {
+                    for (const auto& input : n->inputs) {
+                        if (!input || input->name != "Location") {
+                            continue;
+                        }
+                        removedLocationLink = std::any_of(
+                            graph_.links.begin(), graph_.links.end(),
+                            [&input](const auto& link) {
+                                return link && link->toPin == input.get();
+                            });
+                        break;
+                    }
+                }
+
+                const std::string nodeId = n->id;
+                const auto layout = exportLayout();
+                const size_t previousLinkCount = graph_.links.size();
+                if (!graph_.setMapping3DType(
+                        n, static_cast<Mapping3DNode::Type>(modeIndex))) {
+                    setStatus(QStringLiteral("Could not change Mapping 3D type."));
+                    return;
+                }
+                const size_t removedLinkCount =
+                    previousLinkCount - graph_.links.size();
+                rebuildFromBackend(layout);
+                for (ShaderGraphNodeItem* rebuiltItem : items_) {
+                    if (rebuiltItem && rebuiltItem->node &&
+                        rebuiltItem->node->id == nodeId) {
+                        rebuiltItem->setSelected(true);
+                        break;
+                    }
+                }
+                const QString linkMessage = removedLocationLink
+                    ? QStringLiteral("Location link was removed because this type hides Location.")
+                    : QStringLiteral("Compatible links and socket defaults were preserved; %1 incompatible link(s) were removed.")
+                          .arg(removedLinkCount);
+                setStatus(QStringLiteral("Changed Mapping 3D type. %1 Apply to rebuild the material.")
+                              .arg(linkMessage));
+                return;
             }
             case ShaderGraphNodeKind::NormalMap: {
                 auto* n = static_cast<NormalMapNode*>(item->node);
