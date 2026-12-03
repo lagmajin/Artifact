@@ -2203,6 +2203,11 @@ public:
                 text = QStringLiteral("%1 stops %2").arg(n->stops.size()).arg(rampInterpName(n->interp));
                 break;
             }
+            case ShaderGraphNodeKind::Gradient: {
+                const auto* n = static_cast<const GradientTextureNode*>(item->node);
+                text = gradientTypeName(n->gradientType);
+                break;
+            }
             case ShaderGraphNodeKind::ImageTexture: {
                 const auto* n = static_cast<const ImageTextureNode*>(item->node);
                 if (n->assetId.empty()) {
@@ -2298,6 +2303,20 @@ public:
             case Slot::Occlusion: return QStringLiteral("Occlusion");
         }
         return QStringLiteral("BaseColor");
+    }
+
+    static QString gradientTypeName(ShaderNode::GradientTextureNode::Type type) {
+        using Type = ShaderNode::GradientTextureNode::Type;
+        switch (type) {
+            case Type::Linear: return QStringLiteral("Linear");
+            case Type::Quadratic: return QStringLiteral("Quadratic");
+            case Type::Easing: return QStringLiteral("Easing");
+            case Type::Diagonal: return QStringLiteral("Diagonal");
+            case Type::Radial: return QStringLiteral("Radial");
+            case Type::QuadraticSphere: return QStringLiteral("Quadratic Sphere");
+            case Type::Spherical: return QStringLiteral("Spherical");
+        }
+        return QStringLiteral("Linear");
     }
 
     static bool askYesNo(QWidget* parent, const QString& title, const QString& label,
