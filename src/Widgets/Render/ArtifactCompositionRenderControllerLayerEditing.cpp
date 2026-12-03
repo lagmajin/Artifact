@@ -1192,6 +1192,72 @@ bool CompositionRenderController::setSelected2DAnchorPreset(int preset) {
   return true;
 }
 
+namespace {
+class MaterialGraphJsonUndoCommand final : public UndoCommand {
+public:
+  MaterialGraphJsonUndoCommand(ArtifactAbstractLayerPtr layer,
+                               QString beforeJson, QString afterJson,
+                               QString label)
+      : layer_(layer),
+        layerId_(layer ? layer->id().toQString() : QString()),
+        beforeJson_(std::move(beforeJson)),
+        afterJson_(std::move(afterJson)),
+        label_(std::move(label)) {}
+
+  void undo() override {
+    lastOperationSucceeded_ = apply(afterJson_, beforeJson_);
+  }
+  void redo() override {
+    lastOperationSucceeded_ = apply(beforeJson_, afterJson_);
+  }
+  bool lastOperationSucceeded() const override {
+    return lastOperationSucceeded_;
+  }
+  QStringList collaborationTargetLayerIds() const override { return {layerId_}; }
+  QString label() const override { return label_; }
+  size_t estimatedMemoryBytes() const override {
+    return sizeof(*this) +
+           static_cast<size_t>(layerId_.size() + label_.size() +
+                               beforeJson_.size() + afterJson_.size()) *
+               sizeof(QChar);
+  }
+
+private:
+  bool apply(const QString& expectedJson, const QString& value) {
+    auto layer = layer_.lock();
+    auto* modelLayer =
+        layer ? dynamic_cast<Artifact3DLayer*>(layer.get()) : nullptr;
+    if (!modelLayer) return false;
+
+    const QString currentJson = modelLayer->materialGraphJson();
+    if (currentJson == value) return true;
+    if (currentJson != expectedJson) return false;
+
+    modelLayer->setMaterialGraphJson(value);
+    if (modelLayer->materialGraphJson() != value) return false;
+
+    if (auto* composition = static_cast<ArtifactAbstractComposition*>(
+            layer->composition())) {
+      ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
+          LayerChangedEvent{composition->id().toString(),
+                            layer->id().toString(),
+                            LayerChangedEvent::ChangeType::Modified});
+    }
+    if (auto* manager = UndoManager::instance()) {
+      manager->notifyAnythingChanged();
+    }
+    return true;
+  }
+
+  ArtifactAbstractLayerWeak layer_;
+  QString layerId_;
+  QString beforeJson_;
+  QString afterJson_;
+  QString label_;
+  bool lastOperationSucceeded_ = true;
+};
+}  // namespace
+
 bool CompositionRenderController::setMaterialGraphJsonOnSelectedLayer(
     const std::string& json) {
   if (!impl_) return false;
@@ -1201,9 +1267,16 @@ bool CompositionRenderController::setMaterialGraphJsonOnSelectedLayer(
       : ArtifactAbstractLayerPtr{};
   auto* modelLayer = layer ? dynamic_cast<Artifact3DLayer*>(layer.get()) : nullptr;
   if (!modelLayer) return false;
-  modelLayer->setMaterialGraphJson(
-      QString::fromStdString(json));
-  impl_->publishLayerModified(layer);
+  const QString beforeJson = modelLayer->materialGraphJson();
+  const QString afterJson = QString::fromStdString(json);
+  if (beforeJson == afterJson) return true;
+  auto* manager = UndoManager::instance();
+  if (!manager ||
+      !manager->push(std::make_unique<MaterialGraphJsonUndoCommand>(
+          layer, beforeJson, afterJson,
+          QStringLiteral("Apply Material Graph")))) {
+    return false;
+  }
   impl_->invalidateBaseComposite();
   impl_->invalidateOverlayComposite();
   markRenderDirty();
@@ -1218,9 +1291,15 @@ bool CompositionRenderController::clearMaterialGraphOnSelectedLayer() {
       : ArtifactAbstractLayerPtr{};
   auto* modelLayer = layer ? dynamic_cast<Artifact3DLayer*>(layer.get()) : nullptr;
   if (!modelLayer) return false;
-  if (modelLayer->materialGraphJson().trimmed().isEmpty()) return false;
-  modelLayer->clearMaterialGraph();
-  impl_->publishLayerModified(layer);
+  const QString beforeJson = modelLayer->materialGraphJson();
+  if (beforeJson.trimmed().isEmpty()) return false;
+  auto* manager = UndoManager::instance();
+  if (!manager ||
+      !manager->push(std::make_unique<MaterialGraphJsonUndoCommand>(
+          layer, beforeJson, QString(),
+          QStringLiteral("Clear Material Graph")))) {
+    return false;
+  }
   impl_->invalidateBaseComposite();
   impl_->invalidateOverlayComposite();
   markRenderDirty();

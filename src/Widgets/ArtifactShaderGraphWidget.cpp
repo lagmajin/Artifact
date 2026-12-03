@@ -2453,7 +2453,8 @@ public:
         }
         const std::string json = graph_.toJson(exportLayout());
         if (!controller->setMaterialGraphJsonOnSelectedLayer(json)) {
-            setStatus(QStringLiteral("Select a 3D model layer first."));
+            setStatus(QStringLiteral(
+                "Could not apply graph. Select an editable 3D model layer."));
             return;
         }
         const ShaderNode::MaterialGraphResult probe = graph_.compileMaterialGraph();
@@ -2496,7 +2497,8 @@ public:
         }
         setStatus(controller->clearMaterialGraphOnSelectedLayer()
                       ? QStringLiteral("Cleared material graph on the selected layer.")
-                      : QStringLiteral("No 3D layer selected or no graph stored."));
+                      : QStringLiteral(
+                            "Could not clear the selected layer's material graph."));
     }
 
     void previewHlsl() {
