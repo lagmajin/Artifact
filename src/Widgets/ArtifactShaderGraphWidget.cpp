@@ -30,6 +30,7 @@ module;
 #include <QWidget>
 #include <QPalette>
 #include <QColor>
+#include <QChar>
 #include <QList>
 #include <QUuid>
 #include <QPainter>
@@ -58,6 +59,7 @@ import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
 import Asset.Database;
 import AssetType;
+import Container.NamedVector;
 
 namespace Artifact {
 
@@ -451,6 +453,59 @@ public:
     std::vector<ShaderGraphEdgeItem*> edges_;
     int nodeCounter_ = 0;
 
+    struct SelectedEdge {
+        QString fromNodeId;
+        int fromIndex = -1;
+        QString toNodeId;
+        int toIndex = -1;
+    };
+
+    struct GraphSnapshot {
+        std::string json;
+        ArtifactCore::NamedVector<QString> selectedNodeIds{
+            ArtifactCore::ContainerName{"ShaderGraph.Undo.SelectedNodeIds"}};
+        ArtifactCore::NamedVector<SelectedEdge> selectedEdges{
+            ArtifactCore::ContainerName{"ShaderGraph.Undo.SelectedEdges"}};
+        bool eligibleForHistory = false;
+    };
+
+    struct GraphHistoryEntry {
+        QString label;
+        GraphSnapshot before;
+        GraphSnapshot after;
+    };
+
+    static constexpr size_t kGraphHistoryMaxEntries = 64;
+    static constexpr size_t kGraphHistoryMaxBytes = 32u * 1024u * 1024u;
+    static constexpr size_t kGraphHistoryMaxSnapshotBytes = 16u * 1024u * 1024u;
+
+    ArtifactCore::NamedVector<GraphHistoryEntry> graphUndoHistory_{
+        ArtifactCore::ContainerName{"ShaderGraph.UndoHistory"}};
+    ArtifactCore::NamedVector<GraphHistoryEntry> graphRedoHistory_{
+        ArtifactCore::ContainerName{"ShaderGraph.RedoHistory"}};
+    size_t graphHistoryBytes_ = 0;
+    GraphSnapshot pointerEditBefore_;
+    bool pointerEditActive_ = false;
+
+    class GraphEditScope {
+    public:
+        GraphEditScope(Impl& impl, QString label)
+            : impl_(impl), before_(impl.captureGraphSnapshot()),
+              label_(std::move(label)) {}
+
+        ~GraphEditScope() {
+            impl_.commitGraphEdit(std::move(before_), label_);
+        }
+
+        GraphEditScope(const GraphEditScope&) = delete;
+        GraphEditScope& operator=(const GraphEditScope&) = delete;
+
+    private:
+        Impl& impl_;
+        GraphSnapshot before_;
+        QString label_;
+    };
+
     struct PendingLink {
         bool active = false;
         ShaderGraphNodeItem* fromItem = nullptr;
@@ -464,14 +519,53 @@ public:
         GraphView(QGraphicsScene* scene, Impl* impl, QWidget* parent = nullptr)
             : QGraphicsView(scene, parent), impl_(impl) {}
 
+        bool event(QEvent* event) override {
+            if (impl_ && event->type() == QEvent::ShortcutOverride) {
+                const auto* keyEvent = static_cast<const QKeyEvent*>(event);
+                const bool undoShortcut =
+                    keyEvent->modifiers() == Qt::ControlModifier &&
+                    keyEvent->key() == Qt::Key_Z && impl_->canUndoGraphEdit();
+                const bool redoShortcut =
+                    ((keyEvent->modifiers() ==
+                          (Qt::ControlModifier | Qt::ShiftModifier) &&
+                      keyEvent->key() == Qt::Key_Z) ||
+                     (keyEvent->modifiers() == Qt::ControlModifier &&
+                      keyEvent->key() == Qt::Key_Y)) &&
+                    impl_->canRedoGraphEdit();
+                if (undoShortcut || redoShortcut) {
+                    event->accept();
+                    return true;
+                }
+            }
+            return QGraphicsView::event(event);
+        }
+
         void mousePressEvent(QMouseEvent* event) override {
             if (impl_ && event->button() == Qt::LeftButton) {
                 const QPointF scenePos = mapToScene(event->position().toPoint());
+                impl_->beginPointerEdit(scenePos);
                 if (impl_->handlePortPress(scenePos)) {
                     return;
                 }
             }
             QGraphicsView::mousePressEvent(event);
+        }
+
+        void mouseReleaseEvent(QMouseEvent* event) override {
+            QGraphicsView::mouseReleaseEvent(event);
+            if (impl_ && event->button() == Qt::LeftButton) {
+                impl_->finishPointerEdit();
+            }
+        }
+
+        void mouseDoubleClickEvent(QMouseEvent* event) override {
+            if (impl_ && event->button() == Qt::LeftButton) {
+                impl_->beginPointerEdit(mapToScene(event->position().toPoint()));
+            }
+            QGraphicsView::mouseDoubleClickEvent(event);
+            if (impl_ && event->button() == Qt::LeftButton) {
+                impl_->finishPointerEdit();
+            }
         }
 
         void mouseMoveEvent(QMouseEvent* event) override {
@@ -491,6 +585,23 @@ public:
         }
 
         void keyPressEvent(QKeyEvent* event) override {
+            if (impl_ && !event->isAutoRepeat() &&
+                event->modifiers() == Qt::ControlModifier &&
+                event->key() == Qt::Key_Z && impl_->canUndoGraphEdit()) {
+                impl_->undoGraphEdit();
+                event->accept();
+                return;
+            }
+            if (impl_ && !event->isAutoRepeat() &&
+                ((event->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier) &&
+                  event->key() == Qt::Key_Z) ||
+                 (event->modifiers() == Qt::ControlModifier &&
+                  event->key() == Qt::Key_Y)) &&
+                impl_->canRedoGraphEdit()) {
+                impl_->redoGraphEdit();
+                event->accept();
+                return;
+            }
             if (impl_ && !event->isAutoRepeat() &&
                 event->modifiers() == Qt::ControlModifier &&
                 event->key() == Qt::Key_C &&
@@ -536,7 +647,7 @@ public:
         graphView->setBackgroundBrush(QColor(30, 30, 32));
         view_ = graphView;
         layout->addWidget(view_);
-        status_ = new QLabel(QStringLiteral("Right-click: Add node / Apply. Drag from an output port to link. Ctrl+C/V: copy/paste selected nodes."), parent);
+        status_ = new QLabel(QStringLiteral("Right-click: Add node / Apply. Drag from an output port to link. Ctrl+C/V: copy/paste selected nodes. Ctrl+Z / Ctrl+Shift+Z: undo / redo graph edits."), parent);
         status_->setWordWrap(true);
         status_->setMinimumHeight(28);
         QPalette statusPalette = status_->palette();
@@ -552,6 +663,198 @@ public:
         if (status_) {
             status_->setText(text);
         }
+    }
+
+    GraphSnapshot captureGraphSnapshot() const {
+        GraphSnapshot snapshot;
+        snapshot.json = graph_.toJson(exportLayout());
+        snapshot.eligibleForHistory = !snapshot.json.empty() &&
+            snapshot.json.size() <= kGraphHistoryMaxSnapshotBytes;
+        if (!snapshot.eligibleForHistory) {
+            return snapshot;
+        }
+
+        for (const ShaderGraphNodeItem* item : items_) {
+            if (item && item->node && item->isSelected()) {
+                snapshot.selectedNodeIds.push_back(
+                    QString::fromStdString(item->node->id));
+            }
+        }
+        for (const ShaderGraphEdgeItem* edge : edges_) {
+            if (!edge || !edge->isSelected() || !edge->fromItem ||
+                !edge->fromItem->node || !edge->toItem || !edge->toItem->node) {
+                continue;
+            }
+            snapshot.selectedEdges.push_back(SelectedEdge{
+                QString::fromStdString(edge->fromItem->node->id), edge->fromIndex,
+                QString::fromStdString(edge->toItem->node->id), edge->toIndex});
+        }
+        return snapshot;
+    }
+
+    static size_t graphSnapshotBytes(const GraphSnapshot& snapshot) {
+        size_t bytes = sizeof(GraphSnapshot) + snapshot.json.capacity();
+        bytes += snapshot.selectedNodeIds.capacity() * sizeof(QString);
+        for (const QString& id : snapshot.selectedNodeIds) {
+            bytes += static_cast<size_t>(id.capacity()) * sizeof(QChar);
+        }
+        bytes += snapshot.selectedEdges.capacity() *
+            sizeof(SelectedEdge);
+        for (const SelectedEdge& edge : snapshot.selectedEdges) {
+            bytes += static_cast<size_t>(edge.fromNodeId.capacity() +
+                                         edge.toNodeId.capacity()) *
+                sizeof(QChar);
+        }
+        return bytes;
+    }
+
+    static size_t graphHistoryEntryBytes(const GraphHistoryEntry& entry) {
+        return sizeof(GraphHistoryEntry) + graphSnapshotBytes(entry.before) +
+            graphSnapshotBytes(entry.after) +
+            static_cast<size_t>(entry.label.capacity()) * sizeof(QChar);
+    }
+
+    void clearGraphHistory() {
+        graphUndoHistory_.clear();
+        graphRedoHistory_.clear();
+        graphHistoryBytes_ = 0;
+    }
+
+    void commitGraphEdit(GraphSnapshot before, const QString& label) {
+        GraphSnapshot after = captureGraphSnapshot();
+        if (before.json == after.json) {
+            return;
+        }
+
+        for (const GraphHistoryEntry& entry : graphRedoHistory_) {
+            graphHistoryBytes_ -= graphHistoryEntryBytes(entry);
+        }
+        graphRedoHistory_.clear();
+
+        if (!before.eligibleForHistory || !after.eligibleForHistory) {
+            clearGraphHistory();
+            setStatus(QStringLiteral("Graph edit applied; undo history reset because the graph exceeds the 16 MiB snapshot limit."));
+            return;
+        }
+
+        GraphHistoryEntry entry{label, std::move(before), std::move(after)};
+        const size_t entryBytes = graphHistoryEntryBytes(entry);
+        if (entryBytes > kGraphHistoryMaxBytes) {
+            clearGraphHistory();
+            setStatus(QStringLiteral("Graph edit applied; undo history reset because this edit exceeds the 32 MiB history limit."));
+            return;
+        }
+        graphUndoHistory_.push_back(std::move(entry));
+        graphHistoryBytes_ += entryBytes;
+        while (static_cast<size_t>(graphUndoHistory_.size()) > kGraphHistoryMaxEntries ||
+               graphHistoryBytes_ > kGraphHistoryMaxBytes) {
+            const GraphHistoryEntry* oldest = graphUndoHistory_.front();
+            if (!oldest) {
+                clearGraphHistory();
+                break;
+            }
+            graphHistoryBytes_ -= graphHistoryEntryBytes(*oldest);
+            graphUndoHistory_.removeFirst();
+        }
+    }
+
+    bool restoreGraphSnapshot(const GraphSnapshot& snapshot) {
+        if (!snapshot.eligibleForHistory || snapshot.json.empty()) {
+            return false;
+        }
+        ShaderNode::NodeGraph restoredGraph;
+        const ShaderNode::MaterialGraphLoadResult loaded =
+            restoredGraph.fromJson(snapshot.json);
+        if (!loaded.ok) {
+            return false;
+        }
+        graph_ = std::move(restoredGraph);
+        rebuildFromBackend(loaded.layout);
+        for (ShaderGraphNodeItem* item : items_) {
+            if (item && item->node) {
+                item->setSelected(snapshot.selectedNodeIds.contains(
+                    QString::fromStdString(item->node->id)));
+            }
+        }
+        for (ShaderGraphEdgeItem* edge : edges_) {
+            if (!edge || !edge->fromItem || !edge->fromItem->node ||
+                !edge->toItem || !edge->toItem->node) {
+                continue;
+            }
+            const QString fromId = QString::fromStdString(edge->fromItem->node->id);
+            const QString toId = QString::fromStdString(edge->toItem->node->id);
+            const bool selected = std::any_of(
+                snapshot.selectedEdges.begin(), snapshot.selectedEdges.end(),
+                [&edge, &fromId, &toId](const SelectedEdge& candidate) {
+                    return candidate.fromNodeId == fromId &&
+                        candidate.fromIndex == edge->fromIndex &&
+                        candidate.toNodeId == toId &&
+                        candidate.toIndex == edge->toIndex;
+                });
+            edge->setSelected(selected);
+        }
+        return true;
+    }
+
+    bool canUndoGraphEdit() const { return graphUndoHistory_.notEmpty(); }
+    bool canRedoGraphEdit() const { return graphRedoHistory_.notEmpty(); }
+
+    void undoGraphEdit() {
+        if (graphUndoHistory_.isEmpty()) {
+            return;
+        }
+        GraphHistoryEntry entry = graphUndoHistory_.takeLast();
+        if (!restoreGraphSnapshot(entry.before)) {
+            graphUndoHistory_.push_back(std::move(entry));
+            setStatus(QStringLiteral("Could not restore the previous shader graph state."));
+            return;
+        }
+        setStatus(QStringLiteral("Undid: %1. Apply to rebuild the material.").arg(entry.label));
+        graphRedoHistory_.push_back(std::move(entry));
+    }
+
+    void redoGraphEdit() {
+        if (graphRedoHistory_.isEmpty()) {
+            return;
+        }
+        GraphHistoryEntry entry = graphRedoHistory_.takeLast();
+        if (!restoreGraphSnapshot(entry.after)) {
+            graphRedoHistory_.push_back(std::move(entry));
+            setStatus(QStringLiteral("Could not restore the redone shader graph state."));
+            return;
+        }
+        setStatus(QStringLiteral("Redid: %1. Apply to rebuild the material.").arg(entry.label));
+        graphUndoHistory_.push_back(std::move(entry));
+    }
+
+    void beginPointerEdit(const QPointF& scenePos) {
+        pointerEditActive_ = false;
+        pointerEditBefore_ = GraphSnapshot{};
+        if (!scene_ || !view_) {
+            return;
+        }
+        QGraphicsItem* root = scene_->itemAt(scenePos, view_->transform());
+        while (root) {
+            if (dynamic_cast<ShaderGraphNodeItem*>(root)) {
+                pointerEditBefore_ = captureGraphSnapshot();
+                pointerEditActive_ = pointerEditBefore_.eligibleForHistory;
+                if (!pointerEditActive_) {
+                    pointerEditBefore_ = GraphSnapshot{};
+                }
+                return;
+            }
+            root = root->parentItem();
+        }
+    }
+
+    void finishPointerEdit() {
+        if (!pointerEditActive_) {
+            return;
+        }
+        pointerEditActive_ = false;
+        commitGraphEdit(std::move(pointerEditBefore_),
+                        QStringLiteral("Move or connect shader nodes"));
+        pointerEditBefore_ = GraphSnapshot{};
     }
 
     ShaderGraphNodeItem* itemForNode(ShaderNode::ShaderNodeBase* node) const {
@@ -659,8 +962,16 @@ public:
         if (!def) {
             return;
         }
-        ++nodeCounter_;
-        const std::string id = std::string(def->nodeId) + "_" + std::to_string(nodeCounter_);
+        std::string id;
+        do {
+            ++nodeCounter_;
+            id = std::string(def->nodeId) + "_" + std::to_string(nodeCounter_);
+        } while (std::any_of(graph_.nodes.begin(), graph_.nodes.end(),
+                             [&id](const auto& node) {
+                                 return node && node->id == id;
+                             }));
+        GraphEditScope graphEdit(*this,
+            QStringLiteral("Add %1").arg(QString::fromUtf8(def->title)));
         ShaderNode::ShaderNodeBase* backend = createBackendNode(kind, id);
         if (!backend) {
             return;
@@ -719,6 +1030,18 @@ public:
     }
 
     void deleteSelected() {
+        const bool hasSelectedEdge = std::any_of(
+            edges_.begin(), edges_.end(), [](const ShaderGraphEdgeItem* edge) {
+                return edge && edge->isSelected();
+            });
+        const bool hasSelectedNode = std::any_of(
+            items_.begin(), items_.end(), [](const ShaderGraphNodeItem* item) {
+                return item && item->isSelected();
+            });
+        if (!hasSelectedEdge && !hasSelectedNode) {
+            return;
+        }
+        GraphEditScope graphEdit(*this, QStringLiteral("Delete Shader Graph Selection"));
         bool changed = false;
         for (size_t i = 0; i < edges_.size();) {
             ShaderGraphEdgeItem* edge = edges_[i];
@@ -872,6 +1195,11 @@ public:
             return;
         }
         QMenu menu;
+        QAction* undoAction = menu.addAction(QStringLiteral("Undo Graph Edit"));
+        undoAction->setEnabled(canUndoGraphEdit());
+        QAction* redoAction = menu.addAction(QStringLiteral("Redo Graph Edit"));
+        redoAction->setEnabled(canRedoGraphEdit());
+        menu.addSeparator();
         QMenu* addMenu = menu.addMenu(QStringLiteral("Add Node"));
         struct PendingAdd { const ShaderGraphNodeDef* def; QAction* action; };
         std::vector<PendingAdd> adds;
@@ -899,6 +1227,14 @@ public:
         QAction* clearAction = menu.addAction(QStringLiteral("Clear Graph"));
         QAction* chosen = menu.exec(globalPos);
         if (!chosen) {
+            return;
+        }
+        if (chosen == undoAction) {
+            undoGraphEdit();
+            return;
+        }
+        if (chosen == redoAction) {
+            redoGraphEdit();
             return;
         }
         for (const PendingAdd& add : adds) {
@@ -1197,6 +1533,7 @@ public:
             QJsonDocument(merged).toJson(QJsonDocument::Compact);
         const std::string mergedJson(mergedBytes.constData(),
                                      static_cast<size_t>(mergedBytes.size()));
+        GraphEditScope graphEdit(*this, QStringLiteral("Paste Shader Nodes"));
         const ShaderNode::MaterialGraphLoadResult mergedLoad =
             graph_.fromJson(mergedJson);
         if (!mergedLoad.ok) {
@@ -1244,6 +1581,7 @@ public:
             setStatus(QStringLiteral("Clipboard is empty."));
             return;
         }
+        GraphEditScope graphEdit(*this, QStringLiteral("Paste Shader Graph JSON"));
         const ShaderNode::MaterialGraphLoadResult loaded = graph_.fromJson(json);
         if (!loaded.ok) {
             setStatus(QString::fromStdString(loaded.error));
@@ -1343,6 +1681,11 @@ public:
             return;
         }
         QMenu menu;
+        QAction* undoAction = menu.addAction(QStringLiteral("Undo Graph Edit"));
+        undoAction->setEnabled(canUndoGraphEdit());
+        QAction* redoAction = menu.addAction(QStringLiteral("Redo Graph Edit"));
+        redoAction->setEnabled(canRedoGraphEdit());
+        menu.addSeparator();
         QAction* editAction = nullptr;
         if (nodeHasEditableParams(item->kind)) {
             editAction = menu.addAction(QStringLiteral("Edit Parameters..."));
@@ -1377,7 +1720,11 @@ public:
         if (!chosen) {
             return;
         }
-        if (editAction && chosen == editAction) {
+        if (chosen == undoAction) {
+            undoGraphEdit();
+        } else if (chosen == redoAction) {
+            redoGraphEdit();
+        } else if (editAction && chosen == editAction) {
             editNodeParameters(item);
         } else if (copySelectionAction && chosen == copySelectionAction) {
             copySelectedNodes();
@@ -1388,6 +1735,7 @@ public:
         } else if (removeStopAction && chosen == removeStopAction) {
             editRampRemoveStop(item);
         } else if (activeOutputAction && chosen == activeOutputAction) {
+            GraphEditScope graphEdit(*this, QStringLiteral("Set Active Material Output"));
             for (const auto& backend : graph_.nodes) {
                 if (auto* output = dynamic_cast<ShaderNode::MaterialOutputNode*>(backend.get())) {
                     output->active = output == item->node;
@@ -1400,6 +1748,7 @@ public:
             }
             setStatus(QStringLiteral("Active output changed. Apply to rebuild the material."));
         } else if (chosen == deleteAction) {
+            GraphEditScope graphEdit(*this, QStringLiteral("Delete Shader Node"));
             deleteNodeItem(item);
             setStatus(QStringLiteral("Deleted. Apply to rebuild the material."));
         }
@@ -1578,18 +1927,23 @@ public:
         return QStringLiteral("BaseColor");
     }
 
-    static bool askYesNo(QWidget* parent, const QString& title, const QString& label, bool current) {
+    static bool askYesNo(QWidget* parent, const QString& title, const QString& label,
+                         bool current, bool* accepted = nullptr) {
         const QStringList options = {QStringLiteral("No"), QStringLiteral("Yes")};
         bool ok = false;
         const QString chosen = QInputDialog::getItem(parent, title, label, options,
                                                      current ? 1 : 0, false, &ok);
-        return ok && chosen == QStringLiteral("Yes");
+        if (accepted) {
+            *accepted = ok;
+        }
+        return ok ? chosen == QStringLiteral("Yes") : current;
     }
 
     void editNodeParameters(ShaderGraphNodeItem* item) {
         if (!item || !item->node || !owner_) {
             return;
         }
+        GraphEditScope graphEdit(*this, QStringLiteral("Edit Shader Node Parameters"));
         using namespace ShaderNode;
         bool ok = false;
         switch (item->kind) {
@@ -1691,8 +2045,13 @@ public:
                     }
                 }
                 if (ok) {
-                    n->clampResult = askYesNo(owner_, QStringLiteral("Math"),
-                                              QStringLiteral("Clamp result?"), n->clampResult);
+                    bool clampAccepted = false;
+                    const bool clampResult = askYesNo(
+                        owner_, QStringLiteral("Math"), QStringLiteral("Clamp result?"),
+                        n->clampResult, &clampAccepted);
+                    if (clampAccepted) {
+                        n->clampResult = clampResult;
+                    }
                 }
                 break;
             }
@@ -1713,12 +2072,24 @@ public:
                     }
                 }
                 if (ok) {
-                    n->clampFactor = askYesNo(owner_, QStringLiteral("Mix"),
-                                              QStringLiteral("Clamp factor?"), n->clampFactor);
+                    bool clampFactorAccepted = false;
+                    const bool clampFactor = askYesNo(
+                        owner_, QStringLiteral("Mix"), QStringLiteral("Clamp factor?"),
+                        n->clampFactor, &clampFactorAccepted);
+                    if (clampFactorAccepted) {
+                        n->clampFactor = clampFactor;
+                    } else {
+                        break;
+                    }
                 }
                 if (ok) {
-                    n->clampResult = askYesNo(owner_, QStringLiteral("Mix"),
-                                              QStringLiteral("Clamp result?"), n->clampResult);
+                    bool clampResultAccepted = false;
+                    const bool clampResult = askYesNo(
+                        owner_, QStringLiteral("Mix"), QStringLiteral("Clamp result?"),
+                        n->clampResult, &clampResultAccepted);
+                    if (clampResultAccepted) {
+                        n->clampResult = clampResult;
+                    }
                 }
                 break;
             }
@@ -1821,8 +2192,13 @@ public:
                     }
                 }
                 if (ok) {
-                    n->clampRange = askYesNo(owner_, QStringLiteral("Map Range"),
-                                             QStringLiteral("Clamp result?"), n->clampRange);
+                    bool clampAccepted = false;
+                    const bool clampRange = askYesNo(
+                        owner_, QStringLiteral("Map Range"), QStringLiteral("Clamp result?"),
+                        n->clampRange, &clampAccepted);
+                    if (clampAccepted) {
+                        n->clampRange = clampRange;
+                    }
                 }
                 break;
             }
@@ -1838,6 +2214,7 @@ public:
         if (!n || !owner_) {
             return;
         }
+        GraphEditScope graphEdit(*this, QStringLiteral("Add Color Ramp Stop"));
         bool ok = false;
         const double pos = QInputDialog::getDouble(owner_, QStringLiteral("Add Ramp Stop"),
                                                    QStringLiteral("Position (0-1):"), 0.5,
@@ -1872,6 +2249,7 @@ public:
             setStatus(QStringLiteral("A ramp needs at least one stop."));
             return;
         }
+        GraphEditScope graphEdit(*this, QStringLiteral("Remove Color Ramp Stop"));
         n->stops.pop_back();
         refreshSummary(item);
         setStatus(QStringLiteral("Edited. Apply to rebuild the material."));
@@ -1922,6 +2300,7 @@ public:
             setStatus(QStringLiteral("Selected layer has no stored graph."));
             return;
         }
+        GraphEditScope graphEdit(*this, QStringLiteral("Load Selected Layer Graph"));
         const ShaderNode::MaterialGraphLoadResult loaded = graph_.fromJson(json);
         if (!loaded.ok) {
             setStatus(QString::fromStdString(loaded.error));
@@ -1967,6 +2346,7 @@ public:
     }
 
     void clearGraph() {
+        GraphEditScope graphEdit(*this, QStringLiteral("Clear Shader Graph"));
         cancelPending();
         for (ShaderGraphEdgeItem* edge : edges_) {
             if (edge) {
@@ -1983,7 +2363,6 @@ public:
         }
         items_.clear();
         graph_ = ShaderNode::NodeGraph();
-        nodeCounter_ = 0;
         setStatus(QStringLiteral("Empty graph. Right-click to add nodes."));
     }
 };
