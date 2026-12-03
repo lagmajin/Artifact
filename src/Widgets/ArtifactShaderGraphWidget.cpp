@@ -194,7 +194,7 @@ ArtifactCompositionEditor* findActiveCompositionEditor(QWidget* origin) {
 
 enum class ShaderGraphNodeKind {
     Value, RGB, TexCoord, Mapping, Mapping3D, ImageTexture, Noise, Voronoi, Checker, Gradient,
-    Math, MixRGB, ColorRamp, Principled, Diffuse, Glossy, Glass, Emission, MixShader,
+    Math, MixRGB, ColorRamp, Principled, Diffuse, Glossy, Glass, Holdout, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
     Invert, Gamma, HueSatVal, Luminance, SeparateColor, CombineColor,
     SeparateXYZ, CombineXYZ,
@@ -240,6 +240,7 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::Diffuse, "Shader > Diffuse BSDF", "Diffuse BSDF", "diffuse"},
         {ShaderGraphNodeKind::Glossy, "Shader > Glossy BSDF", "Glossy BSDF", "glossy"},
         {ShaderGraphNodeKind::Glass, "Shader > Glass BSDF", "Glass BSDF", "glass"},
+        {ShaderGraphNodeKind::Holdout, "Shader > Holdout", "Holdout", "holdout"},
         {ShaderGraphNodeKind::Emission, "Shader > Emission", "Emission", "emission"},
         {ShaderGraphNodeKind::MixShader, "Shader > Mix Shader", "Mix Shader", "mixshader"},
         {ShaderGraphNodeKind::Fresnel, "Shader > Fresnel", "Fresnel", "fresnel"},
@@ -1077,6 +1078,7 @@ public:
             case ShaderGraphNodeKind::Diffuse: return graph_.addNode(std::make_unique<DiffuseBSDFNode>(id));
             case ShaderGraphNodeKind::Glossy: return graph_.addNode(std::make_unique<GlossyBSDFNode>(id));
             case ShaderGraphNodeKind::Glass: return graph_.addNode(std::make_unique<GlassBSDFNode>(id));
+            case ShaderGraphNodeKind::Holdout: return graph_.addNode(std::make_unique<HoldoutNode>(id));
             case ShaderGraphNodeKind::Emission: return graph_.addNode(std::make_unique<EmissionNode>(id));
             case ShaderGraphNodeKind::MixShader: return graph_.addNode(std::make_unique<MixShaderNode>(id));
             case ShaderGraphNodeKind::Geometry: return graph_.addNode(std::make_unique<GeometryNode>(id));
@@ -1129,6 +1131,7 @@ public:
         if (dynamic_cast<DiffuseBSDFNode*>(node)) { kind = ShaderGraphNodeKind::Diffuse; return true; }
         if (dynamic_cast<GlossyBSDFNode*>(node)) { kind = ShaderGraphNodeKind::Glossy; return true; }
         if (dynamic_cast<GlassBSDFNode*>(node)) { kind = ShaderGraphNodeKind::Glass; return true; }
+        if (dynamic_cast<HoldoutNode*>(node)) { kind = ShaderGraphNodeKind::Holdout; return true; }
         if (dynamic_cast<EmissionNode*>(node)) { kind = ShaderGraphNodeKind::Emission; return true; }
         if (dynamic_cast<MixShaderNode*>(node)) { kind = ShaderGraphNodeKind::MixShader; return true; }
         if (dynamic_cast<GeometryNode*>(node)) { kind = ShaderGraphNodeKind::Geometry; return true; }
