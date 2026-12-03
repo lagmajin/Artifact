@@ -197,7 +197,8 @@ enum class ShaderGraphNodeKind {
     Math, MixRGB, ColorRamp, Principled, Diffuse, Glossy, Glass, Emission, MixShader,
     Geometry, Fresnel, LayerWeight, Blackbody, NormalMap, Bump,
     Invert, Gamma, HueSatVal, Luminance, SeparateColor, SeparateXYZ, CombineXYZ,
-    Vector3Scale, Vector3Dot, MapRange, Clamp, MaterialOutput
+    Vector3Scale, Vector3Dot, Vector3Cross, Vector3Distance,
+    Vector3Length, Vector3Normalize, MapRange, Clamp, MaterialOutput
 };
 
 struct ShaderGraphNodeDef {
@@ -228,6 +229,18 @@ const std::vector<ShaderGraphNodeDef>& shaderGraphNodeDefs() {    static const s
         {ShaderGraphNodeKind::CombineXYZ, "Vector > Combine XYZ", "Combine XYZ", "combinexyz"},
         {ShaderGraphNodeKind::Vector3Scale, "Vector > Vector Math > Scale", "Vector Math Scale", "vector3scale"},
         {ShaderGraphNodeKind::Vector3Dot, "Vector > Vector Math > Dot Product", "Vector Math Dot Product", "vector3dot"},
+        {ShaderGraphNodeKind::Vector3Cross,
+         "Vector > Vector Math > Cross Product", "Vector Math Cross Product",
+         "vector3cross"},
+        {ShaderGraphNodeKind::Vector3Distance,
+         "Vector > Vector Math > Distance", "Vector Math Distance",
+         "vector3distance"},
+        {ShaderGraphNodeKind::Vector3Length,
+         "Vector > Vector Math > Length", "Vector Math Length",
+         "vector3length"},
+        {ShaderGraphNodeKind::Vector3Normalize,
+         "Vector > Vector Math > Normalize", "Vector Math Normalize",
+         "vector3normalize"},
         {ShaderGraphNodeKind::MapRange, "Converter > Map Range", "Map Range", "maprange"},
         {ShaderGraphNodeKind::Clamp, "Converter > Clamp", "Clamp", "clamp"},
         {ShaderGraphNodeKind::Principled, "Shader > Principled BSDF", "Principled BSDF", "principled"},
@@ -1085,6 +1098,10 @@ public:
             case ShaderGraphNodeKind::CombineXYZ: return graph_.addNode(std::make_unique<CombineXYZNode>(id));
             case ShaderGraphNodeKind::Vector3Scale: return graph_.addNode(std::make_unique<Vector3ScaleNode>(id));
             case ShaderGraphNodeKind::Vector3Dot: return graph_.addNode(std::make_unique<Vector3DotNode>(id));
+            case ShaderGraphNodeKind::Vector3Cross: return graph_.addNode(std::make_unique<Vector3CrossNode>(id));
+            case ShaderGraphNodeKind::Vector3Distance: return graph_.addNode(std::make_unique<Vector3DistanceNode>(id));
+            case ShaderGraphNodeKind::Vector3Length: return graph_.addNode(std::make_unique<Vector3LengthNode>(id));
+            case ShaderGraphNodeKind::Vector3Normalize: return graph_.addNode(std::make_unique<Vector3NormalizeNode>(id));
             case ShaderGraphNodeKind::MapRange: return graph_.addNode(std::make_unique<MapRangeNode>(id));
             case ShaderGraphNodeKind::Clamp: return graph_.addNode(std::make_unique<ClampNode>(id));
             case ShaderGraphNodeKind::MaterialOutput: return graph_.addNode(std::make_unique<MaterialOutputNode>(id));
@@ -1128,6 +1145,10 @@ public:
         if (dynamic_cast<CombineXYZNode*>(node)) { kind = ShaderGraphNodeKind::CombineXYZ; return true; }
         if (dynamic_cast<Vector3ScaleNode*>(node)) { kind = ShaderGraphNodeKind::Vector3Scale; return true; }
         if (dynamic_cast<Vector3DotNode*>(node)) { kind = ShaderGraphNodeKind::Vector3Dot; return true; }
+        if (dynamic_cast<Vector3CrossNode*>(node)) { kind = ShaderGraphNodeKind::Vector3Cross; return true; }
+        if (dynamic_cast<Vector3DistanceNode*>(node)) { kind = ShaderGraphNodeKind::Vector3Distance; return true; }
+        if (dynamic_cast<Vector3LengthNode*>(node)) { kind = ShaderGraphNodeKind::Vector3Length; return true; }
+        if (dynamic_cast<Vector3NormalizeNode*>(node)) { kind = ShaderGraphNodeKind::Vector3Normalize; return true; }
         if (dynamic_cast<MapRangeNode*>(node)) { kind = ShaderGraphNodeKind::MapRange; return true; }
         if (dynamic_cast<ClampNode*>(node)) { kind = ShaderGraphNodeKind::Clamp; return true; }
         if (dynamic_cast<MaterialOutputNode*>(node)) { kind = ShaderGraphNodeKind::MaterialOutput; return true; }
