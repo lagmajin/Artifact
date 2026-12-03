@@ -2066,6 +2066,27 @@ public:
             case Op::Distance: return QStringLiteral("Distance");
             case Op::Length: return QStringLiteral("Length");
             case Op::Normalize: return QStringLiteral("Normalize");
+            case Op::Divide: return QStringLiteral("Divide");
+            case Op::MultiplyAdd: return QStringLiteral("Multiply Add");
+            case Op::Project: return QStringLiteral("Project");
+            case Op::Reflect: return QStringLiteral("Reflect");
+            case Op::Refract: return QStringLiteral("Refract");
+            case Op::Faceforward: return QStringLiteral("Faceforward");
+            case Op::Absolute: return QStringLiteral("Absolute");
+            case Op::Power: return QStringLiteral("Power");
+            case Op::Sign: return QStringLiteral("Sign");
+            case Op::Minimum: return QStringLiteral("Minimum");
+            case Op::Maximum: return QStringLiteral("Maximum");
+            case Op::Round: return QStringLiteral("Round");
+            case Op::Floor: return QStringLiteral("Floor");
+            case Op::Ceil: return QStringLiteral("Ceil");
+            case Op::Fraction: return QStringLiteral("Fraction");
+            case Op::Modulo: return QStringLiteral("Modulo");
+            case Op::Wrap: return QStringLiteral("Wrap");
+            case Op::Snap: return QStringLiteral("Snap");
+            case Op::Sine: return QStringLiteral("Sine");
+            case Op::Cosine: return QStringLiteral("Cosine");
+            case Op::Tangent: return QStringLiteral("Tangent");
         }
         return QStringLiteral("Add");
     }
@@ -2273,7 +2294,7 @@ public:
                 auto* n = static_cast<VectorMathNode*>(item->node);
                 QStringList operations;
                 for (int index = static_cast<int>(VectorMathNode::Op::Add);
-                     index <= static_cast<int>(VectorMathNode::Op::Normalize);
+                     index <= static_cast<int>(VectorMathNode::Op::Tangent);
                      ++index) {
                     operations.push_back(vectorMathOperationName(
                         static_cast<VectorMathNode::Op>(index)));
