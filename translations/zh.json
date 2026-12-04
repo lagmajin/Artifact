@@ -27,6 +27,8 @@
       "preferences": "首选项"
     },
     "view": {
+      "viewport_look.save": "保存参考外观",
+      "viewport_look.swap": "切换当前与参考外观",
       "label": "视图",
       "show_all": "显示全部",
       "zoom_in": "放大",

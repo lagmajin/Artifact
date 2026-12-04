@@ -138,10 +138,10 @@ namespace Artifact {
    bool synchronizing_ = false;
   };
 
-  class ViewportSnapColorButton final : public QPushButton {
+  class ViewportCallbackButton final : public QPushButton {
   public:
    using ActivateHandler = std::function<void()>;
-   explicit ViewportSnapColorButton(QWidget* parent) : QPushButton(parent) {}
+   explicit ViewportCallbackButton(QWidget* parent) : QPushButton(parent) {}
    ActivateHandler onActivate;
 
   protected:
@@ -1050,7 +1050,7 @@ namespace Artifact {
     QPointer<ViewportClippingCheckBox> checkBox;
     QPointer<ViewportSnapPriorityButton> raisePriorityButton;
     QPointer<ViewportSnapPriorityButton> lowerPriorityButton;
-    QPointer<ViewportSnapColorButton> colorButton;
+    QPointer<ViewportCallbackButton> colorButton;
    };
    std::array<SnapTargetControl, 7> snapTargetControls_{};
    int snapTargetControlCount_ = 0;
@@ -1090,6 +1090,20 @@ namespace Artifact {
 
    // P1-5 display-only viewport exposure panel.
    QWidget* viewportExposurePanel_ = nullptr;
+   struct ViewportLook {
+     bool enabled = false;
+     float gain = 0.0f;
+     float gamma = 1.0f;
+     float saturation = 1.0f;
+   };
+   QPointer<CompositionRenderController> viewportLookController_;
+   ViewportLook viewportReferenceLook_;
+   ViewportCallbackButton* swapViewportLookButton_ = nullptr;
+   static ViewportLook captureViewportLook(const CompositionRenderController& controller)
+   {
+     return {controller.isViewportExposureEnabled(), controller.viewportExposureGain(),
+             controller.viewportExposureGamma(), controller.viewportExposureSaturation()};
+   }
    QCheckBox* viewportExposureEnabledCheckBox_ = nullptr;
    QSlider* viewportExposureGainSlider_ = nullptr;
    QLabel* viewportExposureGainValueLabel_ = nullptr;
@@ -2447,7 +2461,7 @@ void ArtifactViewMenu::Impl::buildSnapTargetsMenu(QMenu* targetMenu)
   };
   rowLayout->addWidget(lowerPriorityButton);
 
-  auto* colorButton = new ViewportSnapColorButton(row);
+  auto* colorButton = new ViewportCallbackButton(row);
   colorButton->setText(QStringLiteral(" "));
   colorButton->setFixedSize(30, 22);
   colorButton->setAccessibleName(
@@ -2466,7 +2480,7 @@ void ArtifactViewMenu::Impl::buildSnapTargetsMenu(QMenu* targetMenu)
       type, QPointer<ViewportClippingCheckBox>(checkBox),
       QPointer<ViewportSnapPriorityButton>(raisePriorityButton),
       QPointer<ViewportSnapPriorityButton>(lowerPriorityButton),
-      QPointer<ViewportSnapColorButton>(colorButton)};
+      QPointer<ViewportCallbackButton>(colorButton)};
  };
 
  addTarget(GuideType::LayerEdge,
@@ -3403,6 +3417,8 @@ void ArtifactViewMenu::Impl::refreshViewportExposurePanel()
     return;
   }
   auto* controller = exposureController();
+  swapViewportLookButton_->setEnabled(
+      controller && viewportLookController_.data() == controller);
   if (!controller) {
     viewportExposurePanel_->setEnabled(false);
     return;
@@ -3465,6 +3481,38 @@ void ArtifactViewMenu::Impl::buildViewportExposureMenu(QMenu* exposureMenu,
       panel);
   note->setWordWrap(true);
   layout->addWidget(note);
+
+  auto* lookRow = new QHBoxLayout();
+  auto* saveLookButton = new ViewportCallbackButton(panel);
+  saveLookButton->setText(TranslationManager::instance().tr(
+      QStringLiteral("menu.view.viewport_look.save"), QStringLiteral("比較用ルックを記憶")));
+  lookRow->addWidget(saveLookButton);
+  swapViewportLookButton_ = new ViewportCallbackButton(panel);
+  swapViewportLookButton_->setText(TranslationManager::instance().tr(
+      QStringLiteral("menu.view.viewport_look.swap"), QStringLiteral("現在と記憶を切り替え")));
+  lookRow->addWidget(swapViewportLookButton_);
+  layout->addLayout(lookRow);
+  saveLookButton->onActivate = [this] {
+    if (auto* controller = exposureController()) {
+      viewportLookController_ = controller;
+      viewportReferenceLook_ = captureViewportLook(*controller);
+    }
+    refreshViewportExposurePanel();
+  };
+  swapViewportLookButton_->onActivate = [this] {
+    auto* controller = exposureController();
+    if (!controller || viewportLookController_.data() != controller) {
+      refreshViewportExposurePanel();
+      return;
+    }
+    const auto reference = viewportReferenceLook_;
+    viewportReferenceLook_ = captureViewportLook(*controller);
+    controller->setViewportExposureGain(reference.gain);
+    controller->setViewportExposureGamma(reference.gamma);
+    controller->setViewportExposureSaturation(reference.saturation);
+    controller->setViewportExposureEnabled(reference.enabled);
+    refreshViewportExposurePanel();
+  };
 
   viewportExposureEnabledCheckBox_ = new QCheckBox(
       TranslationManager::instance().tr(

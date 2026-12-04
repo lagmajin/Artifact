@@ -27,6 +27,8 @@
       "preferences": "偏好設定"
     },
     "view": {
+      "viewport_look.save": "儲存參考外觀",
+      "viewport_look.swap": "切換目前與參考外觀",
       "label": "檢視",
       "show_all": "顯示全部",
       "zoom_in": "放大",

@@ -135,6 +135,8 @@
       "paste_accel": "Paste (&P)"
     },
     "view": {
+      "viewport_look.save": "Save Reference Look",
+      "viewport_look.swap": "Swap Current and Reference",
       "label": "View(&V)",
       "show_all": "Show All",
       "zoom_in": "Zoom In(&I)",

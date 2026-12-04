@@ -135,6 +135,8 @@
       "paste_accel": "貼り付け (&P)"
     },
     "view": {
+      "viewport_look.save": "比較用ルックを記憶",
+      "viewport_look.swap": "現在と記憶を切り替え",
       "label": "表示(&V)",
       "show_all": "すべて表示",
       "zoom_in": "ズームイン(&I)",
