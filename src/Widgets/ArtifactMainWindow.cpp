@@ -77,6 +77,8 @@ import Artifact.Tool.MotionSketchTool;
 import Artifact.Tool.Brush;
 import Artifact.Tool.PuppetTool;
 import Artifact.Widgets.CompositionTextPuppetUndoCommands;
+import Artifact.Widgets.CompositionEditor;
+import Artifact.Widgets.CompositionRenderController;
 import Artifact.Tool.Manager;
 import Artifact.Composition.Abstract;
 import Artifact.Event.Types;
@@ -1204,6 +1206,11 @@ public:
   QHash<QString, bool> nativeImmersiveDockVisibility_;
   QString nativeImmersiveTargetDock_;
   bool focusMode_ = false;
+  Qt::WindowStates focusWindowState_{};
+  QPointer<ArtifactCompositionEditor> focusReviewEditor_;
+  bool focusShowGuides_ = false;
+  bool focusShowSafeMargins_ = false;
+  bool focusShowGizmo_ = false;
   QHash<QWidget *, bool> focusChromeVisibility_;
 #if defined(ARTIFACT_QADS_COMPAT_BACKEND)
   QHash<CDockWidget *, bool> focusDockVisibility_;
@@ -3312,11 +3319,26 @@ void ArtifactMainWindow::togglePanelsVisible(bool visible) {
 }
 
 void ArtifactMainWindow::enterFocusMode() {
-  if (!impl_ || impl_->focusMode_) {
+  if (!impl_ || impl_->focusMode_ || impl_->immersiveMode_) {
     return;
   }
 
   impl_->focusMode_ = true;
+  impl_->focusWindowState_ = windowState();
+  impl_->focusReviewEditor_ =
+      qobject_cast<ArtifactCompositionEditor *>(impl_->centralWorkspaceWidget);
+  if (impl_->focusReviewEditor_) {
+    impl_->focusReviewEditor_->setPresentationMode(true);
+    if (auto *controller = impl_->focusReviewEditor_->renderController()) {
+      impl_->focusShowGuides_ = controller->isShowGuides();
+      impl_->focusShowSafeMargins_ = controller->isShowSafeMargins();
+      impl_->focusShowGizmo_ = controller->isShowGizmoOverlay();
+      controller->setShowGuides(false);
+      controller->setShowSafeMargins(false);
+      controller->setShowGizmoOverlay(false);
+    }
+  }
+  showFullScreen();
   impl_->focusChromeVisibility_.clear();
 #if defined(ARTIFACT_QADS_COMPAT_BACKEND)
   impl_->focusDockVisibility_.clear();
@@ -3341,14 +3363,13 @@ void ArtifactMainWindow::enterFocusMode() {
       const auto &dockId = it.key();
       const bool isVisible = impl_->nativeDockSurface->dockVisible(dockId);
       impl_->nativeFocusDockVisibility_.insert(dockId, isVisible);
-      if (dockId != QStringLiteral("Composition Viewer")) {
-        impl_->nativeDockSurface->setDockVisible(dockId, false);
-      }
+      impl_->nativeDockSurface->setDockVisible(
+          dockId, dockId == QStringLiteral("Composition Viewer"));
     }
     if (impl_->centralWorkspaceWidget) {
       impl_->centralWorkspaceWidget->show();
     }
-    showStatusMessage(QStringLiteral("Focus mode enabled — Ctrl+Shift+F to restore"),
+    showStatusMessage(QStringLiteral("Playback focus — Esc or Ctrl+Shift+F to restore"),
                       2500);
     return;
   }
@@ -3370,7 +3391,7 @@ void ArtifactMainWindow::enterFocusMode() {
   if (impl_->centralWorkspaceWidget) {
     impl_->centralWorkspaceWidget->show();
   }
-  showStatusMessage(QStringLiteral("Focus mode enabled — Ctrl+Shift+F to restore"),
+  showStatusMessage(QStringLiteral("Playback focus — Esc or Ctrl+Shift+F to restore"),
                     2500);
 }
 
@@ -3380,6 +3401,16 @@ void ArtifactMainWindow::exitFocusMode() {
   }
 
   impl_->focusMode_ = false;
+  if (impl_->focusReviewEditor_) {
+    impl_->focusReviewEditor_->setPresentationMode(false);
+    if (auto *controller = impl_->focusReviewEditor_->renderController()) {
+      controller->setShowGuides(impl_->focusShowGuides_);
+      controller->setShowSafeMargins(impl_->focusShowSafeMargins_);
+      controller->setShowGizmoOverlay(impl_->focusShowGizmo_);
+    }
+    impl_->focusReviewEditor_.clear();
+  }
+  setWindowState(impl_->focusWindowState_);
   if (impl_->nativeDockSurface) {
     for (auto it = impl_->nativeFocusDockVisibility_.cbegin();
          it != impl_->nativeFocusDockVisibility_.cend(); ++it) {
@@ -5111,8 +5142,14 @@ void ArtifactMainWindow::setStartupLayoutFrozen(bool frozen) {
 }
 
 void ArtifactMainWindow::keyPressEvent(QKeyEvent *event) {
+  if (event && impl_ && impl_->focusMode_ &&
+      event->modifiers() == Qt::NoModifier && event->key() == Qt::Key_Escape) {
+    exitFocusMode();
+    event->accept();
+    return;
+  }
   if (event && event->modifiers() == Qt::ShiftModifier &&
-      event->key() == Qt::Key_Space) {
+      event->key() == Qt::Key_Space && !(impl_ && impl_->focusMode_)) {
     QWidget *focusedWidget = QApplication::focusWidget();
     if (focusedWidget) {
       // setDockImmersive() resolves child widgets to their owning dock and
@@ -5283,9 +5320,26 @@ bool ArtifactMainWindow::eventFilter(QObject *watched, QEvent *event) {
 
   if (event && event->type() == QEvent::KeyPress) {
     auto *keyEvent = static_cast<QKeyEvent *>(event);
+    if (impl_ && impl_->focusMode_ &&
+        keyEvent->modifiers() == Qt::NoModifier &&
+        (keyEvent->key() == Qt::Key_Escape ||
+         keyEvent->key() == Qt::Key_Space)) {
+      auto *target = qobject_cast<QWidget *>(watched);
+      if (target && (target == this || isAncestorOf(target))) {
+        if (keyEvent->key() == Qt::Key_Escape) {
+          exitFocusMode();
+        } else if (!keyEvent->isAutoRepeat() && impl_->focusReviewEditor_) {
+          impl_->focusReviewEditor_->togglePlayPause();
+        }
+        keyEvent->accept();
+        return true;
+      }
+    }
     if (keyEvent->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier) &&
         keyEvent->key() == Qt::Key_F) {
-      toggleFocusMode();
+      if (!keyEvent->isAutoRepeat()) {
+        toggleFocusMode();
+      }
       keyEvent->accept();
       return true;
     }

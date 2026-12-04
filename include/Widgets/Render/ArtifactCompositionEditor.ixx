@@ -27,6 +27,7 @@ public:
  void setComposition(ArtifactCompositionPtr composition);
  void setClearColor(const FloatColor& color);
  CompositionRenderController* renderController() const;
+ void setPresentationMode(bool enabled);
  // Read-only host access for consumers that map viewport coordinates.
  QWidget* viewportHostWidget() const;
  QWidget* trackerPanelWidget() const;

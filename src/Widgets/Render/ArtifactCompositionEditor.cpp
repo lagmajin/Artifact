@@ -9919,6 +9919,7 @@ public:
   bool viewportToolboxesVisible_ = true;
   QFrame *chromeStrip_ = nullptr;
   QFrame *statusStrip_ = nullptr;
+  bool presentationMode_ = false;
   CompositionChromeTabLabel *chromeTitleLabel_ = nullptr;
   QLabel *chromeDetailLabel_ = nullptr;
   QLabel *chromeMetaLabel_ = nullptr;
@@ -11781,7 +11782,8 @@ public:
       }
       // The cube is a convenience control; orientation presets remain
       // available from the View menu when the viewport cannot contain it.
-      const bool showNavigator = hasComposition && overlayWidth >= sz.width();
+      const bool showNavigator =
+          hasComposition && !presentationMode_ && overlayWidth >= sz.width();
       if (viewOrientationWidget_->isVisible() != showNavigator) {
         viewOrientationWidget_->setVisible(showNavigator);
       }
@@ -11791,19 +11793,20 @@ public:
         viewOrientationWidget_->raise();
       }
     }
+    const bool showChrome = hasComposition && !presentationMode_;
     if (bottomBar_) {
-      if (bottomBar_->isVisible() != hasComposition) {
-        bottomBar_->setVisible(hasComposition);
+      if (bottomBar_->isVisible() != showChrome) {
+        bottomBar_->setVisible(showChrome);
       }
     }
     if (chromeStrip_) {
-      if (chromeStrip_->isVisible() != hasComposition) {
-        chromeStrip_->setVisible(hasComposition);
+      if (chromeStrip_->isVisible() != showChrome) {
+        chromeStrip_->setVisible(showChrome);
       }
     }
     if (statusStrip_) {
-      if (statusStrip_->isVisible() != hasComposition) {
-        statusStrip_->setVisible(hasComposition);
+      if (statusStrip_->isVisible() != showChrome) {
+        statusStrip_->setVisible(showChrome);
       }
     }
     if (profilerOverlay_) {
@@ -16512,6 +16515,14 @@ void ArtifactCompositionEditor::refreshEnabledState() {
 
 CompositionRenderController* ArtifactCompositionEditor::renderController() const {
   return impl_ ? impl_->renderController_ : nullptr;
+}
+
+void ArtifactCompositionEditor::setPresentationMode(bool enabled) {
+  if (!impl_ || impl_->presentationMode_ == enabled) {
+    return;
+  }
+  impl_->presentationMode_ = enabled;
+  impl_->syncOverlayGeometry(this);
 }
 
 QWidget* ArtifactCompositionEditor::viewportHostWidget() const {
