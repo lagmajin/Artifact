@@ -1,36 +1,11 @@
 module;
+#include <cstddef>
+#include <cstdint>
 #include <QVariant>
 #include "../../../ArtifactCore/include/Define/DllExportMacro.hpp"
-#include <iostream>
 #include <vector>
-#include <string>
-#include <map>
-#include <unordered_map>
-#include <set>
-#include <unordered_set>
-#include <memory>
-#include <algorithm>
-#include <cmath>
-#include <functional>
 #include <optional>
-#include <utility>
 #include <array>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <stdexcept>
-#include <type_traits>
-#include <variant>
-#include <any>
-#include <atomic>
-#include <queue>
-#include <deque>
-#include <list>
-#include <tuple>
-#include <numeric>
-#include <regex>
-#include <random>
 #include <QString>
 #include <QRectF>
 
@@ -39,7 +14,6 @@ export module Artifact.Effect.Abstract;
 
 
 
-import Utils.Id;
 import Utils.String.UniString;
 import Artifact.Effect.Context;
 import Image.ImageF32x4RGBAWithCache;
@@ -175,8 +149,8 @@ LIBRARY_DLL_API bool findGpuGenericShader(
 class LIBRARY_DLL_API EffectID {
 public:
     EffectID() = default;
-    EffectID(const QString& value) : value_(value) {}
-    EffectID(const char* value) : value_(QString::fromUtf8(value ? value : "")) {}
+    EffectID(const QString& value);
+    EffectID(const char* value);
 
     const QString& toString() const noexcept { return value_; }
     bool isEmpty() const noexcept { return value_.isEmpty(); }
@@ -355,20 +329,9 @@ public:
     // Enumerate from index zero when preparing the viewport controls.
     // The ID is stable across locales; the edit name bridges legacy properties.
     virtual std::optional<EffectScalarGizmoParameter>
-    scalarGizmoParameter(unsigned int index) const {
-        if (index != 0) return std::nullopt;
-        return EffectScalarGizmoParameter{
-            QStringLiteral("effect.common.mix"),
-            QStringLiteral("Effect Mix"),
-            0.0, 1.0, 0.01, 0.0025, 100.0, QStringLiteral("%")};
-    }
+    scalarGizmoParameter(unsigned int index) const;
     virtual std::optional<EffectViewportToggleParameter>
-    viewportToggleParameter(unsigned int index) const {
-        if (index != 0) return std::nullopt;
-        return EffectViewportToggleParameter{
-            QStringLiteral("effect.common.enabled"),
-            QStringLiteral("Effect Enabled")};
-    }
+    viewportToggleParameter(unsigned int index) const;
     // Handles controls shared by every effect. Derived implementations should
     // call this before routing their own properties.
     bool setCommonPropertyValue(const QString& name, const QVariant& value);
@@ -385,9 +348,7 @@ public:
     // Canonical ROI expansion entry point for effect hosts. Keeping the
     // conversion here lets a future ROI renderer consume every effect through
     // one API instead of knowing individual blur/glow implementations.
-    virtual RenderROI expandedROI(const RenderROI& input) const {
-        return roiHint().apply(input);
-    }
+    virtual RenderROI expandedROI(const RenderROI& input) const;
 };
 
 };

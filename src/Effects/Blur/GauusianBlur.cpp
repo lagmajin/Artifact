@@ -56,6 +56,7 @@ import Graphics.GPUcomputeContext;
 import Artifact.Render.DiligentDeviceManager;
 import Translation.Manager;
 import Memory.SharedPtr;
+import Core.Parallel;
 
 namespace Artifact {
 
@@ -253,14 +254,15 @@ void GaussianBlurCPUImpl::applyCPU(const ImageF32x4RGBAWithCache& src, ImageF32x
 
     // Blur RGB in premultiplied-alpha space to avoid transparent-edge color bleed.
     cv::Mat premultiplied = srcMat.clone();
-    for (int y = 0; y < premultiplied.rows; ++y) {
+    Parallel::ForPixels(0, premultiplied.rows, premultiplied.cols, premultiplied.rows,
+                        [&](int y) {
         auto* row = premultiplied.ptr<cv::Vec4f>(y);
         for (int x = 0; x < premultiplied.cols; ++x) {
             row[x][0] *= row[x][3];
             row[x][1] *= row[x][3];
             row[x][2] *= row[x][3];
         }
-    }
+    });
 
     const float appliedSigma = context_.isInteractive
         ? std::max(0.0f, sigma_ *
@@ -273,7 +275,7 @@ void GaussianBlurCPUImpl::applyCPU(const ImageF32x4RGBAWithCache& src, ImageF32x
     cv::GaussianBlur(premultiplied, dstMat,
                      cv::Size(appliedKernelSize, appliedKernelSize),
                      appliedSigma);
-    for (int y = 0; y < dstMat.rows; ++y) {
+    Parallel::ForPixels(0, dstMat.rows, dstMat.cols, dstMat.rows, [&](int y) {
         auto* row = dstMat.ptr<cv::Vec4f>(y);
         for (int x = 0; x < dstMat.cols; ++x) {
             if (row[x][3] > 1e-5f) {
@@ -284,7 +286,7 @@ void GaussianBlurCPUImpl::applyCPU(const ImageF32x4RGBAWithCache& src, ImageF32x
                 row[x][0] = row[x][1] = row[x][2] = 0.0f;
             }
         }
-    }
+    });
 
     // 結果をdstに設定
     ImageF32x4_RGBA dstImage;

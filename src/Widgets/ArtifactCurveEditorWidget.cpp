@@ -32,7 +32,7 @@ module Widget.CurveEditor;
 import Frame.Rate;
 import Time.TimeRemap;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Timeline.CurveEditor.Types;
 
 namespace ArtifactCore {
 

@@ -27,7 +27,10 @@ module Artifact.Menu.Effect;
 import Translation.Manager;
 
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Effects.Types;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Project.State.Types;
 import Artifact.Service.Effect;
 import Artifact.Effect.Abstract;
 import Artifact.Effect.Ofx.Host;

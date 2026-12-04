@@ -50,6 +50,9 @@ propertyPresentationProfile(const ArtifactAbstractLayerPtr &layer) {
     QStringList visibleGroups{QStringLiteral("Transform"),
                               QStringLiteral("Initial"),
                               QStringLiteral("Image")};
+    if (!layer->getProperty(QStringLiteral("image.sequenceFrameRate"))) {
+      visibleGroups.append(QStringLiteral("Depth Displacement"));
+    }
     const auto cropEnabled =
         layer->getProperty(QStringLiteral("sourceCrop.enabled"));
     if (cropEnabled && cropEnabled->getValue().toBool()) {

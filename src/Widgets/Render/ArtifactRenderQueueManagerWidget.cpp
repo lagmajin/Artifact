@@ -63,7 +63,7 @@ module Artifact.Widgets.Render.QueueManager;
 import File.TypeDetector;
 import Widgets.Utils.CSS;
 import Artifact.Widgets.RenderQueuePresentation;
-import Artifact.Event.Types;
+import Artifact.Event.Effects.Types;
 import Event.Bus;
 import Artifact.Render.Queue.Service;
 import Artifact.Render.Batch;

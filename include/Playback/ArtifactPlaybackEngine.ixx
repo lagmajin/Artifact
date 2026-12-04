@@ -1,55 +1,21 @@
 ﻿module;
-#include <chrono>
-#include <atomic>
+#include <cstdint>
 #include <functional>
 
-#include <iostream>
-#include <vector>
-#include <string>
-#include <map>
-#include <unordered_map>
-#include <set>
-#include <unordered_set>
-#include <memory>
-#include <algorithm>
-#include <cmath>
-#include <functional>
-#include <optional>
-#include <utility>
-#include <array>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <stdexcept>
-#include <type_traits>
-#include <variant>
-#include <any>
-#include <atomic>
-#include <queue>
-#include <deque>
-#include <list>
-#include <tuple>
-#include <numeric>
-#include <regex>
-#include <random>
 
 #include <wobjectdefs.h>
 #include <QObject>
-#include <QThread>
 #include <QImage>
-#include <QMutex>
-#include <QWaitCondition>
-#include <QAtomicInt>
 #include <QString>
 export module Artifact.Playback.Engine;
+
+export import Artifact.Playback.AudioDiagnostics;
 
  import Frame.Position;
  import Frame.Rate;
  import Frame.Range;
- import Artifact.Event.Types;
+ import Artifact.Playback.Types;
  import Artifact.Composition.Abstract;
- import Artifact.Composition.PlaybackController;
  import Playback.State;
  import Artifact.Composition.InOutPoints;
 
@@ -58,38 +24,6 @@ W_REGISTER_ARGTYPE(QImage)
 export namespace Artifact {
 
 using namespace ArtifactCore;
-
-struct ArtifactPlaybackAudioDiagnostics {
-    bool deviceOpen = false;
-    std::size_t bufferedFrames = 0;
-    std::size_t targetBufferedFrames = 0;
-    std::size_t openRetryCount = 0;
-    std::size_t resyncClearCount = 0;
-    std::size_t clockCorrectionCount = 0;
-    std::size_t underflowCount = 0;
-    std::size_t overflowCount = 0;
-    int sampleRate = 0;
-    int channelCount = 0;
-    std::size_t formatMismatchCount = 0;
-    float leftRmsDb = -60.0f;
-    float rightRmsDb = -60.0f;
-    float leftPeakDb = -60.0f;
-    float rightPeakDb = -60.0f;
-    bool clippingDetected = false;
-    float clippingThresholdDb = -0.1f;
-
-    bool isHealthy() const {
-        // The counters above are cumulative diagnostics, so they must not
-        // permanently latch the current health state after a recovered glitch.
-        return deviceOpen && !clippingDetected;
-    }
-
-    QString healthReason() const {
-        if (!deviceOpen) return QStringLiteral("device closed");
-        if (clippingDetected) return QStringLiteral("clipping detected");
-        return QStringLiteral("ok");
-    }
-};
 
 /// 再生スレッドエンジン
 /// 専用スレッドで高精度な再生制御を行う

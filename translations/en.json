@@ -1,4 +1,34 @@
 {
+  "depth_displacement": {
+    "group": "Depth Displacement",
+    "enabled": "Enabled",
+    "depth_map": "Depth Map",
+    "depth_amount": "Depth Amount",
+    "mesh_columns": "Mesh Columns",
+    "mesh_rows": "Mesh Rows",
+    "invert_depth": "Invert Depth",
+    "enabled_tooltip": "Displace this image into a 3D surface. If no Depth Map is set, the still image's luminance drives the terrain. Image sequences are not supported.",
+    "depth_map_tooltip": "Optional grayscale image path. Leave empty to use this image's luminance; white creates greater height than black. Invert Depth reverses the result. A missing map stays referenced and displacement remains disabled until it is relinked."
+  },
+  "celestial_orbit": {
+    "title": "Celestial Orbit",
+    "enabled": "Enable",
+    "semiMajorAxis": "Semi-Major Axis",
+    "eccentricity": "Eccentricity",
+    "inclination": "Inclination",
+    "ascendingNode": "Ascending Node",
+    "argumentOfPeriapsis": "Argument of Periapsis",
+    "period": "Period",
+    "phase": "Phase",
+    "direction": "Direction",
+    "spin": "Spin",
+    "orientToVelocity": "Orient to Velocity",
+    "center": {
+      "x": "Center X",
+      "y": "Center Y",
+      "z": "Center Z"
+    }
+  },
   "_meta": {
     "version": 1,
     "language": "English",
@@ -6,7 +36,7 @@
     "translators": [
       "Artifact Team"
     ],
-    "lastUpdated": "2026-11-30"
+    "lastUpdated": "2026-12-04"
   },
   "app": {
     "name": "Artifact",

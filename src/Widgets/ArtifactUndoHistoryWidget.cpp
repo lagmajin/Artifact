@@ -54,7 +54,7 @@ module Artifact.Widgets.UndoHistoryWidget;
 import Undo.UndoManager;
 import Widgets.Utils.CSS;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Undo.Types;
 
 namespace Artifact {
 

@@ -49,6 +49,7 @@ import Artifact.Effect.Context;
 import Image.ImageF32x4RGBAWithCache;
 import Image.ImageF32x4_RGBA;
 import Artifact.Effect.ImplBase;
+import Artifact.Render.ROI;
 import Memory.SharedPtr;
 import Property.Abstract;
 import Time.Rational;
@@ -61,6 +62,30 @@ import Utils.Optional;
 namespace Artifact {
 
 using namespace ArtifactCore;
+
+EffectID::EffectID(const QString& value) : value_(value) {}
+
+EffectID::EffectID(const char* value)
+    : value_(QString::fromUtf8(value ? value : "")) {}
+
+std::optional<EffectScalarGizmoParameter> ArtifactAbstractEffect::scalarGizmoParameter(unsigned int index) const {
+    if (index != 0) return std::nullopt;
+    return EffectScalarGizmoParameter{
+        QStringLiteral("effect.common.mix"),
+        QStringLiteral("Effect Mix"),
+        0.0, 1.0, 0.01, 0.0025, 100.0, QStringLiteral("%")};
+}
+
+std::optional<EffectViewportToggleParameter> ArtifactAbstractEffect::viewportToggleParameter(unsigned int index) const {
+    if (index != 0) return std::nullopt;
+    return EffectViewportToggleParameter{
+        QStringLiteral("effect.common.enabled"),
+        QStringLiteral("Effect Enabled")};
+}
+
+RenderROI ArtifactAbstractEffect::expandedROI(const RenderROI& input) const {
+    return roiHint().apply(input);
+}
 
 double EffectScalarGizmoParameter::valueForDrag(
     double initialValue, double screenDelta) const noexcept {

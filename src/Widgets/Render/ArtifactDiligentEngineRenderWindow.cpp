@@ -62,7 +62,6 @@ module;
 
 module ArtifactDiligentEngineRenderWindow;
 
-import Graphics;
 import Artifact.Render.Config;
 import IO.ImageImporter;
 import Image.Raw;

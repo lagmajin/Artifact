@@ -38,7 +38,7 @@ module Widgets.AIChatWidget;
 import Utils.String.UniString;
 import AI.Client;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Workspace.Types;
 
 namespace Artifact {
 

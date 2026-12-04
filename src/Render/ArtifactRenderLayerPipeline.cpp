@@ -2674,9 +2674,14 @@ bool RenderPipeline::applyEffectMaskComposite(
     const std::size_t texelCount =
         static_cast<std::size_t>(impl_->width_) * impl_->height_;
     additionalCoverage.resize(texelCount * 4u);
-    additionalCoverage.fill(0.0f);
+    // Initialise RGB=0 / alpha=1 in one pass; the previous fill(0) plus a
+    // second alpha-only pass walked the whole RGBA buffer twice per dispatch.
     for (std::size_t texel = 0; texel < texelCount; ++texel) {
-     additionalCoverage[texel * 4u + 3u] = 1.0f;
+     float* texelData = &additionalCoverage[texel * 4u];
+     texelData[0] = 0.0f;
+     texelData[1] = 0.0f;
+     texelData[2] = 0.0f;
+     texelData[3] = 1.0f;
     }
     for (Uint32 index = 0; index < params.additionalMaskCount; ++index) {
      const float* data = params.additionalMaskData[index];

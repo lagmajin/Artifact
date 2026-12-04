@@ -4,7 +4,6 @@ module;
 
 export module Artifact.Layer.Settings;
 
-import Utils.String.UniString;
 import Utils.Id;
 
 namespace Artifact {

@@ -16,7 +16,7 @@ module;
 export module Artifact.Widgets.CompositionEditUndoCommands;
 
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Camera;
 import Artifact.Layer.Shape;

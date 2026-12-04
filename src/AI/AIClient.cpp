@@ -42,7 +42,7 @@ import Artifact.AI.WorkspaceAutomation;
 import Artifact.AI.MaterialAutomation;
 import Artifact.AI.RenderAutomation;
 import Artifact.AI.FileAutomation;
-import Artifact.Event.Types;
+import Artifact.Event.Workspace.Types;
 import Artifact.Application.Manager;
 import Artifact.Project.Statistics;
 import Artifact.Service.Project;

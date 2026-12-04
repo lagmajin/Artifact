@@ -10,7 +10,6 @@ module Artifact.Layer.Factory;
 import Core.ArtifactMath;
 import Memory.SharedPtr;
 
-import Utils.String.UniString;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Result;
 import Artifact.Layer.Null;

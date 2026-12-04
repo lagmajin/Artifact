@@ -24,7 +24,10 @@ import Artifact.Layer.Abstract;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Service.Project;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
 import Widgets.Utils.CSS;
 import Utils.Id;
 

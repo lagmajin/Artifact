@@ -30,6 +30,9 @@ void copyArtifactLayerProperties(
             if (propertyName == QStringLiteral("layer.name")) {
                 continue;
             }
+            if (propertyName.startsWith(QStringLiteral("orbit."))) {
+                duplicatedLayer->setLayerPropertyValue(propertyName, property->getValue());
+            }
             auto duplicatedProperty = duplicatedLayer->getProperty(propertyName);
             if (!duplicatedProperty) {
                 QVariant value = property->getValue();

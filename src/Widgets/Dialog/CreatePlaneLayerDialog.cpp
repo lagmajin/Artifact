@@ -50,7 +50,6 @@ import Artifact.Menu.Layer;
 import Widgets.Utils.CSS;
 import Widgets.EditableLabel;
 import DragSpinBox;
-import Utils.String.UniString;
 import Color.Float;
 import FloatColorPickerDialog;
 import Artifact.Widgets.Dialog.FloatColorPickerHooks;

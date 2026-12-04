@@ -41,7 +41,7 @@ import Settings.Accessibility;
 import FloatColorPickerDialog;
 import Artifact.Widgets.Dialog.FloatColorPickerHooks;
 import Color.Float;
-import Artifact.Event.Types;
+import Artifact.Event.Workspace.Types;
 import Event.Bus;
 
 namespace Artifact {

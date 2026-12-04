@@ -9,7 +9,6 @@ export module Artifact.Layer.Matte;
 
 import Core.ArtifactMath;
 import Utils.Id;
-import Utils.String.UniString;
 import Layer.Matte;
 
 export namespace Artifact {

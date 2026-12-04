@@ -6,11 +6,14 @@ module;
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <memory>
+#include <optional>
 
 #include <QColor>
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include <QUuid>
 
 module Artifact.Widgets.CompositionRenderController;
 
@@ -18,6 +21,14 @@ import :Impl;
 import :LayerDrawing;
 import Artifact.Grid.System;
 import Artifact.Render.IRenderer;
+import Artifact.Layer.Abstract;
+import Artifact.Core.SmartGuidesManager;
+import Artifact.Widgets.TransformGizmo;
+import Artifact.Service.Project;
+import Artifact.Project;
+import Artifact.Project.Items;
+import Artifact.Widgets.CompositionConstructionUndoCommand;
+import Undo.UndoManager;
 import Color.Float;
 import Configuration.LayeredConfigStore;
 import Math.Vec;
@@ -542,6 +553,309 @@ bool CompositionRenderController::isShowGuides() const {
 
   return impl_->showGuides_;
 
+}
+
+namespace {
+// Canvas position for a Qt logical viewport point. Mirrors the conversion the
+// tumble-pivot path uses: logical -> physical px, then viewport -> canvas.
+std::optional<QPointF> canvasPointFromViewportPos(
+    ArtifactIRenderer *renderer, float devicePixelRatio,
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos) {
+  if (!renderer) {
+    return std::nullopt;
+  }
+  const QPointF physicalPos = ArtifactCore::Coordinates::toQPointF(viewportPos) *
+                              devicePixelRatio;
+  const auto canvasPos = renderer->viewportToCanvas(
+      {static_cast<float>(physicalPos.x()),
+       static_cast<float>(physicalPos.y())});
+  if (!std::isfinite(canvasPos.x) || !std::isfinite(canvasPos.y)) {
+    return std::nullopt;
+  }
+  return QPointF(canvasPos.x, canvasPos.y);
+}
+
+// Guide hit tolerance in canvas units: a fixed screen distance (so the target
+// does not grow when zoomed in), floored so it stays usable at extreme zoom.
+float guideCanvasTolerance(ArtifactIRenderer *renderer) {
+  constexpr float kScreenTolerancePx = 6.0f;
+  const float zoom = renderer ? renderer->getZoom() : 1.0f;
+  const float safeZoom = std::max(0.0001f, zoom);
+  return kScreenTolerancePx / safeZoom;
+}
+
+// Placing a guide is only meaningful if it can attract transforms, and the
+// CustomGuide snap target ships disabled. Enable it when a guide is created,
+// through the same manager the View menu writes so the state persists.
+void ensureCustomGuideSnappingEnabled(TransformGizmo *gizmo) {
+  auto *manager = SmartGuidesManager::instance();
+  if (manager && !manager->settings().customGuidesEnabled) {
+    auto settings = manager->settings();
+    settings.customGuidesEnabled = true;
+    manager->setSettings(settings);
+    manager->saveSettings();
+  }
+  if (gizmo) {
+    gizmo->setSnapTargetEnabled(GuideType::CustomGuide, true);
+  }
+}
+
+// Guides are project-wide data, so every edit goes through one undoable
+// snapshot instead of writing the project directly. UndoManager::push()
+// performs the initial redo itself, so the set must not be applied here.
+void commitProjectGuideSet(const ArtifactProjectPtr &project, GuideSet before,
+                           GuideSet after, const QString &label) {
+  if (!project) {
+    return;
+  }
+  if (auto *undo = UndoManager::instance()) {
+    if (undo->push(std::make_unique<ProjectGuideSetUndoCommand>(
+            project, std::move(before), after, label))) {
+      return;
+    }
+  }
+  // No undo manager, or the command was rejected by the history budget.
+  // Apply directly so the user's edit is not silently dropped.
+  project->setGuideSet(after);
+}
+}  // namespace
+
+bool CompositionRenderController::addProjectGuideAtViewportPos(
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos,
+    GuideOrientation orientation) {
+  auto *service = ArtifactProjectService::instance();
+  if (!impl_ || !service || !service->hasProject()) {
+    return false;
+  }
+  const auto project = service->getCurrentProjectSharedPtr();
+  const auto canvasPoint =
+      canvasPointFromViewportPos(impl_->renderer_.get(), impl_->devicePixelRatio_,
+                                 viewportPos);
+  if (!project || !canvasPoint) {
+    return false;
+  }
+  auto guideSet = project->guideSet();
+  auto before = guideSet;
+  GuideDefinition guide;
+  guide.guideId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  guide.orientation = orientation;
+  guide.position = orientation == GuideOrientation::Vertical ? canvasPoint->x()
+                                                            : canvasPoint->y();
+  guide.enabled = true;
+  guideSet.guides.push_back(guide);
+  commitProjectGuideSet(project, std::move(before), std::move(guideSet),
+                        orientation == GuideOrientation::Vertical
+                            ? QStringLiteral("Add vertical guide")
+                            : QStringLiteral("Add horizontal guide"));
+  ensureCustomGuideSnappingEnabled(impl_->gizmo_.get());
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+  return true;
+}
+
+bool CompositionRenderController::removeProjectGuideAtViewportPos(
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos,
+    GuideOrientation orientation) {
+  auto *service = ArtifactProjectService::instance();
+  if (!impl_ || !service || !service->hasProject()) {
+    return false;
+  }
+  const auto project = service->getCurrentProjectSharedPtr();
+  const auto canvasPoint =
+      canvasPointFromViewportPos(impl_->renderer_.get(), impl_->devicePixelRatio_,
+                                 viewportPos);
+  if (!project || !canvasPoint) {
+    return false;
+  }
+  auto guideSet = project->guideSet();
+  auto before = guideSet;
+  const auto position = static_cast<float>(
+      orientation == GuideOrientation::Vertical ? canvasPoint->x()
+                                                : canvasPoint->y());
+  const float tolerance = guideCanvasTolerance(impl_->renderer_.get());
+  int bestIndex = -1;
+  float bestDistance = tolerance;
+  for (int i = 0; i < guideSet.guides.size(); ++i) {
+    const auto &guide = guideSet.guides.at(i);
+    if (guide.orientation != orientation) {
+      continue;
+    }
+    const auto distance = std::abs(static_cast<float>(guide.position) - position);
+    if (distance <= bestDistance) {
+      bestDistance = distance;
+      bestIndex = i;
+    }
+  }
+  if (bestIndex < 0) {
+    return false;
+  }
+  guideSet.guides.removeAt(bestIndex);
+  commitProjectGuideSet(project, std::move(before), std::move(guideSet),
+                        orientation == GuideOrientation::Vertical
+                            ? QStringLiteral("Remove vertical guide")
+                            : QStringLiteral("Remove horizontal guide"));
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+  return true;
+}
+
+void CompositionRenderController::clearProjectGuides() {
+  auto *service = ArtifactProjectService::instance();
+  if (!service || !service->hasProject() || !impl_) {
+    return;
+  }
+  const auto project = service->getCurrentProjectSharedPtr();
+  if (!project) {
+    return;
+  }
+  auto guideSet = project->guideSet();
+  if (guideSet.guides.isEmpty()) {
+    return;
+  }
+  auto before = guideSet;
+  guideSet.guides.clear();
+  commitProjectGuideSet(project, std::move(before), std::move(guideSet),
+                        QStringLiteral("Clear project guides"));
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+}
+
+bool CompositionRenderController::beginProjectGuideDrag(
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos) {
+  auto *service = ArtifactProjectService::instance();
+  if (!impl_ || !service || !service->hasProject()) {
+    return false;
+  }
+  const auto project = service->getCurrentProjectSharedPtr();
+  const auto canvasPoint =
+      canvasPointFromViewportPos(impl_->renderer_.get(), impl_->devicePixelRatio_,
+                                 viewportPos);
+  if (!project || !canvasPoint) {
+    return false;
+  }
+  // Prefer the vertical guide on ties: a crossing pair is grabbed by the axis
+  // the pointer moved along first, which the tolerance makes ambiguous.
+  const auto findNearest = [&](GuideOrientation orientation) -> int {
+    const auto position = static_cast<float>(
+        orientation == GuideOrientation::Vertical ? canvasPoint->x()
+                                                  : canvasPoint->y());
+    const float tolerance = guideCanvasTolerance(impl_->renderer_.get());
+    int bestIndex = -1;
+    float bestDistance = tolerance;
+    const auto guideSet = project->guideSet();
+    for (int i = 0; i < guideSet.guides.size(); ++i) {
+      const auto &guide = guideSet.guides.at(i);
+      if (guide.orientation != orientation || !guide.enabled) {
+        continue;
+      }
+      const auto distance =
+          std::abs(static_cast<float>(guide.position) - position);
+      if (distance <= bestDistance) {
+        bestDistance = distance;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
+  };
+  int index = findNearest(GuideOrientation::Vertical);
+  if (index < 0) {
+    index = findNearest(GuideOrientation::Horizontal);
+  }
+  if (index < 0) {
+    return false;
+  }
+  const auto guideSet = project->guideSet();
+  if (index >= guideSet.guides.size()) {
+    return false;
+  }
+  impl_->projectGuideDragActive_ = true;
+  impl_->projectGuideDragBefore_ = guideSet;
+  impl_->projectGuideDragIndex_ = index;
+  impl_->projectGuideDragOrientation_ = guideSet.guides.at(index).orientation;
+  return true;
+}
+
+void CompositionRenderController::updateProjectGuideDrag(
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos) {
+  if (!impl_ || !impl_->projectGuideDragActive_) {
+    return;
+  }
+  auto *service = ArtifactProjectService::instance();
+  if (!service || !service->hasProject()) {
+    return;
+  }
+  const auto project = service->getCurrentProjectSharedPtr();
+  const auto canvasPoint =
+      canvasPointFromViewportPos(impl_->renderer_.get(), impl_->devicePixelRatio_,
+                                 viewportPos);
+  if (!project || !canvasPoint) {
+    return;
+  }
+  const int index = impl_->projectGuideDragIndex_;
+  auto guideSet = impl_->projectGuideDragBefore_;
+  if (index < 0 || index >= guideSet.guides.size()) {
+    return;
+  }
+  guideSet.guides[index].position =
+      impl_->projectGuideDragOrientation_ == GuideOrientation::Vertical
+          ? canvasPoint->x()
+          : canvasPoint->y();
+  // Live preview only: the undoable commit happens on release so a drag is a
+  // single history entry, matching the other viewport gestures.
+  project->setGuideSet(guideSet);
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+}
+
+bool CompositionRenderController::endProjectGuideDrag() {
+  if (!impl_ || !impl_->projectGuideDragActive_) {
+    return false;
+  }
+  impl_->projectGuideDragActive_ = false;
+  auto *service = ArtifactProjectService::instance();
+  if (!service || !service->hasProject()) {
+    return false;
+  }
+  const auto project = service->getCurrentProjectSharedPtr();
+  if (!project) {
+    return false;
+  }
+  const auto before = impl_->projectGuideDragBefore_;
+  const auto after = project->guideSet();
+  const int index = impl_->projectGuideDragIndex_;
+  const bool unchanged =
+      index >= 0 && index < before.guides.size() &&
+      index < after.guides.size() &&
+      before.guides.at(index).position == after.guides.at(index).position;
+  if (unchanged) {
+    return false;
+  }
+  // The live preview already wrote `after`; pushing the command re-applies it
+  // through redo() and records one history entry for the whole drag.
+  commitProjectGuideSet(project, before, after,
+                        QStringLiteral("Move guide"));
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+  return true;
+}
+
+void CompositionRenderController::cancelProjectGuideDrag() {
+  if (!impl_ || !impl_->projectGuideDragActive_) {
+    return;
+  }
+  impl_->projectGuideDragActive_ = false;
+  if (auto *service = ArtifactProjectService::instance();
+      service && service->hasProject()) {
+    if (const auto project = service->getCurrentProjectSharedPtr()) {
+      project->setGuideSet(impl_->projectGuideDragBefore_);
+      impl_->invalidateOverlayComposite();
+      markRenderDirty();
+    }
+  }
+}
+
+bool CompositionRenderController::isProjectGuideDragActive() const {
+  return impl_ && impl_->projectGuideDragActive_;
 }
 
 void CompositionRenderController::setSnapToGuides(bool snap) {

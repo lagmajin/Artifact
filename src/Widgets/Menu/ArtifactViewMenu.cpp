@@ -77,7 +77,10 @@ import Widgets.ToolBar;
 import Artifact.Widgets.ReactiveEventEditorWindow;
 import Utils.Path;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
+import Artifact.Event.Workspace.Types;
 import Image.ImageF32x4_RGBA;
 import UI.ShortcutBindings;
 
@@ -1397,6 +1400,8 @@ namespace Artifact {
      if (!editor || !editor->renderController()) return;
      auto *controller = editor->renderController();
      controller->setGizmoScale(std::min(20.0f, controller->gizmoScale() * 1.25f));
+     QSettings settings;
+     settings.setValue(QStringLiteral("viewport/gizmoScale"), controller->gizmoScale());
    });
    gizmoScaleDownAction = new QAction(QStringLiteral("Gizmo Handle Size -"), menu);
    gizmoScaleDownAction->setToolTip(QStringLiteral("Decrease gizmo display size"));
@@ -1406,6 +1411,8 @@ namespace Artifact {
      if (!editor || !editor->renderController()) return;
      auto *controller = editor->renderController();
      controller->setGizmoScale(std::max(0.05f, controller->gizmoScale() / 1.25f));
+     QSettings settings;
+     settings.setValue(QStringLiteral("viewport/gizmoScale"), controller->gizmoScale());
    });
 
    showCullingStatsAction = new QAction(
@@ -3002,6 +3009,11 @@ void ArtifactViewMenu::Impl::editSnapGuideColor(GuideType type)
       const QSignalBlocker cullBlocker(showCullingStatsAction);
       showCullingStatsAction->setChecked(showCull);
     }
+
+    const float gizmoScale = QSettings()
+        .value(QStringLiteral("viewport/gizmoScale"), controller->gizmoScale())
+        .toFloat();
+    controller->setGizmoScale(gizmoScale);
   }
   if (viewportMagnifierAction) {
     const auto *appSettings = ArtifactCore::ArtifactAppSettings::instance();

@@ -153,6 +153,7 @@ void ArtifactProjectStatistics::collectMetadata(
                                     }
                                 } else if (const QString normalizedPath = path.toLower();
                                            normalizedPath.endsWith(QStringLiteral("sourcepath")) ||
+                                           normalizedPath.endsWith(QStringLiteral("depthmappath")) ||
                                            normalizedPath.endsWith(QStringLiteral("filepath")) ||
                                            normalizedPath.endsWith(QStringLiteral("fontfamily")) ||
                                            normalizedPath.endsWith(QStringLiteral("fontpath")) ||

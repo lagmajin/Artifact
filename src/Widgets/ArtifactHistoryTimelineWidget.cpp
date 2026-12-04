@@ -26,7 +26,7 @@ module;
 
 module Artifact.Widgets.HistoryTimelineWidget;
 
-import Artifact.Event.Types;
+import Artifact.Event.Undo.Types;
 import Event.Bus;
 import Undo.UndoManager;
 import Widgets.Utils.CSS;

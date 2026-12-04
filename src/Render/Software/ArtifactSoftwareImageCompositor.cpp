@@ -531,7 +531,8 @@ void applyAlphaBlendMode(cv::Mat& dstAlpha,
 {
  if (dstAlpha.empty() || srcRgba.empty() || opacity <= 0.0f) return;
  const float clampedOpacity = std::clamp(opacity, 0.0f, 1.0f);
- for (int y = 0; y < dstAlpha.rows; ++y) {
+ ArtifactCore::Parallel::ForPixels(
+     0, dstAlpha.rows, dstAlpha.cols, dstAlpha.rows, [&](int y) {
   auto* dstRow = dstAlpha.ptr<std::uint8_t>(y);
   const auto* srcRow = srcRgba.ptr<cv::Vec4b>(y);
   for (int x = 0; x < dstAlpha.cols; ++x) {
@@ -552,7 +553,7 @@ void applyAlphaBlendMode(cv::Mat& dstAlpha,
    dstRow[x] = static_cast<std::uint8_t>(std::round(
        std::clamp(result, 0.0f, 1.0f) * 255.0f));
   }
- }
+ });
 }
 
 QImage composeOpenCV(const CompositeRequest& request)
@@ -764,12 +765,13 @@ bool blendCrossfadeTile(QImage& canvas,
  const float t = clamp01(progress);
  const float leftOpacityClamped = clamp01(leftOpacity);
  const float rightOpacityClamped = clamp01(rightOpacity);
- for (int y = 0; y < height; ++y) {
+ auto* const destinationBits = canvas.bits();
+ ArtifactCore::Parallel::ForPixels(0, height, width, height, [&](int y) {
   const auto* leftRow = leftPremultipliedBgra +
       static_cast<std::size_t>(y) * leftRowStride;
   const auto* rightRow = rightPremultipliedBgra +
       static_cast<std::size_t>(y) * rightRowStride;
-  auto* destinationRow = canvas.bits() +
+  auto* destinationRow = destinationBits +
       static_cast<qsizetype>(destinationY + y) * canvas.bytesPerLine() +
       static_cast<qsizetype>(destinationX) * 4;
   for (int x = 0; x < width; ++x) {
@@ -814,7 +816,7 @@ bool blendCrossfadeTile(QImage& canvas,
    dst[2] = static_cast<uchar>(std::round(clamp01(result.b()) * 255.0f));
    dst[3] = static_cast<uchar>(std::round(clamp01(result.a()) * 255.0f));
   }
- }
+ });
  return true;
 }
 

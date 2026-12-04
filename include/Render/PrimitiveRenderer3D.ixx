@@ -15,7 +15,6 @@
 
 export module Artifact.Render.PrimitiveRenderer3D;
 
-import Graphics;
 import FloatRGBA;
 import Color.Float;
 import Frame.Debug;

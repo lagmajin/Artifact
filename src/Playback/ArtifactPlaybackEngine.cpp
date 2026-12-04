@@ -34,7 +34,7 @@ import Audio.Segment;
 import Playback.State;
 import Core.Diagnostics.Trace;
 import ArtifactCore.Utils.PerformanceProfiler;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
 import Event.Bus;
 
 namespace Artifact {

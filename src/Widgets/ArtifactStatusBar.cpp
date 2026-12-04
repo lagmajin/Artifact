@@ -16,7 +16,7 @@ module ArtifactStatusBar;
 import Core.ArtifactMath;
 import Widgets.Utils.CSS;
 import Settings.Accessibility;
-import Artifact.Event.Types;
+import Artifact.Event.Timeline.View.Types;
 
 namespace Artifact
 {

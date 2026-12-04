@@ -30,9 +30,9 @@ module Artifact.Project.Manager;
 import Artifact.Project.HookBridge;
 
 
-import Artifact.Event.Types;
+import Artifact.Event.Project.State.Types;
 import Event.Bus;
-import Utils;
+import Utils.Id;
 import Artifact.Project;
 import Artifact.Project.Exporter;
 import Artifact.Project.Importer;

@@ -9,7 +9,7 @@ export module Artifact.Service.Audio;
 
 import Utils.Id;
 import Artifact.Service.Playback;
-import Artifact.Playback.Engine;
+import Artifact.Playback.AudioDiagnostics;
 
 export namespace Artifact {
 

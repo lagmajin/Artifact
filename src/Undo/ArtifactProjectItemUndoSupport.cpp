@@ -7,7 +7,6 @@ module;
 module Artifact.Undo.ProjectItemSupport;
 
 import Artifact.Project.Items;
-import Utils.String.UniString;
 
 namespace Artifact {
 

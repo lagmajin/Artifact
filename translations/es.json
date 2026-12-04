@@ -1,4 +1,15 @@
 {
+  "depth_displacement": {
+    "group": "Desplazamiento de profundidad",
+    "enabled": "Activado",
+    "depth_map": "Mapa de profundidad",
+    "depth_amount": "Intensidad de profundidad",
+    "mesh_columns": "Columnas de malla",
+    "mesh_rows": "Filas de malla",
+    "invert_depth": "Invertir profundidad",
+    "enabled_tooltip": "Desplaza esta imagen para crear una superficie 3D. Si no se define un mapa de profundidad, la luminancia de la imagen fija crea el terreno. No se admiten secuencias de imágenes.",
+    "depth_map_tooltip": "Ruta opcional a una imagen en escala de grises. Déjala vacía para usar la luminancia de esta imagen; el blanco genera más altura que el negro. Invertir profundidad invierte el resultado. Si falta el mapa, se conserva su referencia y el desplazamiento queda desactivado hasta volver a vincularlo."
+  },
   "app": {
     "name": "Artifact",
     "ready": "Ready",

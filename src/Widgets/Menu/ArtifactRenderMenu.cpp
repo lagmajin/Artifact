@@ -18,7 +18,9 @@ module Menu.Render;
 import Translation.Manager;
 
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Effects.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
 import Artifact.Widgets.RenderCenterWindow;
 import Artifact.Widget.Dialog.RenderOutputSetting;
 import Utils.Path;

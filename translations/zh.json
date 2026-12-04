@@ -1,4 +1,34 @@
 {
+  "depth_displacement": {
+    "group": "深度置换",
+    "enabled": "启用",
+    "depth_map": "深度图",
+    "depth_amount": "深度强度",
+    "mesh_columns": "网格列数",
+    "mesh_rows": "网格行数",
+    "invert_depth": "反转深度",
+    "enabled_tooltip": "将此图像位移为 3D 曲面。未设置深度图时，使用静态图像的亮度生成地形。不支持图像序列。",
+    "depth_map_tooltip": "可选的灰度图像路径。留空时使用此图像的亮度；白色高度高于黑色。反转深度会反转结果。找不到地图时会保留引用，并停用位移，直到重新链接。"
+  },
+  "celestial_orbit": {
+    "title": "天体轨道",
+    "enabled": "启用",
+    "semiMajorAxis": "半长轴",
+    "eccentricity": "偏心率",
+    "inclination": "轨道倾角",
+    "ascendingNode": "升交点经度",
+    "argumentOfPeriapsis": "近心点幅角",
+    "period": "公转周期",
+    "phase": "相位",
+    "direction": "公转方向",
+    "spin": "自转",
+    "orientToVelocity": "朝向运动方向",
+    "center": {
+      "x": "轨道中心 X",
+      "y": "轨道中心 Y",
+      "z": "轨道中心 Z"
+    }
+  },
   "app": {
     "name": "Artifact",
     "ready": "就绪",

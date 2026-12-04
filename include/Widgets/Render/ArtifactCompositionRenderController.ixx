@@ -374,6 +374,26 @@ ArtifactCore::Coordinates::CompositionPoint2 snapCanvasToGrid(
     ArtifactCore::Coordinates::CompositionPoint2 canvasPosition) const;
 void setShowGuides(bool show);
 bool isShowGuides() const;
+// Project-level guides (ArtifactProject::guideSet). The viewport is the only
+// place they can be authored, so these go through the project and mark it
+// dirty; drawing reads the same set every frame. The position is a Qt logical
+// viewport point, the same space every other pointer API here accepts.
+bool addProjectGuideAtViewportPos(
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos,
+    GuideOrientation orientation);
+bool removeProjectGuideAtViewportPos(
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos,
+    GuideOrientation orientation);
+void clearProjectGuides();
+// Drag an existing project guide. Mirrors begin/update/end of the box-zoom and
+// IRR gestures so the press/move/release path stays the same shape.
+bool beginProjectGuideDrag(
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos);
+void updateProjectGuideDrag(
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos);
+bool endProjectGuideDrag();
+void cancelProjectGuideDrag();
+bool isProjectGuideDragActive() const;
 void setSnapToGuides(bool snap);
 bool isSnapToGuides() const;
 void setShowSafeMargins(bool show);
@@ -546,13 +566,10 @@ void zoomFitWorkArea();
 void zoomFill();
   void zoom100();
 
-// Houdini-style box zoom/crop. Begins a rubber-band marquee on the next
+// Houdini-style box zoom. Begins a rubber-band marquee on the next
 // mouse press; release inside the rectangle zooms in, outside zooms out.
-// The crop variant (false = zoom, true = crop-window) is reserved for a
-// later milestone (P2-8 View Regions) and intentionally no-op today.
 bool beginBoxZoomInteraction(
-    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos,
-    bool cropWindow = false);
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos);
 void updateBoxZoomInteraction(
     ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos);
 bool endBoxZoomInteraction();

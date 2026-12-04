@@ -1039,6 +1039,7 @@ set(ARTIFACT_EFFECT_CONTRACT_MODULES
 )
 set(ARTIFACT_EFFECT_CONTRACT_IMPL
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Effects/ArtifactAbstractEffect.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Effects/ArtifactEffectImplBase.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Effects/ArtifactAbstractField.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Effects/ArtifactEffectFrameSampler.cpp"
 )
@@ -2735,15 +2736,15 @@ option(ARTIFACT_FEATURE_COMMAND_PALETTE "Enable experimental command palette wid
 option(ARTIFACT_FEATURE_FARM_WORKER "Build out-of-process render farm worker binary (Phase 4)" OFF)
 option(ARTIFACT_FEATURE_PROXY_WORKER "Build out-of-process proxy worker binary" ON)
 
-set(ARTIFACT_APPMAIN_BUILD_METADATA_DEFINITIONS
+set(ARTIFACT_APP_BUILD_METADATA_DEFINITIONS
     ARTIFACT_VERSION_STRING="${ARTIFACT_VERSION}"
     ARTIFACT_BUILD_GIT_HASH="${ARTIFACT_BUILD_GIT_HASH}"
     ARTIFACT_BUILD_TIMESTAMP="${ARTIFACT_BUILD_TIMESTAMP}"
     ARTIFACT_BUILD_DIRTY="${ARTIFACT_BUILD_DIRTY}"
 )
 set_source_files_properties(
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/AppMain.cpp"
-    PROPERTIES COMPILE_DEFINITIONS "${ARTIFACT_APPMAIN_BUILD_METADATA_DEFINITIONS}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Application/ArtifactBuildMetadata.cpp"
+    PROPERTIES COMPILE_DEFINITIONS "${ARTIFACT_APP_BUILD_METADATA_DEFINITIONS}"
 )
 set_source_files_properties(
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Service/ApplicationService.cpp"
@@ -3578,6 +3579,22 @@ if(WIN32)
         VERBATIM
     )
 
+    # Diligent links PIX through an import library, so the DLL does not appear
+    # in TARGET_RUNTIME_DLLS.
+    if(DILIGENT_LOAD_PIX_EVENT_RUNTIME AND TARGET Diligent-GraphicsEngineD3D12-static
+       AND EXISTS "${DILIGENT_PIX_EVENT_RUNTIME_DLL_PATH}")
+        set(_artifact_pix_runtime "${DILIGENT_PIX_EVENT_RUNTIME_DLL_PATH}")
+        foreach(_artifact_pix_target IN ITEMS Artifact ArtifactUiTest)
+            add_custom_command(TARGET ${_artifact_pix_target} POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${_artifact_pix_runtime}"
+                    "$<TARGET_FILE_DIR:${_artifact_pix_target}>/"
+                COMMENT "Deploying PIX runtime for ${_artifact_pix_target}"
+                VERBATIM
+            )
+        endforeach()
+    endif()
+
     # Diligent loads DXC dynamically for Shader Model 6.x.  It is not a link
     # dependency, so TARGET_RUNTIME_DLLS cannot deploy it automatically.
     set(_ARTIFACT_DXC_RUNTIME_DIR
@@ -3675,7 +3692,7 @@ endif()
 # Translations deployment
 # ---------------------------------------------------------------------------
 add_custom_command(TARGET Artifact POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/translations"
         "$<TARGET_FILE_DIR:Artifact>/translations"
     COMMENT "Deploying translation files for Artifact"
@@ -3690,9 +3707,8 @@ if(ARTIFACT_DEPLOY_DIR)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "$<TARGET_FILE:Artifact>"
-            "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             $<TARGET_RUNTIME_DLLS:Artifact>
+            ${_artifact_pix_runtime}
             "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/"
         COMMENT "Copying Artifact executable and runtime DLLs to ARTIFACT_DEPLOY_DIR"
         COMMAND_EXPAND_LISTS
@@ -3702,9 +3718,8 @@ if(ARTIFACT_DEPLOY_DIR)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "$<TARGET_FILE:ArtifactUiTest>"
-            "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             $<TARGET_RUNTIME_DLLS:ArtifactUiTest>
+            ${_artifact_pix_runtime}
             "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/"
         COMMENT "Copying ArtifactUiTest executable and runtime DLLs to ARTIFACT_DEPLOY_DIR"
         COMMAND_EXPAND_LISTS
@@ -3714,8 +3729,6 @@ if(ARTIFACT_DEPLOY_DIR)
         add_custom_command(TARGET Artifact POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "$<TARGET_FILE:ArtifactProxyWorker>"
-                "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 $<TARGET_RUNTIME_DLLS:ArtifactProxyWorker>
                 "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different

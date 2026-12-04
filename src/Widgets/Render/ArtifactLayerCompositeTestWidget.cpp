@@ -31,7 +31,7 @@ module Artifact.Widgets.LayerCompositeTest;
 import Artifact.Render.SoftwareCompositor;
 import Layer.Blend;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
 import Widgets.Utils.CSS;
 
 namespace Artifact {

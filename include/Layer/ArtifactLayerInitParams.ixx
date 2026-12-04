@@ -1,33 +1,6 @@
 ﻿module;
+#include <cstdint>
 #include <wobjectdefs.h>
-#include <iostream>
-#include <vector>
-#include <string>
-#include <map>
-#include <unordered_map>
-#include <set>
-#include <unordered_set>
-#include <memory>
-#include <functional>
-#include <optional>
-#include <utility>
-#include <array>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <stdexcept>
-#include <type_traits>
-#include <variant>
-#include <any>
-#include <atomic>
-#include <queue>
-#include <deque>
-#include <list>
-#include <tuple>
-#include <numeric>
-#include <regex>
-#include <random>
 #include <QString>
 #include <QStringList>
 
@@ -39,8 +12,8 @@ export module Artifact.Layer.InitParams;
 
 import Utils.String.Like;
 import Utils.String.UniString;
-import Artifact.Layer.Abstract;
-import Artifact.Layers.Model3D;
+import Artifact.Layer.Type;
+import Artifact.Layers.FixedGeometry3D;
 import Color.Float;
 import ImageProcessing.ProceduralTexture;
 
@@ -63,15 +36,15 @@ export namespace Artifact {
   Impl* impl_;
  public:
   ArtifactLayerInitParams(const QString& name, LayerType type);
-  ArtifactLayerInitParams(const UniString& name, LayerType type);
+  ArtifactLayerInitParams(const ArtifactCore::UniString& name, LayerType type);
   ArtifactLayerInitParams(const ArtifactLayerInitParams& other);
   ArtifactLayerInitParams(ArtifactLayerInitParams&& other) noexcept;
   ArtifactLayerInitParams& operator=(const ArtifactLayerInitParams& other);
   ArtifactLayerInitParams& operator=(ArtifactLayerInitParams&& other) noexcept;
   virtual ~ArtifactLayerInitParams();
   LayerType layerType() const;
-  UniString name() const;
-  void setName(const UniString& name);
+  ArtifactCore::UniString name() const;
+  void setName(const ArtifactCore::UniString& name);
  };
 
 
@@ -97,14 +70,14 @@ export namespace Artifact {
   void setPixelAspectRatio(double ratio);
   QString sourceItemId() const;
   void setSourceItemId(const QString& id);
-  FloatColor color() const;
-  void setColor(const FloatColor& color);
+  ArtifactCore::FloatColor color() const;
+  void setColor(const ArtifactCore::FloatColor& color);
   ArtifactSolidFillType fillType() const;
   void setFillType(ArtifactSolidFillType fillType);
-  FloatColor gradientStartColor() const;
-  void setGradientStartColor(const FloatColor& color);
-  FloatColor gradientEndColor() const;
-  void setGradientEndColor(const FloatColor& color);
+  ArtifactCore::FloatColor gradientStartColor() const;
+  void setGradientStartColor(const ArtifactCore::FloatColor& color);
+  ArtifactCore::FloatColor gradientEndColor() const;
+  void setGradientEndColor(const ArtifactCore::FloatColor& color);
   float gradientAngleDegrees() const;
   void setGradientAngleDegrees(float degrees);
   bool gradientReverse() const;

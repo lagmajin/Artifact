@@ -46,10 +46,13 @@ module;
 
 module Artifact.Layer.Abstract;
 
+import Core.ArtifactString;
+
 import :Impl;
 import Asset.Manager;
 import Memory.SharedPtr;
-import Utils;
+import Utils.Id;
+import Utils.Optional;
 import Layer.State;
 import Animation.Transform2D;
 import Animation.Dynamics;
@@ -93,7 +96,7 @@ import Property.Group;
 import Property.SerializationBridge;
 import Script.Expression.Evaluator;
 import Audio.Modulation.Router;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 import Event.Bus;
 import Artifact.Layer.RuntimeSupport;
 import Artifact.Layer.RuntimeRenderSupport;
@@ -103,6 +106,17 @@ import Artifact.Layer.PhysicsBridge;
 import Script.ArtifactScript;
 
 namespace Artifact {
+
+LayerVariant::LayerVariant(ArtifactAbstractLayer* parentLayer, const ArtifactCore::String& name)
+    : parentLayer_(parentLayer), name_(name) {}
+
+ArtifactCore::String LayerVariant::GetName() const {
+    return name_;
+}
+
+void LayerVariant::SetName(const ArtifactCore::String& name) {
+    name_ = name;
+}
 
 bool ArtifactAbstractLayer::hasFluidSmokeComponent() const {
   return impl_ && impl_->fluidComponentEnabled_ && impl_->fluidMode_ == 0;

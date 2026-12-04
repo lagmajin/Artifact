@@ -9,7 +9,6 @@ module Dialog.Composition;
 
 import Artifact.Project.Items;
 import Artifact.Service.Project;
-import Utils.String.UniString;
 
 namespace Artifact {
 namespace {

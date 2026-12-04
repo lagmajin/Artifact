@@ -23,7 +23,7 @@ module Artifact.Widgets.ColorSwatchWidget;
 
 import Color.Swatch;
 import Color.Float;
-import Artifact.Event.Types;
+import Artifact.Event.Color.Types;
 import Event.Bus;
 import Core.ArtifactString;
 import Artifact.Widgets.ColorSwatchDialog;

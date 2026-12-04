@@ -43,7 +43,7 @@ module Artifact.Layers.Selection.Manager;
 import Artifact.Layer.Abstract;
 import Artifact.Composition.Abstract;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
 
 namespace Artifact {
 

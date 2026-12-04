@@ -39,6 +39,7 @@ struct SourceCropDrawLayout {
  private:
   class Impl;
   Impl* impl_;
+  void rebuildDepthMesh();
  public:
   ArtifactImageLayer();
   ~ArtifactImageLayer();
@@ -95,6 +96,8 @@ struct SourceCropDrawLayout {
   void setFromImageBuffer(const ArtifactCore::ImageF32x4_RGBA& image);
   void setDepthMap(const ArtifactCore::DepthMap& depthMap);
   bool setDepthMapPath(const QString& path);
+  bool setDepthMapFromSourceImage();
+  bool setDepthDisplacementEnabled(bool enabled);
   QString depthMapPath() const;
   void clearDepthMap();
   bool hasDepthMap() const;
@@ -112,6 +115,9 @@ struct SourceCropDrawLayout {
   bool setLayerPropertyValue(const QString& propertyPath, const QVariant& value) override;
 
   void draw(ArtifactIRenderer* renderer) override;
+  void draw(ArtifactIRenderer* renderer, float opacityOverride);
+  void draw(ArtifactIRenderer* renderer, float opacityOverride,
+            Diligent::ITextureView* baseColorTextureOverride);
  };
 
 }

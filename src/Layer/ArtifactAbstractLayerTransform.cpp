@@ -17,7 +17,7 @@ module Artifact.Layer.Abstract;
 
 import :Impl;
 import Memory.SharedPtr;
-import Utils;
+import Utils.Id;
 import Layer.State;
 import Animation.Transform2D;
 import Animation.Dynamics;

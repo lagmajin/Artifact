@@ -36,14 +36,15 @@ module;
 
 module Artifact.Widgets.ReactiveEventEditorWindow;
 
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
 import Artifact.Service.Project;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
 import Artifact.Project.Items;
 import Event.Bus;
 import Reactive.Events;
-import Utils.String.UniString;
 
 namespace Artifact {
 

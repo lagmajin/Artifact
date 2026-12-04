@@ -267,7 +267,6 @@ import UI.View.Orientation.Navigator;
 
 import Geometry.CameraGuide;
 
-import Math.Interpolate;
 
 import Artifact.Tool.Manager;
 
@@ -316,6 +315,7 @@ import Widgets.Utils.CSS;
 
 
 import Artifact.Service.Project;
+import Artifact.Project;
 import Artifact.Project.Items;
 import Artifact.Layer.InitParams;
 
@@ -331,10 +331,8 @@ import Thread.PreciseTicker;
 
 import Event.Bus;
 
-import Artifact.Event.Types;
 
 import Undo.UndoManager;
-import Utils.String.UniString;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -343,7 +341,6 @@ import Math.Vec;
 
 import Color.Float;
 
-import Image;
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;
 
@@ -2273,6 +2270,28 @@ void CompositionRenderController::Impl::drawViewportGuideOverlay(
 
     }
 
+  }
+
+  // Project-level guides are authored and persisted independently of the
+  // selection, so they must be drawn regardless of which layer is selected.
+  if (showGuides_) {
+    if (auto *service = ArtifactProjectService::instance();
+        service && service->hasProject()) {
+      if (const auto project = service->getCurrentProjectSharedPtr()) {
+        const auto guideSet = project->guideSet();
+        for (const auto &guide : guideSet.enabledGuides()) {
+          if (!std::isfinite(guide.position)) {
+            continue;
+          }
+          const float position = static_cast<float>(guide.position);
+          if (guide.orientation == GuideOrientation::Vertical) {
+            guideVerticals_.push_back(position);
+          } else if (guide.orientation == GuideOrientation::Horizontal) {
+            guideHorizontals_.push_back(position);
+          }
+        }
+      }
+    }
   }
 
 

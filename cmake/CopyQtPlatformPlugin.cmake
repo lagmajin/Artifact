@@ -41,11 +41,10 @@ endif()
 set(_copied FALSE)
 foreach(_src IN LISTS _candidates)
     if(EXISTS "${_src}")
-        execute_process(
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_src}" "${_platforms_dst}/"
-            RESULT_VARIABLE _copy_result
-        )
-        if(_copy_result EQUAL 0)
+        get_filename_component(_plugin_name "${_src}" NAME)
+        file(COPY_FILE "${_src}" "${_platforms_dst}/${_plugin_name}"
+            ONLY_IF_DIFFERENT RESULT _copy_result)
+        if(_copy_result STREQUAL "0")
             set(_copied TRUE)
             message(STATUS "Copied Qt platform plugin: ${_src}")
             break()
@@ -76,15 +75,12 @@ endif()
 set(_svg_icon_copied FALSE)
 foreach(_src IN LISTS _svg_icon_candidates)
     if(EXISTS "${_src}")
-        execute_process(
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_src}" "${_iconengines_dst}/"
-            RESULT_VARIABLE _copy_result
-        )
-        execute_process(
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_src}" "${_plugins_iconengines_dst}/"
-            RESULT_VARIABLE _copy_result_plugins
-        )
-        if(_copy_result EQUAL 0 AND _copy_result_plugins EQUAL 0)
+        get_filename_component(_plugin_name "${_src}" NAME)
+        file(COPY_FILE "${_src}" "${_iconengines_dst}/${_plugin_name}"
+            ONLY_IF_DIFFERENT RESULT _copy_result)
+        file(COPY_FILE "${_src}" "${_plugins_iconengines_dst}/${_plugin_name}"
+            ONLY_IF_DIFFERENT RESULT _copy_result_plugins)
+        if(_copy_result STREQUAL "0" AND _copy_result_plugins STREQUAL "0")
             set(_svg_icon_copied TRUE)
             message(STATUS "Copied Qt SVG icon engine: ${_src}")
             break()
@@ -119,15 +115,12 @@ endif()
 set(_tls_copied FALSE)
 foreach(_src IN LISTS _tls_candidates)
     if(EXISTS "${_src}")
-        execute_process(
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_src}" "${_tls_dst}/"
-            RESULT_VARIABLE _copy_result
-        )
-        execute_process(
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_src}" "${_plugins_tls_dst}/"
-            RESULT_VARIABLE _copy_result_plugins
-        )
-        if(_copy_result EQUAL 0 AND _copy_result_plugins EQUAL 0)
+        get_filename_component(_plugin_name "${_src}" NAME)
+        file(COPY_FILE "${_src}" "${_tls_dst}/${_plugin_name}"
+            ONLY_IF_DIFFERENT RESULT _copy_result)
+        file(COPY_FILE "${_src}" "${_plugins_tls_dst}/${_plugin_name}"
+            ONLY_IF_DIFFERENT RESULT _copy_result_plugins)
+        if(_copy_result STREQUAL "0" AND _copy_result_plugins STREQUAL "0")
             set(_tls_copied TRUE)
             message(STATUS "Copied Qt TLS plugin: ${_src}")
             break()

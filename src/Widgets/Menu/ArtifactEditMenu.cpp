@@ -26,7 +26,10 @@ module;
 module Artifact.Menu.Edit;
 
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
+import Artifact.Event.Workspace.Types;
 import Artifact.Application.Manager;
 import Artifact.Project.Manager;
 import Artifact.Service.ActiveContext;

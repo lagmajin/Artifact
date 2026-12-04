@@ -1,8 +1,5 @@
 module;
-#include <utility>
 #include <RenderDevice.h>
-#include <Shader.h>
-#include <PipelineState.h>
 #include <PipelineStateCache.h>
 #include <Sampler.h>
 #include <RefCntAutoPtr.hpp>
@@ -11,7 +8,7 @@ module;
 export module Artifact.Render.ShaderManager;
 
 import Graphics.Shader.Set;
-import Graphics;
+import Graphics.Resource.PSOAndSRB;
 
 export namespace Artifact {
 

@@ -1,4 +1,15 @@
 {
+  "depth_displacement": {
+    "group": "Déplacement de profondeur",
+    "enabled": "Activé",
+    "depth_map": "Carte de profondeur",
+    "depth_amount": "Amplitude de profondeur",
+    "mesh_columns": "Colonnes du maillage",
+    "mesh_rows": "Lignes du maillage",
+    "invert_depth": "Inverser la profondeur",
+    "enabled_tooltip": "Déforme cette image en surface 3D. Sans carte de profondeur, la luminance de l’image fixe définit le relief. Les séquences d’images ne sont pas prises en charge.",
+    "depth_map_tooltip": "Chemin facultatif vers une image en niveaux de gris. Laissez vide pour utiliser la luminance de cette image ; le blanc crée une hauteur supérieure au noir. Inverser la profondeur inverse le résultat. Une carte manquante reste référencée et la déformation reste désactivée jusqu’au rétablissement du lien."
+  },
   "app": {
     "name": "Artifact",
     "ready": "Ready",

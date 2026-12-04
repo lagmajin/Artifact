@@ -51,9 +51,7 @@ import Playback.State;
 import Artifact.Generator.Particle;
 import Animation.Transform2D;
 import Animation.Transform3D;
-import Size;
 import Utils.Id;
-import Utils.String.UniString;
 
 export namespace Artifact {
 

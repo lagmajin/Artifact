@@ -6,7 +6,7 @@ module;
 
 module Artifact.Layer.Video;
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 import Event.Bus;
 
 namespace Artifact {

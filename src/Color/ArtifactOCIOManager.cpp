@@ -26,7 +26,7 @@ import Core.Parallel;
 import Core.Diagnostics.FallbackPolicy;
 import Image.ImageF32x4_RGBA;
 import Graphics.SurfaceColorContract;
-import Artifact.Event.Types;
+import Artifact.Event.Color.Types;
 import Event.Bus;
 
 namespace OCIO = OCIO_NAMESPACE;

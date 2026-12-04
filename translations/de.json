@@ -1,4 +1,15 @@
 {
+  "depth_displacement": {
+    "group": "Tiefenversatz",
+    "enabled": "Aktiviert",
+    "depth_map": "Tiefenkarte",
+    "depth_amount": "Tiefenstärke",
+    "mesh_columns": "Mesh-Spalten",
+    "mesh_rows": "Mesh-Zeilen",
+    "invert_depth": "Tiefe umkehren",
+    "enabled_tooltip": "Versetzt dieses Bild zu einer 3D-Oberfläche. Ohne Tiefenkarte bestimmt die Luminanz des Einzelbilds das Gelände. Bildsequenzen werden nicht unterstützt.",
+    "depth_map_tooltip": "Optionaler Pfad zu einem Graustufenbild. Leer lassen, um die Luminanz dieses Bilds zu verwenden; Weiß erzeugt mehr Höhe als Schwarz. Tiefe umkehren kehrt das Ergebnis um. Eine fehlende Karte bleibt referenziert und der Versatz bleibt bis zur erneuten Verknüpfung deaktiviert."
+  },
   "app": {
     "name": "Artifact",
     "ready": "Ready",

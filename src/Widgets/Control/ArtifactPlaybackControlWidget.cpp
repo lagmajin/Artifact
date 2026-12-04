@@ -82,13 +82,14 @@ module;
 
 module Artifact.Widgets.PlaybackControlWidget;
 
-import Utils;
+import Utils.Path;
+
 import Application.AppSettings;
 import Icon.SvgToIcon;
 import Frame.Range;
 import Playback.State;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
 import Widgets.StyleSurface;
 import Widgets.Utils.CSS;
 import Settings.Accessibility;

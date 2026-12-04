@@ -18,6 +18,7 @@ module;
 #include <QVector>
 #include <QtGlobal>
 #include <algorithm>
+#include <tuple>
 #include <cstdint>
 #include <cmath>
 #include <limits>
@@ -1158,6 +1159,9 @@ void Artifact3DLayer::fromJsonProperties(const QJsonObject& obj)
   impl_->sourceAssetId_ = QUuid::fromString(
       obj.value(QStringLiteral("model.sourceAssetId")).toString());
 
+  const auto previousGeometry = std::tuple{
+      impl_->geometryWidth_, impl_->geometryHeight_, impl_->geometryDepth_,
+      impl_->geometrySegments_, impl_->geometryRings_};
   impl_->geometryWidth_ = finiteClamped(static_cast<float>(obj.value("geometry.width").toDouble(impl_->geometryWidth_)), impl_->geometryWidth_, 0.01f, 100000.0f);
   impl_->geometryHeight_ = finiteClamped(static_cast<float>(obj.value("geometry.height").toDouble(impl_->geometryHeight_)), impl_->geometryHeight_, 0.01f, 100000.0f);
   impl_->geometryDepth_ = finiteClamped(static_cast<float>(obj.value("geometry.depth").toDouble(impl_->geometryDepth_)), impl_->geometryDepth_, 0.01f, 100000.0f);
@@ -1181,6 +1185,12 @@ void Artifact3DLayer::fromJsonProperties(const QJsonObject& obj)
       updateSourceSizeFromMesh();
       impl_->lastRenderTraceOutcome_.clear();
     }
+  } else if (impl_->fixedGeometry_ != FixedGeometry3D::Auto &&
+             previousGeometry != std::tuple{
+                 impl_->geometryWidth_, impl_->geometryHeight_, impl_->geometryDepth_,
+                 impl_->geometrySegments_, impl_->geometryRings_}) {
+    createFixedGeometryMesh(impl_->fixedGeometry_);
+    updateSourceSizeFromMesh();
   }
 
   if (obj.contains("animation.enabled")) {
@@ -3034,28 +3044,12 @@ void Artifact3DLayer::draw(ArtifactIRenderer *renderer) {
       ? compositionFrameRate()
       : 30.0;
   evaluateSkinAnimation();
-  const RationalTime frameTime(currentFrame(), compositionFps);
+  const auto frameTime = RationalTime::fromSeconds(currentFrame() / compositionFps);
   const auto snapshot = t3.snapshotAt(frameTime);
-  const RationalTime previousFrameTime(
-      std::max<int64_t>(0, currentFrame() - 1), compositionFps);
-  const auto previousSnapshot = t3.snapshotAt(previousFrameTime);
-  QMatrix4x4 modelMatrix;
-  modelMatrix.setToIdentity();
-  modelMatrix.translate(snapshot.positionX, snapshot.positionY, snapshot.positionZ);
-  modelMatrix.rotate(snapshot.rotationX, 1.0f, 0.0f, 0.0f);
-  modelMatrix.rotate(snapshot.rotationY, 0.0f, 1.0f, 0.0f);
-  modelMatrix.rotate(snapshot.rotationZ, 0.0f, 0.0f, 1.0f);
-  modelMatrix.scale(snapshot.scaleX, snapshot.scaleY, snapshot.scaleZ);
-  modelMatrix.translate(-snapshot.anchorX, -snapshot.anchorY, -snapshot.anchorZ);
-  QMatrix4x4 previousModelMatrix;
-  previousModelMatrix.setToIdentity();
-  previousModelMatrix.translate(previousSnapshot.positionX, previousSnapshot.positionY, previousSnapshot.positionZ);
-  previousModelMatrix.rotate(previousSnapshot.rotationX, 1.0f, 0.0f, 0.0f);
-  previousModelMatrix.rotate(previousSnapshot.rotationY, 0.0f, 1.0f, 0.0f);
-  previousModelMatrix.rotate(previousSnapshot.rotationZ, 0.0f, 0.0f, 1.0f);
-  previousModelMatrix.scale(previousSnapshot.scaleX, previousSnapshot.scaleY,
-                           previousSnapshot.scaleZ);
-  previousModelMatrix.translate(-previousSnapshot.anchorX, -previousSnapshot.anchorY, -previousSnapshot.anchorZ);
+  const auto previousFrameTime = RationalTime::fromSeconds(
+      std::max<int64_t>(0, currentFrame() - 1) / compositionFps);
+  const QMatrix4x4 modelMatrix = getGlobalTransform4x4At(frameTime);
+  const QMatrix4x4 previousModelMatrix = getGlobalTransform4x4At(previousFrameTime);
 
   // Get mesh data
   const auto &vertexAttrs = impl_->mesh_.vertexAttributes();
@@ -3101,7 +3095,7 @@ void Artifact3DLayer::draw(ArtifactIRenderer *renderer) {
   const float thickness = 2.0f;
   const auto drawEdges = [&](const FloatColor &color, float lineThickness) {
     for (int i = 0; i < impl_->mesh_.polygonCount(); ++i) {
-      const auto vertexIndices = impl_->mesh_.getPolygonVertices(i);
+      const auto &vertexIndices = impl_->mesh_.polygonVertices(i);
       for (size_t j = 0; j < vertexIndices.size(); ++j) {
         const QVector3D &v0 = transformedVertices[vertexIndices[j]];
         const QVector3D &v1 =
@@ -3149,7 +3143,7 @@ void Artifact3DLayer::draw(ArtifactIRenderer *renderer) {
     const FloatColor normalColor{1.0f, 0.35f, 0.08f, opacity() * 0.9f};
     const auto normalMatrix = modelMatrix.normalMatrix();
     for (int polygon = 0; polygon < impl_->mesh_.polygonCount(); ++polygon) {
-      const auto vertexIndices = impl_->mesh_.getPolygonVertices(polygon);
+      const auto &vertexIndices = impl_->mesh_.polygonVertices(polygon);
       if (vertexIndices.size() < 3) {
         continue;
       }
@@ -3227,11 +3221,13 @@ void Artifact3DLayer::draw(ArtifactIRenderer *renderer) {
   if (impl_->renderMode_ == ModelRenderMode::Solid && !viewportWireframeOnly) {
     if (isPointCloud) {
       const int drawnPoints = drawPoints();
-      traceResult(
-          QStringLiteral("points-submitted"),
-          QStringLiteral("points=%1 drawn=%2")
-              .arg(transformedVertices.size())
-              .arg(drawnPoints));
+      if (traceEnabled) {
+        traceResult(
+            QStringLiteral("points-submitted"),
+            QStringLiteral("points=%1 drawn=%2")
+                .arg(transformedVertices.size())
+                .arg(drawnPoints));
+      }
     } else {
     QString cacheKey = QStringLiteral("%1|layer=%2")
         .arg(sourcePath().isEmpty() ? id().toString() : sourcePath(),
@@ -3291,11 +3287,13 @@ void Artifact3DLayer::draw(ArtifactIRenderer *renderer) {
         }
         renderer->drawMeshMulti(cacheKey, impl_->mesh_, impl_->meshMaterials_,
                                 instances, opacity(), solidShadingMode);
-        traceResult(
-            QStringLiteral("mesh-multi-submitted"),
-            QStringLiteral("meshes=%1 shading=%2")
-                .arg(static_cast<qulonglong>(meshCount))
-                .arg(solidShadingMode));
+        if (traceEnabled) {
+          traceResult(
+              QStringLiteral("mesh-multi-submitted"),
+              QStringLiteral("meshes=%1 shading=%2")
+                  .arg(static_cast<qulonglong>(meshCount))
+                  .arg(solidShadingMode));
+        }
         if (impl_->wireOverlay_ || viewportWireOnShaded) {
           drawEdges(FloatColor{0.04f, 0.05f, 0.06f, opacity() * 0.72f}, 1.0f);
         }
@@ -3312,15 +3310,17 @@ void Artifact3DLayer::draw(ArtifactIRenderer *renderer) {
     }
     renderer->drawMesh(cacheKey, impl_->mesh_, impl_->material_, modelMatrix,
                        opacity(), solidShadingMode, &previousModelMatrix);
-    traceResult(
-        QStringLiteral("mesh-submitted"),
-        QStringLiteral("position=(%1,%2,%3) scale=(%4,%5) shading=%6")
-            .arg(snapshot.positionX, 0, 'f', 2)
-            .arg(snapshot.positionY, 0, 'f', 2)
-            .arg(snapshot.positionZ, 0, 'f', 2)
-            .arg(snapshot.scaleX, 0, 'f', 3)
-            .arg(snapshot.scaleY, 0, 'f', 3)
-            .arg(solidShadingMode));
+    if (traceEnabled) {
+      traceResult(
+          QStringLiteral("mesh-submitted"),
+          QStringLiteral("position=(%1,%2,%3) scale=(%4,%5) shading=%6")
+              .arg(snapshot.positionX, 0, 'f', 2)
+              .arg(snapshot.positionY, 0, 'f', 2)
+              .arg(snapshot.positionZ, 0, 'f', 2)
+              .arg(snapshot.scaleX, 0, 'f', 3)
+              .arg(snapshot.scaleY, 0, 'f', 3)
+              .arg(solidShadingMode));
+    }
     if (impl_->wireOverlay_ || viewportWireOnShaded) {
       drawEdges(FloatColor{0.04f, 0.05f, 0.06f, opacity() * 0.72f}, 1.0f);
     }
@@ -3336,11 +3336,13 @@ void Artifact3DLayer::draw(ArtifactIRenderer *renderer) {
   } else {
     if (isPointCloud) {
       const int drawnPoints = drawPoints();
-      traceResult(
-          QStringLiteral("points-submitted"),
-          QStringLiteral("points=%1 drawn=%2")
-              .arg(transformedVertices.size())
-              .arg(drawnPoints));
+      if (traceEnabled) {
+        traceResult(
+            QStringLiteral("points-submitted"),
+            QStringLiteral("points=%1 drawn=%2")
+                .arg(transformedVertices.size())
+                .arg(drawnPoints));
+      }
     } else {
       drawEdges(wireframeColor, thickness);
       traceResult(QStringLiteral("wireframe-submitted"));
@@ -3365,16 +3367,9 @@ void Artifact3DLayer::drawSelectionOutline(ArtifactIRenderer *renderer) const {
     return;
   }
   const double fps = compositionFrameRate();
-  const RationalTime frameTime(
-      currentFrame(), std::isfinite(fps) && fps > 0.0 ? fps : 30.0);
-  const auto snapshot = transform3D().snapshotAt(frameTime);
-  QMatrix4x4 modelMatrix;
-  modelMatrix.translate(snapshot.positionX, snapshot.positionY, snapshot.positionZ);
-  modelMatrix.rotate(snapshot.rotationX, 1.0f, 0.0f, 0.0f);
-  modelMatrix.rotate(snapshot.rotationY, 0.0f, 1.0f, 0.0f);
-  modelMatrix.rotate(snapshot.rotationZ, 0.0f, 0.0f, 1.0f);
-  modelMatrix.scale(snapshot.scaleX, snapshot.scaleY, snapshot.scaleZ);
-  modelMatrix.translate(-snapshot.anchorX, -snapshot.anchorY, -snapshot.anchorZ);
+  const auto frameTime = RationalTime::fromSeconds(
+      currentFrame() / (std::isfinite(fps) && fps > 0.0 ? fps : 30.0));
+  const QMatrix4x4 modelMatrix = getGlobalTransform4x4At(frameTime);
   const FloatColor outlineColor{0.30f, 0.86f, 1.0f, 0.98f};
   if (impl_->mesh_.polygonCount() == 0) {
     // Point cloud: no edges to trace, outline the world-space bounds box.
@@ -3398,7 +3393,7 @@ void Artifact3DLayer::drawSelectionOutline(ArtifactIRenderer *renderer) const {
     return;
   }
   for (int polygon = 0; polygon < impl_->mesh_.polygonCount(); ++polygon) {
-    const auto indices = impl_->mesh_.getPolygonVertices(polygon);
+    const auto &indices = impl_->mesh_.polygonVertices(polygon);
     for (size_t i = 0; i < indices.size(); ++i) {
       const auto &a = positions->data()[indices[i]];
       const auto &b = positions->data()[indices[(i + 1) % indices.size()]];

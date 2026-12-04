@@ -43,7 +43,8 @@ module Artifact.Layer.Abstract:Impl;
 import Artifact.Layer.Abstract;
 
 import Memory.SharedPtr;
-import Utils;
+import Utils.Id;
+import Utils.Optional;
 import Utils.String.UniString;
 import Layer.State;
 import Animation.Transform2D;

@@ -34,7 +34,6 @@ module;
 
 module Artifact.Widgets.Timeline.DiligentRenderWindow;
 
-import Graphics;
 import Artifact.Render.Config;
 import Artifact.Render.DiligentDeviceManager;
 import Artifact.Render.PrimitiveRenderer2D;

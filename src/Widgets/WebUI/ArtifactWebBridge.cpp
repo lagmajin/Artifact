@@ -57,7 +57,7 @@ import Property;
 import Property.Group;
 import Property.Abstract;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
 
 namespace Artifact {
 

@@ -1,27 +1,14 @@
 module;
-#include <functional>
-#include <memory>
-#include <string>
-#include <vector>
 
 #include <wobjectdefs.h>
 #include <QObject>
 #include <QString>
-#include <QVariant>
-#include <QRandomGenerator>
 
 export module Artifact.Reactive.Executor;
 
 import Reactive.Events;
-import Artifact.Layer.Abstract;
-import Artifact.Layer.Factory;
-import Artifact.Layer.InitParams;
 import Artifact.Composition.Abstract;
 import Artifact.Composition.PlaybackController;
-import Frame.Position;
-import Frame.Rate;
-import Property.Abstract;
-import Animation.Value;
 
 export namespace Artifact {
 

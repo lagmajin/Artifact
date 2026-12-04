@@ -61,7 +61,6 @@ import Font.FreeFont;
 import Artifact.Widgets.FontPicker;
 import Artifact.Widgets.ObjectPicker;
 import Artifact.Widgets.RelativeSpinBox;
-import Artifact.Event.Types;
 import Artifact.Widgets.ExpressionCopilotWidget;
 import Artifact.Service.Playback;
 import Artifact.Service.Project;
@@ -452,12 +451,17 @@ QString fileDialogFilterForProperty(const QString &propertyName) {
             ArtifactCore::FileCapability::AudioImport));
   }
   if (propertyName.contains(QStringLiteral("image"), Qt::CaseInsensitive) ||
+      propertyName.compare(QStringLiteral("terrain.heightSourcePath"),
+                           Qt::CaseInsensitive) == 0 ||
+      propertyName.compare(QStringLiteral("terrain.textureSourcePath"),
+                           Qt::CaseInsensitive) == 0 ||
       propertyName.compare(QStringLiteral("cleanPlatePath"),
                            Qt::CaseInsensitive) == 0 ||
       propertyName.endsWith(QStringLiteral("sourcePath"),
                             Qt::CaseInsensitive)) {
     return QStringLiteral("Image Files (*.png *.jpg *.jpeg *.bmp *.gif *.tga *.tif *.tiff *.dpx "
-                          "*.webp *.hdr *.exr *.ico *.dds *.ktx *.psd *.psb);;All Files (*.*)");
+                          "*.webp *.hdr *.exr *.ico *.dds *.ktx *.psd *.psb "
+                          "*.pgm *.ppm *.pnm);;All Files (*.*)");
   }
   return QStringLiteral("All Files (*.*)");
 }
@@ -470,7 +474,15 @@ bool isPathProperty(const ArtifactCore::AbstractProperty &property) {
   const bool materialSlotTexturePath =
       name.startsWith(QStringLiteral("material.slots.")) &&
       name.endsWith(QStringLiteral("Texture"), Qt::CaseInsensitive);
+  const bool terrainImagePath =
+      name.compare(QStringLiteral("terrain.heightSourcePath"),
+                   Qt::CaseInsensitive) == 0 ||
+      name.compare(QStringLiteral("terrain.textureSourcePath"),
+                   Qt::CaseInsensitive) == 0;
   return materialSlotTexturePath ||
+         name.compare(QStringLiteral("image.depthMapPath"),
+                      Qt::CaseInsensitive) == 0 ||
+         terrainImagePath ||
          name == QStringLiteral("reveal.timingPath") ||
          name == QStringLiteral("reveal.supportPath") ||
          name.compare(QStringLiteral("video.sourcePath"),

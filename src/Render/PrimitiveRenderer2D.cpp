@@ -37,7 +37,6 @@ module;
 
 module Artifact.Render.PrimitiveRenderer2D;
 
-import Graphics;
 import VertexBuffer;
 import Core.Transform.Viewport;
 import Math.Bezier;

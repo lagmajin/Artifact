@@ -649,7 +649,8 @@ namespace Artifact
         const QJsonValue value = object.value(key);
         const bool isSourcePath =
             key == QStringLiteral("sourcePath") ||
-            key.endsWith(QStringLiteral(".sourcePath"));
+            key.endsWith(QStringLiteral(".sourcePath")) ||
+            key.endsWith(QStringLiteral(".depthMapPath"));
         const bool isSequencePaths =
             key == QStringLiteral("sequencePaths") ||
             key.endsWith(QStringLiteral(".sequencePaths"));

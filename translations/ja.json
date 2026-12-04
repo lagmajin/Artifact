@@ -1,4 +1,34 @@
 {
+  "depth_displacement": {
+    "group": "深度変位",
+    "enabled": "有効",
+    "depth_map": "深度マップ",
+    "depth_amount": "深度量",
+    "mesh_columns": "メッシュ列数",
+    "mesh_rows": "メッシュ行数",
+    "invert_depth": "深度を反転",
+    "enabled_tooltip": "この画像を 3D サーフェスへ変位させます。Depth Map が空の場合は、静止画像の輝度から地形を作ります。画像シーケンスには対応していません。",
+    "depth_map_tooltip": "任意のグレースケール画像のパスです。空欄ではこの画像の輝度を使い、白は黒より高くなります。Invert Depth で向きを反転できます。マップが見つからない場合は参照を保持し、再リンクされるまで変位を無効にします。"
+  },
+  "celestial_orbit": {
+    "title": "天体軌道",
+    "enabled": "有効",
+    "semiMajorAxis": "軌道長半径",
+    "eccentricity": "離心率",
+    "inclination": "軌道傾斜角",
+    "ascendingNode": "昇交点経度",
+    "argumentOfPeriapsis": "近点引数",
+    "period": "公転周期",
+    "phase": "位相",
+    "direction": "公転方向",
+    "spin": "自転",
+    "orientToVelocity": "進行方向を向く",
+    "center": {
+      "x": "軌道中心 X",
+      "y": "軌道中心 Y",
+      "z": "軌道中心 Z"
+    }
+  },
   "_meta": {
     "version": 1,
     "language": "Japanese",
@@ -6,7 +36,7 @@
     "translators": [
       "Artifact Team"
     ],
-    "lastUpdated": "2026-11-30"
+    "lastUpdated": "2026-12-04"
   },
   "app": {
     "name": "Artifact",

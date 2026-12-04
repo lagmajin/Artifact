@@ -22,7 +22,6 @@ module;
 export module Artifact.Render.PrimitiveRenderer2D;
 
 
-import Graphics;
 import Image.ImageF32x4_RGBA;
 import Image.UploadConversion;
 import Color.Float;

@@ -53,7 +53,7 @@ module;
 module Artifact.Composition.Abstract;
 
 
-import Container;
+import Container.Debug;
 import Frame.Position;
 import Frame.Range;
 import Frame.Rate;
@@ -80,7 +80,9 @@ import Artifact.Effect.Keying.IBKKeyer;
 import Serialization.JsonAdapter;
 import Serialization.SchemaMigration;
 import Artifact.Render.CompositionViewDrawing;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Project.Composition.Types;
+import Math.Interpolate;
 import Event.Bus;
 import Audio.Mixer;
 import Audio.Bus;

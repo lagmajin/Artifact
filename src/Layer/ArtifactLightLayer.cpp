@@ -18,7 +18,7 @@ import Animation.Transform3D;
 import Time.Rational;
 import Graphics.ParticleData;
 import Property.Group;
-import Property;
+import Property.Abstract;
 import Property.SerializationBridge;
 import Script.Expression.Evaluator;
 import Color.Float;

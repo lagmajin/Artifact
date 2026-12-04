@@ -18,7 +18,6 @@ import Artifact.Render.IRenderer;
 import Animation.Transform3D;
 import Time.Rational;
 import Property.Group;
-import Property;
 import Color.Float;
 
 namespace Artifact {

@@ -13,6 +13,7 @@ module;
 #include <QPointF>
 export module Artifact.Render.DiligentImmediateSubmitter;
 
+import Graphics.CBuffer.Constants.VertexShader;
 import Artifact.Render.IRenderSubmitter;
 import Artifact.Render.RenderCommandBuffer;
 import Artifact.Render.PrimitiveRenderer3D;
@@ -23,7 +24,7 @@ import Frame.Debug;
 import Text.GlyphAtlas;
 import Text.GlyphLayout;
 import Font.FreeFont;
-import Graphics;
+import Graphics.Resource.PSOAndSRB;
 import Graphics.ParticleRenderer;
 import VertexBuffer;
 

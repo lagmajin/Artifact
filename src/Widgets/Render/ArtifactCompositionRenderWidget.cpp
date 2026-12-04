@@ -37,6 +37,7 @@ module;
 #include <wobjectimpl.h>
 
 module Artifact.Widgets.CompositionRenderWidget;
+import Playback.State;
 import Artifact.Preview.Pipeline;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
@@ -51,7 +52,9 @@ import Artifact.Tool.Manager;
 import Artifact.Service.ActiveContext;
 import Artifact.Service.Playback;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Playback.Types;
 import Image.ImageF32x4_RGBA;
 import InputEvent;
 import Input.Operator;

@@ -12,7 +12,7 @@ module;
 module Artifact.Widgets.ClipBufferWidget;
 
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Workspace.Types;
 import Translation.Manager;
 
 namespace Artifact {

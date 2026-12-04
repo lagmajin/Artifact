@@ -45,7 +45,7 @@ import Artifact.Widgets.CompositionFooter;
 import Artifact.Widgets.LayerEditorWidget;
 import Artifact.Service.Playback;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
 
 namespace Artifact {
 

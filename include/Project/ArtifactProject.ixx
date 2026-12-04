@@ -1,14 +1,12 @@
 module;
-#include <utility>
-
-//#include <memory>
-#include <memory>
 #include <vector>
 
 #include <wobjectdefs.h>
 #include <QObject>
+#include <QString>
 #include <QStringList>
-#include <QPointer>
+#include <QSize>
+#include <QVector>
 #include <QJsonObject>
 #include <QJsonArray>
 
@@ -21,12 +19,11 @@ import Artifact.Composition.InitParams;
 import Artifact.Layer.InitParams;
 import Artifact.Layer.Abstract;
 
-
-import Utils;
+import Utils.Id;
+import Utils.String.UniString;
 import Utils.Size.Like;
 import Utils.String.Like;
 import Memory.SharedPtr;
-import Composition.Settings;
 
 import Artifact.Composition.Result;
 import Artifact.Composition.Abstract;

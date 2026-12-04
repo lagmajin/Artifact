@@ -43,6 +43,7 @@ import Procedural3DGenerators;
 import Size;
 import Frame.Position;
 import Time.Rational;
+import Utils.String.UniString;
 import Utils.Id;
 import Memory.SharedPtr;
 
@@ -208,6 +209,8 @@ public:
     QColor baseColor = QColor(86, 205, 179);
     float wireThickness = 1.0f;
     QString terrainHeightSourcePath;
+    QString terrainTextureSourcePath;
+    QString loadedTerrainTextureSourcePath;
     float terrainAudioGain = 4.0f;
     QString pathSourceLayerId;
     ArtifactCore::ImageF32x4_RGBA terrainHeightImage;
@@ -491,7 +494,20 @@ public:
     void regenerate(qint64 frame, float timeSeconds, int qualityOverride)
     {
         refreshTerrainHeightSource();
-        const bool frameDependent = kind != Procedural3DLayerKind::TextExtrude;
+        const bool hasLuminanceHeightSamples =
+            terrain.heightSource ==
+                ArtifactCore::TerrainHeightSource::ImageLuminance &&
+            terrain.heightSampleWidth > 0 && terrain.heightSampleHeight > 0 &&
+            !terrain.heightSamples.empty();
+        const bool timeDependentTerrainNoise =
+            kind == Procedural3DLayerKind::Terrain &&
+            !hasLuminanceHeightSamples &&
+            std::abs(terrain.noiseEvolution) > 1.0e-6f;
+        const bool timeDependentDeform =
+            deform.type == 5 && std::abs(deform.speed) > 1.0e-6f;
+        const bool frameDependent =
+            kind == Procedural3DLayerKind::PathTube ||
+            timeDependentTerrainNoise || timeDependentDeform;
         if ((!frameDependent || cachedFrame == frame) &&
             cachedRevision == revision &&
             cachedQuality == qualityOverride) {
@@ -543,6 +559,20 @@ public:
         mesh = makeMesh(generated);
         applyDeform(generated, timeSeconds);
         material.setBaseColor(baseColor);
+        const QString terrainTexturePath =
+            kind == Procedural3DLayerKind::Terrain
+                ? (!terrainTextureSourcePath.trimmed().isEmpty()
+                       ? terrainTextureSourcePath
+                       : (terrain.heightSource ==
+                                  ArtifactCore::TerrainHeightSource::ImageLuminance
+                              ? terrainHeightSourcePath
+                              : QString{}))
+                : QString{};
+        if (loadedTerrainTextureSourcePath != terrainTexturePath) {
+            loadedTerrainTextureSourcePath = terrainTexturePath;
+            material.setBaseColorTexture(
+                ArtifactCore::UniString::fromQString(terrainTexturePath));
+        }
         cachedFrame = frame;
         cachedQuality = qualityOverride;
         cachedRevision = revision;
@@ -673,6 +703,7 @@ public:
             {QStringLiteral("heightSource"), static_cast<int>(terrain.heightSource)},
             {QStringLiteral("uvMode"), static_cast<int>(terrain.uvMode)},
             {QStringLiteral("heightSourcePath"), terrainHeightSourcePath},
+            {QStringLiteral("textureSourcePath"), terrainTextureSourcePath},
             {QStringLiteral("audioGain"), terrainAudioGain},
             {QStringLiteral("columns"), terrain.columns},
             {QStringLiteral("rows"), terrain.rows},
@@ -801,6 +832,7 @@ public:
         terrain.uvMode = static_cast<ArtifactCore::TerrainUvMode>(
             std::clamp(terrainJson.value(QStringLiteral("uvMode")).toInt(static_cast<int>(terrain.uvMode)), 0, 2));
         terrainHeightSourcePath = terrainJson.value(QStringLiteral("heightSourcePath")).toString().trimmed().left(32768);
+        terrainTextureSourcePath = terrainJson.value(QStringLiteral("textureSourcePath")).toString().trimmed().left(32768);
         terrainAudioGain = safeFinite(
             terrainJson.value(QStringLiteral("audioGain")).toDouble(terrainAudioGain),
             terrainAudioGain, 0.0f, 1000000.0f);
@@ -963,6 +995,7 @@ public:
         deform.speed = safeFinite(deformJson.value(QStringLiteral("speed")).toDouble(deform.speed), deform.speed, -100000.0f, 100000.0f);
         deform.subdivLevels = std::clamp(deformJson.value(QStringLiteral("subdivLevels")).toInt(deform.subdivLevels), 0, 3);
         invalidate();
+        refreshTerrainHeightSource();
     }
 };
 
@@ -1326,12 +1359,34 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactProcedural3DLayer::getLayerProp
             ArtifactCore::PropertyType::Integer,
             static_cast<int>(impl_->terrain.heightSource),
             -243);
+        heightSourceProperty->setDisplayLabel(QStringLiteral("Height Source"));
         heightSourceProperty->setTooltip(
-            QStringLiteral("0=Noise, 1=Image Luminance, 2=Composition Audio"));
+            QStringLiteral("0=Noise, 1=Image Luminance, 2=Composition Audio. "
+                           "Image luminance creates a height field from a grayscale map or the source image."));
         generator.addProperty(heightSourceProperty);
-        generator.addProperty(property(QStringLiteral("terrain.heightSourcePath"), ArtifactCore::PropertyType::String, impl_->terrainHeightSourcePath, -242));
-        generator.addProperty(property(QStringLiteral("terrain.audioGain"), ArtifactCore::PropertyType::Float, impl_->terrainAudioGain, -241));
-        generator.addProperty(property(QStringLiteral("terrain.uvMode"), ArtifactCore::PropertyType::Integer, static_cast<int>(impl_->terrain.uvMode), -240));
+        auto heightSourcePathProperty = property(
+            QStringLiteral("terrain.heightSourcePath"),
+            ArtifactCore::PropertyType::String,
+            impl_->terrainHeightSourcePath,
+            -242);
+        heightSourcePathProperty->setDisplayLabel(
+            QStringLiteral("Height Map / Source Image"));
+        heightSourcePathProperty->setTooltip(QStringLiteral(
+            "For Image Luminance, white raises the terrain and black lowers it. "
+            "If no color texture is set, this image is also used on the surface."));
+        generator.addProperty(heightSourcePathProperty);
+        auto textureSourcePathProperty = property(
+            QStringLiteral("terrain.textureSourcePath"),
+            ArtifactCore::PropertyType::String,
+            impl_->terrainTextureSourcePath,
+            -241);
+        textureSourcePathProperty->setDisplayLabel(
+            QStringLiteral("Color Image (optional)"));
+        textureSourcePathProperty->setTooltip(QStringLiteral(
+            "Optional surface image. Leave empty to use the height source image."));
+        generator.addProperty(textureSourcePathProperty);
+        generator.addProperty(property(QStringLiteral("terrain.audioGain"), ArtifactCore::PropertyType::Float, impl_->terrainAudioGain, -240));
+        generator.addProperty(property(QStringLiteral("terrain.uvMode"), ArtifactCore::PropertyType::Integer, static_cast<int>(impl_->terrain.uvMode), -239));
     } else if (impl_->kind == Procedural3DLayerKind::TextExtrude) {
         generator.addProperty(property(QStringLiteral("text.value"), ArtifactCore::PropertyType::String, impl_->textExtrude.text, -249));
         auto fontFamilyProperty = property(
@@ -1624,11 +1679,21 @@ bool ArtifactProcedural3DLayer::setLayerPropertyValue(const QString& path, const
         impl_->terrain.heightSource = static_cast<ArtifactCore::TerrainHeightSource>(
             std::clamp(value.toInt(), 0, 2));
         impl_->loadedTerrainHeightSourcePath.clear();
+        impl_->refreshTerrainHeightSource();
         return commitChange();
     }
     if (path == QStringLiteral("terrain.heightSourcePath")) {
         impl_->terrainHeightSourcePath = value.toString().trimmed().left(32768);
+        if (!impl_->terrainHeightSourcePath.isEmpty()) {
+            impl_->terrain.heightSource =
+                ArtifactCore::TerrainHeightSource::ImageLuminance;
+        }
         impl_->loadedTerrainHeightSourcePath.clear();
+        impl_->refreshTerrainHeightSource();
+        return commitChange();
+    }
+    if (path == QStringLiteral("terrain.textureSourcePath")) {
+        impl_->terrainTextureSourcePath = value.toString().trimmed().left(32768);
         return commitChange();
     }
     if (path == QStringLiteral("procedural.wireThickness")) {

@@ -83,7 +83,6 @@ import Artifact.Layer.InitParams;
 import Artifact.Composition.Abstract;
 import Artifact.Widgets.PropertyEditor;
 import Artifact.Widgets.PropertyPresentation;
-import Property;
 import Property.Abstract;
 import Memory.SharedPtr;
 import Property.Group;
@@ -92,7 +91,6 @@ import Audio.Modulation.Modulator;
 import Audio.Modulation.Router;
 import Artifact.Effect.Abstract;
 import Artifact.Application.Manager;
-import Utils.String.UniString;
 import Widgets.Utils.CSS;
 import Artifact.Widgets.Timeline;
 import Artifact.Widgets.LayerPanelWidget;
@@ -104,7 +102,10 @@ import Artifact.Service.Effect;
 import Translation.Manager;
 import Input.Operator;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Playback.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Undo.Types;
 import Time.Rational;
 import Script.Expression.Evaluator;
 import Property.SerializationBridge;
@@ -2630,10 +2631,18 @@ void ArtifactPropertyWidget::Impl::rebuildUI() {
     }
 
     const bool usesCollapsibleHeader = isExpandedInspectorSection(groupName);
+    QString displayGroupName = groupName;
+    if (groupName == QStringLiteral("Celestial Orbit")) {
+      displayGroupName = TranslationManager::instance().tr(
+          QStringLiteral("celestial_orbit.title"), groupName);
+    } else if (groupName == QStringLiteral("Depth Displacement")) {
+      displayGroupName = TranslationManager::instance().tr(
+          QStringLiteral("depth_displacement.group"), groupName);
+    }
     QGroupBox *group = new QGroupBox(
         usesCollapsibleHeader
             ? QString()
-            : (isSourceReframe ? QStringLiteral("Crop / Pan") : groupName));
+            : (isSourceReframe ? QStringLiteral("Crop / Pan") : displayGroupName));
     auto *groupLayout = new QVBoxLayout(group);
     groupLayout->setContentsMargins(8, 6, 8, 6);
     groupLayout->setSpacing(3);
@@ -2678,7 +2687,7 @@ void ArtifactPropertyWidget::Impl::rebuildUI() {
     CollapsibleSectionButton *collapseButton = nullptr;
     if (usesCollapsibleHeader) {
       collapseButton = new CollapsibleSectionButton(group);
-      collapseButton->setText(groupName);
+      collapseButton->setText(displayGroupName);
       collapseButton->setChecked(false);
       sectionBody = new QWidget(group);
       auto *sectionBodyLayout = new QVBoxLayout(sectionBody);

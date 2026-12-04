@@ -9,7 +9,6 @@ export module Artifact.Render.TextRenderer;
 import Color.Float;
 import Text.GlyphLayout;
 import Text.Style;
-import Utils.String.UniString;
 
 export namespace Artifact {
 

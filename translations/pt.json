@@ -1,4 +1,15 @@
 {
+  "depth_displacement": {
+    "group": "Deslocamento de profundidade",
+    "enabled": "Ativado",
+    "depth_map": "Mapa de profundidade",
+    "depth_amount": "Intensidade da profundidade",
+    "mesh_columns": "Colunas da malha",
+    "mesh_rows": "Linhas da malha",
+    "invert_depth": "Inverter profundidade",
+    "enabled_tooltip": "Desloca esta imagem para formar uma superfície 3D. Sem mapa de profundidade, a luminância da imagem estática gera o relevo. Sequências de imagens não são compatíveis.",
+    "depth_map_tooltip": "Caminho opcional para uma imagem em tons de cinza. Deixe vazio para usar a luminância desta imagem; o branco cria mais altura que o preto. Inverter profundidade inverte o resultado. Se o mapa estiver ausente, a referência será mantida e o deslocamento ficará desativado até ser vinculado novamente."
+  },
   "app": {
     "name": "Artifact",
     "ready": "Ready",

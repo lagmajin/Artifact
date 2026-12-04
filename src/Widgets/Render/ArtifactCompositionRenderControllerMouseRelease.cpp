@@ -273,7 +273,6 @@ import UI.View.Orientation.Navigator;
 
 import Geometry.CameraGuide;
 
-import Math.Interpolate;
 
 import Artifact.Tool.Manager;
 
@@ -337,10 +336,9 @@ import Thread.PreciseTicker;
 
 import Event.Bus;
 
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 
 import Undo.UndoManager;
-import Utils.String.UniString;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -349,7 +347,6 @@ import Math.Vec;
 
 import Color.Float;
 
-import Image;
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;
 
@@ -426,9 +423,29 @@ void CompositionRenderController::handleMouseRelease() {
   if (impl_->gizmoSessionEnding_) return;
   Impl::GizmoSessionEndGuard endSession(*impl_);
   const auto releasingOwner = impl_->gizmoSession_.owner;
+  if (!impl_->orbitParameterDrag_.path.isEmpty()) {
+    const auto drag = impl_->orbitParameterDrag_;
+    impl_->orbitParameterDrag_ = {};
+    if (auto layer = impl_->gizmoSession_.layer.lock();
+        layer && std::abs(drag.value - drag.before) > 1.0e-5) {
+      if (auto* undo = UndoManager::instance()) {
+        undo->push(std::make_unique<SetLayerPropertyValueCommand>(
+            layer, drag.path, QVariant(drag.before), QVariant(drag.value)));
+      }
+      impl_->invalidateBaseComposite();
+      impl_->invalidateOverlayComposite();
+      markRenderDirty();
+    }
+    finishViewportInteraction();
+    return;
+  }
   // P0-3a IRR handle drag finalization (mouse-up path).
   if (impl_ && impl_->interactiveRenderRegionHandleDrag_ != 0) {
     endInteractiveRenderRegionDrag();
+    return;
+  }
+  if (impl_ && impl_->projectGuideDragActive_) {
+    endProjectGuideDrag();
     return;
   }
   // P0-1 Box zoom owns the release event when its marquee is active. The

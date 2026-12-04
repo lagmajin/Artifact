@@ -52,7 +52,9 @@ import Artifact.Project.Items;
 import Artifact.Service.Project;
 import Artifact.Project.Manager;
 import Artifact.Project.Roles;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
 import Event.Bus;
 import Utils.Path;
 

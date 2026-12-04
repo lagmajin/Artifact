@@ -158,8 +158,10 @@ export void applyLayerMatteToSurface(
           continue;
         }
         const QImage source = sourceResolver(ref.sourceLayerId);
-        if (source.isNull() ||
-            fitMatteSourceToTarget(source, surface.size(), ref.fitMode).isNull()) {
+        // The target size is validated above and fitMatteSourceToTarget only
+        // fails for a null source, so validating by resizing here would double
+        // the full-frame scale work below.
+        if (source.isNull()) {
             return;
         }
         resolvedSources.insert(ref.sourceLayerId, source);
@@ -335,8 +337,9 @@ export void applyLayerMatteToSurface(
       continue;
     }
     const QImage source = sourceResolver(ref.sourceLayerId);
-    if (source.isNull() ||
-        fitMatteSourceToTarget(source, QSize(w, h), ref.fitMode).isNull()) {
+    // See the note above: a non-null source with a validated target size always
+    // produces a valid fitted image.
+    if (source.isNull()) {
       return;
     }
     resolvedSources.insert(ref.sourceLayerId, source);

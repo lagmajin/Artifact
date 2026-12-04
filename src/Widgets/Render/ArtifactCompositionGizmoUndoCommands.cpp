@@ -22,7 +22,7 @@ module;
 export module Artifact.Widgets.CompositionGizmoUndoCommands;
 
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Image;
 import Artifact.Layer.Solid2D;

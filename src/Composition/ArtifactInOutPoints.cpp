@@ -56,7 +56,7 @@ import Serialization.SchemaMigration;
 import Frame.Position;
 import Frame.Range;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
 
 namespace Artifact {
 

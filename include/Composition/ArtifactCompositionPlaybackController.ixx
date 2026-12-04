@@ -3,36 +3,7 @@
 
 #include <QObject>
 #include <QTimer>
-#include <algorithm>
-#include <any>
-#include <array>
-#include <atomic>
-#include <chrono>
-#include <cmath>
-#include <deque>
-#include <filesystem>
-#include <fstream>
 #include <functional>
-#include <iostream>
-#include <list>
-#include <map>
-#include <memory>
-#include <numeric>
-#include <optional>
-#include <queue>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <stdexcept>
-#include <string>
-#include <tuple>
-#include <type_traits>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <variant>
-#include <vector>
 #include <wobjectdefs.h>
 
 export module Artifact.Composition.PlaybackController;

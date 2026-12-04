@@ -33,6 +33,7 @@ module;
 
 module Artifact.Render.PrimitiveRenderer3D;
 
+import Graphics.Resource.PSOAndSRB;
 import Core.ArtifactArray;
 import FloatRGBA;
 import Color.Float;

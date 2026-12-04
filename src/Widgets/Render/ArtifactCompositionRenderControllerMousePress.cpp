@@ -273,7 +273,6 @@ import UI.View.Orientation.Navigator;
 
 import Geometry.CameraGuide;
 
-import Math.Interpolate;
 
 import Artifact.Tool.Manager;
 
@@ -338,10 +337,9 @@ import Thread.PreciseTicker;
 
 import Event.Bus;
 
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 
 import Undo.UndoManager;
-import Utils.String.UniString;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -350,7 +348,6 @@ import Math.Vec;
 
 import Color.Float;
 
-import Image;
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;
 
@@ -580,7 +577,16 @@ void CompositionRenderController::handleMousePress(QMouseEvent *event) {
     event->accept();
     return;
   }
-
+  // Grabbing an existing project guide takes precedence over selection: the
+  // guide is a 6px-wide target and would otherwise be unreachable.
+  if (event && event->button() == Qt::LeftButton &&
+      impl_->gizmoSession_.owner == GizmoOwner::None &&
+      beginProjectGuideDrag(
+          ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
+              event->position()))) {
+    event->accept();
+    return;
+  }
   if (!event || !impl_->renderer_)
 
     return;
@@ -2255,6 +2261,13 @@ void CompositionRenderController::handleMousePress(QMouseEvent *event) {
 
       impl_->renderer_) {
 
+    if ((activeTool == ToolType::Selection || activeTool == ToolType::Move) &&
+        (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::ShiftModifier) &&
+        impl_->beginOrbitParameterDrag(selectedLayer, viewportPos,
+                                      event->modifiers() == Qt::ShiftModifier)) {
+      event->accept();
+      return;
+    }
     // Historical bounds own corner hits before Shift's legacy key insertion.
     if ((activeTool == ToolType::Selection || activeTool == ToolType::Move ||
          activeTool == ToolType::Scale) && historicalBoundsSupported(selectedLayer) &&

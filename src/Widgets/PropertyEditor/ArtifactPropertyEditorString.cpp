@@ -12,7 +12,7 @@ module Artifact.Widgets.PropertyEditor;
 import Property.Abstract;
 import Font.FreeFont;
 import Artifact.Layer.Text;
-import Artifact.Event.Types;
+import Artifact.Event.Color.Types;
 import Event.Bus;
 import Artifact.Widgets.FontPicker;
 

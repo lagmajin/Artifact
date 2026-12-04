@@ -7,6 +7,7 @@ module;
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLoggingCategory>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QMatrix4x4>
@@ -1350,7 +1351,10 @@ bool buildRasterizedSurfaceBuffer(ArtifactAbstractLayer* targetLayer,
     mat.convertTo(mat, CV_32FC4, 1.0 / 255.0);
   }
   ArtifactCore::ImageF32x4_RGBA input;
-  input.setFromCVMat(mat, qImageCvMatSurfaceDescriptor(effectSurface));
+  // `mat` owns a freshly converted buffer, so hand it over instead of copying
+  // the whole float frame a second time.
+  input.setFromCVMatOwned(std::move(mat),
+                          qImageCvMatSurfaceDescriptor(effectSurface));
   return buildRasterizedSurfaceBuffer(targetLayer, input, outBuffer);
 }
 
@@ -1412,18 +1416,20 @@ bool buildRasterizedSurfaceBuffer(ArtifactAbstractLayer* targetLayer,
           effect->pipelineStage() != EffectPipelineStage::Rasterizer) {
         continue;
       }
-      const EffectROIHint hint = effect->roiHint();
-      if (isAdjustment && !hint.requiresFullFrame) {
-        qDebug()
-            << "[Rasterizer][AdjLayer] effect"
-            << effect->displayName().toQString()
-            << "treated as full-frame due to adjustment layer";
-      } else if (!hint.isEmpty()) {
-        qDebug()
-            << "[Rasterizer] effect" << effect->displayName().toQString()
-            << "roiHint: kind=" << static_cast<int>(hint.kind)
-            << "expansionPx=" << hint.expansionPixels
-            << "fullFrame=" << hint.requiresFullFrame;
+      if (QLoggingCategory::defaultCategory()->isDebugEnabled()) {
+        const EffectROIHint hint = effect->roiHint();
+        if (isAdjustment && !hint.requiresFullFrame) {
+          qDebug()
+              << "[Rasterizer][AdjLayer] effect"
+              << effect->displayName().toQString()
+              << "treated as full-frame due to adjustment layer";
+        } else if (!hint.isEmpty()) {
+          qDebug()
+              << "[Rasterizer] effect" << effect->displayName().toQString()
+              << "roiHint: kind=" << static_cast<int>(hint.kind)
+              << "expansionPx=" << hint.expansionPixels
+              << "fullFrame=" << hint.requiresFullFrame;
+        }
       }
 
       ArtifactCore::ImageF32x4RGBAWithCache next;
@@ -1503,6 +1509,10 @@ QImage applyMatteStackToSurface(
 
   const size_t pixelCount = static_cast<size_t>(w) * h;
   std::vector<float> combinedMask(pixelCount, 0.0f);
+  // Scratch reused across matte nodes. The first enabled node writes straight
+  // into combinedMask, later nodes fill this buffer and combine into it, so a
+  // stack of N mattes no longer allocates N full-size masks per frame.
+  std::vector<float> matteMask(pixelCount, 0.0f);
 
   const auto& nodes = matteStack.nodes();
   int sourceIndex = 0;
@@ -1531,7 +1541,7 @@ QImage applyMatteStackToSurface(
 
     const QImage sourceImage =
         srcImg.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    std::vector<float> matteMask(pixelCount, 0.0f);
+    std::vector<float>& maskTarget = hasCurrent ? matteMask : combinedMask;
     const auto* sourceBits = sourceImage.constBits();
     const int sourceStride = sourceImage.bytesPerLine();
     const bool useLuminance =
@@ -1554,12 +1564,11 @@ QImage applyMatteStackToSurface(
           if (invertMask) {
             v = 1.0f - v;
           }
-          matteMask[static_cast<size_t>(y) * w + x] = std::clamp(v, 0.0f, 1.0f);
+          maskTarget[static_cast<size_t>(y) * w + x] = std::clamp(v, 0.0f, 1.0f);
         }
     });
 
     if (!hasCurrent) {
-      combinedMask = std::move(matteMask);
       hasCurrent = true;
       continue;
     }
@@ -1631,11 +1640,11 @@ static QImage applyLayerMatteReferencesToSurfaceImpl(
         ref.sourceLayerId == excludedSourceLayerId) {
       continue;
     }
+    // fitMatteSourceToTarget only fails for a null source or a non-positive
+    // target size, both already excluded here. Resizing just to validate would
+    // repeat the full-frame scale that the build loop below performs.
     const auto sourceIt = sourceImages.constFind(ref.sourceLayerId);
-    if (sourceIt == sourceImages.constEnd() || sourceIt.value().isNull() ||
-        fitMatteSourceToTarget(sourceIt.value(), QSize(width, height),
-            ref.fitMode)
-            .isNull()) {
+    if (sourceIt == sourceImages.constEnd() || sourceIt.value().isNull()) {
       const QString sourceId = ref.sourceLayerId.toString();
       if (!sourceId.isEmpty() && !missingSourceIds.contains(sourceId)) {
         missingSourceIds.append(sourceId);
@@ -1980,7 +1989,9 @@ bool applyCompositionFinalEffectsToImage(ArtifactAbstractComposition* compositio
   }
 
   ArtifactCore::ImageF32x4_RGBA buffer;
-  buffer.setFromCVMat(mat, qImageCvMatSurfaceDescriptor(effectImage));
+  // The conversion buffer is owned by `mat`, so avoid a second full-frame copy.
+  buffer.setFromCVMatOwned(std::move(mat),
+                           qImageCvMatSurfaceDescriptor(effectImage));
   if (!applyCompositionFinalEffectsToBufferWithEffects(
           composition, buffer, effects)) {
     return false;
@@ -2017,10 +2028,18 @@ QImage renderParticleSurfaceGPU(ArtifactIRenderer* renderer,
   static QMutex mutex;
   static QHash<QString, ParticleGpuSurfaceHelper> helpers;
   QMutexLocker lock(&mutex);
-  if (helpers.size() > 16) {
-    helpers.clear();
-  }
   const QString ownerKey = layer->id().toString();
+  // Helpers own a renderer plus render-target textures. Evict one entry that is
+  // not the current layer instead of clearing the table, which used to force a
+  // full device-resource rebuild for every helper on the next frame.
+  if (helpers.size() > 16) {
+    for (auto evict = helpers.begin(); evict != helpers.end(); ++evict) {
+      if (evict.key() != ownerKey) {
+        helpers.erase(evict);
+        break;
+      }
+    }
+  }
   auto it = helpers.find(ownerKey);
   if (it == helpers.end() || it->device != deviceKey || !it->renderer) {
     // Construction compiles device resources once; reuse amortizes it.
@@ -2065,8 +2084,15 @@ QImage renderPrecompCompositionGPU(ArtifactIRenderer* renderer,
   static QMutex mutex;
   static QHash<QString, PrecompGpuRenderHelper> helpers;
   QMutexLocker lock(&mutex);
+  // Same eviction policy as the particle helpers: drop one entry that is not
+  // the one being requested rather than tearing down every cached renderer.
   if (helpers.size() > 16) {
-    helpers.clear();
+    for (auto evict = helpers.begin(); evict != helpers.end(); ++evict) {
+      if (evict.key() != cacheKey) {
+        helpers.erase(evict);
+        break;
+      }
+    }
   }
   auto it = helpers.find(cacheKey);
   if (it == helpers.end() || it->device != deviceKey || it->size != size) {
@@ -2159,7 +2185,8 @@ static void drawLayerForCompositionViewImpl(
   auto applySurfaceAndDraw = [&](
       QImage surface, const QRectF& rect, bool allowSurfaceCache,
       const std::vector<LayerMatteReference>* providedMatteReferences = nullptr,
-      bool skipLodDownsample = false) {
+      bool skipLodDownsample = false,
+      ArtifactImageLayer* depthMeshLayer = nullptr) {
     if (surface.isNull()) {
       return false;
     }
@@ -2430,6 +2457,49 @@ static void drawLayerForCompositionViewImpl(
       directProcessedBuffer = staticInsertBuffer;
       staticCacheHitOrInserted = true;
       staticCacheInserted = true;
+    }
+
+    if (depthMeshLayer) {
+      Diligent::ITextureView* depthColorView = nullptr;
+      if (usesGpuTextureCache && gpuTextureCacheManager) {
+        GPUTextureCacheHandle textureHandle = cacheEntry
+            ? cacheEntry->gpuTextureHandle
+            : GPUTextureCacheHandle{};
+        if (!gpuTextureCacheManager->isValid(textureHandle)) {
+          if (directProcessedBuffer && !directProcessedBuffer->isEmpty()) {
+            textureHandle = gpuTextureCacheManager->acquireOrCreate(
+                gpuOwnerId, gpuCacheSignature, *directProcessedBuffer);
+          } else if (!surface.isNull()) {
+            textureHandle = gpuTextureCacheManager->acquireOrCreate(
+                gpuOwnerId, gpuCacheSignature, surface);
+          }
+          if (cacheEntry) {
+            cacheEntry->gpuTextureHandle = textureHandle;
+          }
+        }
+        const auto binding =
+            gpuTextureCacheManager->bindingRecord(textureHandle);
+        if (binding.isValid()) {
+          depthColorView = binding.srv;
+        }
+      }
+      if (!depthColorView && directProcessedBuffer &&
+          !directProcessedBuffer->isEmpty()) {
+        depthColorView = renderer->textureForImage(*directProcessedBuffer);
+      } else if (!depthColorView && !surface.isNull()) {
+        depthColorView = renderer->textureForImage(surface);
+      }
+      if (depthColorView) {
+        const float depthOpacity = opacityOverride >= 0.0f &&
+                opacityOverride < 1.0f
+            ? opacityOverride
+            : layer->opacity();
+        depthMeshLayer->draw(renderer, depthOpacity, depthColorView);
+        if (staticCacheInserted) {
+          trimStaticLayerGpuCache();
+        }
+        return true;
+      }
     }
 
     // The scene-light lift is baked where this frame's content is
@@ -2855,10 +2925,23 @@ static void drawLayerForCompositionViewImpl(
   }
 
   if (auto* imageLayer = dynamic_cast<ArtifactImageLayer*>(layer)) {
+    const bool hasRasterizerWork = hasRasterizerEffectsOrMasks(layer);
+    if (imageLayer->hasDepthMap() && !hasRasterizerWork &&
+        !layer->hasEnabledExternalMatteReference()) {
+      // The generic image branch below draws a flat composition surface. A
+      // depth-enabled image must reach its mesh draw path in final rendering.
+      // Match normal 3D layers' opacity, while retaining transition fades.
+      const float drawOpacity = opacityOverride >= 0.0f &&
+              opacityOverride < 1.0f
+          ? opacityOverride
+          : layer->opacity();
+      imageLayer->draw(renderer, drawOpacity);
+      return;
+    }
     imageLayer->refreshSequenceFrameForCurrentTime();
     imageLayer->refreshAnimatedSourceCrop();
-    const bool hasRasterizerWork = hasRasterizerEffectsOrMasks(layer);
     if (!hasRasterizerWork &&
+        !layer->hasEnabledExternalMatteReference() &&
         !imageLayer->sourceCropEnabled() &&
         imageLayer->hasCurrentFrameBuffer()) {
       const ArtifactCore::ImageF32x4_RGBA& buffer = imageLayer->currentFrameBuffer();
@@ -2948,21 +3031,25 @@ static void drawLayerForCompositionViewImpl(
           sourceSize = QSize(sourceBuffer.width(), sourceBuffer.height());
         }
       }
-      if (tryDrawCachedRasterizedSurface(
+      if (!imageLayer->hasDepthMap() && tryDrawCachedRasterizedSurface(
               sourceSize, true,
               layer->hasEnabledExternalMatteReference())) {
         return;
       }
       const QImage img = downsampleForLOD(imageLayer->toQImage(), lod);
       if (!img.isNull()) {
-        applySurfaceAndDraw(img, localRect, true, nullptr, true);
+        applySurfaceAndDraw(
+            img, localRect, true, nullptr, true,
+            imageLayer->hasDepthMap() ? imageLayer : nullptr);
       }
       return;
     }
 
     const QImage img = downsampleForLOD(imageLayer->toQImage(), lod);
     if (!img.isNull()) {
-      applySurfaceAndDraw(img, localRect, hasRasterizerWork, nullptr, true);
+      applySurfaceAndDraw(
+          img, localRect, hasRasterizerWork, nullptr, true,
+          imageLayer->hasDepthMap() ? imageLayer : nullptr);
       return;
     }
   }

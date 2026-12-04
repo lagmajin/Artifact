@@ -6,20 +6,14 @@ export module Artifact.Project.Exporter;
 
 
 import Artifact.Project;
+export import Artifact.Project.Result;
 import Utils.String.Like;
-import Utils.String.UniString;
 
 
 export namespace Artifact
 {
  using namespace ArtifactCore;
 
- struct ArtifactProjectExporterResult
- {
-  bool success = false;
-  QString errorStage;
-  QString errorMessage;
- };
 
  class ArtifactProjectExporter {
  private:

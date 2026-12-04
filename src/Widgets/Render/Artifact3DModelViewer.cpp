@@ -58,7 +58,7 @@ import Mesh;
 import ArtifactDiligentEngineRenderWindow;
 import Memory.SharedPtr;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Workspace.Types;
 
 namespace Artifact {
 

@@ -43,7 +43,6 @@ module ArtifactProjectInitParams;
 
 
 import Utils.String.UniString;
-import Size;
 import Frame.Rate;
 import Artifact.Composition.InitParams;
 import Serialization.Registry;

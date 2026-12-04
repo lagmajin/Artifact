@@ -50,7 +50,7 @@ import Artifact.Layer.Video;
 import Proxy.Service;
 import Artifact.Layer.Composition;
 import Asset.Manager;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 import Event.Bus;
 
 export namespace Artifact {

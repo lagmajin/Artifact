@@ -335,10 +335,8 @@ import Thread.PreciseTicker;
 
 import Event.Bus;
 
-import Artifact.Event.Types;
 
 import Undo.UndoManager;
-import Utils.String.UniString;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -347,7 +345,6 @@ import Math.Vec;
 
 import Color.Float;
 
-import Image;
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;
 

@@ -16,7 +16,7 @@ module Artifact.Timeline.NavigatorWidget;
 
 import Core.ArtifactMath;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Timeline.View.Types;
 import Widgets.Utils.CSS;
 
 namespace Artifact

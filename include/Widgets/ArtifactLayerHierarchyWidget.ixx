@@ -7,7 +7,6 @@ module;
 export module Artifact.Widgets.Hierarchy;
 import Artifact.Layers.Hierarchy.Model;
 
-import Utils;
 
 export namespace Artifact
 {

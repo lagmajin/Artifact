@@ -70,7 +70,7 @@ public:
         cv::Mat hsv;
         cv::cvtColor(bgr, hsv, isBgra ? cv::COLOR_BGR2HSV : cv::COLOR_RGB2HSV);
 
-        ArtifactCore::Parallel::ForPixels(0, hsv.rows, hsv.rows, hsv.cols, [&](int y) {
+        ArtifactCore::Parallel::ForPixels(0, hsv.rows, hsv.cols, hsv.rows, [&](int y) {
             cv::Vec3f* row = hsv.ptr<cv::Vec3f>(y);
             for (int x = 0; x < hsv.cols; ++x) {
                 cv::Vec3f& pixel = row[x];

@@ -18,7 +18,7 @@ module Artifact.Service.DetachedTask;
 import Core.AI.CommandIR;
 import Event.Bus;
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
+import Artifact.Event.Workspace.Types;
 import Artifact.AI.WorkspaceAutomation;
 import Artifact.Service.ActiveContext;
 

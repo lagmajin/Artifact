@@ -7,11 +7,14 @@
 
 module Artifact.Layer.InitParams;
 import Utils.String.UniString;
-import Artifact.Layer.Abstract;
+import Artifact.Layer.Type;
 import Color.Float;
 
 
 namespace Artifact {
+
+using ArtifactCore::FloatColor;
+using ArtifactCore::UniString;
 
 namespace {
 

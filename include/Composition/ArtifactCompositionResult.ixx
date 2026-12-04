@@ -3,7 +3,7 @@ module;
 
 export module Artifact.Composition.Result;
 
-import Utils;
+import Utils.Id;
 import Utils.Result;
 import Utils.String.UniString;
 import Memory.SharedPtr;

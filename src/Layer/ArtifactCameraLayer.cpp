@@ -17,7 +17,6 @@ import Math.Vec;
 import Artifact.Composition.Abstract;
 import Artifact.Render.IRenderer;
 import Property.Group;
-import Property;
 import Animation.Transform3D;
 import Time.Rational;
 

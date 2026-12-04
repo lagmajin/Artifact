@@ -36,14 +36,23 @@ if(NOT _runtime_dlls)
     return()
 endif()
 
-foreach(_dll IN LISTS _runtime_dlls)
-    execute_process(
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_dll}" "${TARGET_FILE_DIR}/"
-        RESULT_VARIABLE _copy_result
-    )
-    if(NOT _copy_result EQUAL 0)
-        message(WARNING "Failed to copy runtime DLL: ${_dll}")
-    endif()
-endforeach()
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_runtime_dlls} "${TARGET_FILE_DIR}/"
+    RESULT_VARIABLE _batch_result
+    ERROR_QUIET
+)
+if(NOT _batch_result STREQUAL "0")
+    # Retry individually so one locked DLL does not prevent the others from being deployed.
+    foreach(_dll IN LISTS _runtime_dlls)
+        execute_process(
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_dll}" "${TARGET_FILE_DIR}/"
+            RESULT_VARIABLE _copy_result
+        )
+        if(NOT _copy_result EQUAL 0)
+            message(WARNING "Failed to copy runtime DLL: ${_dll}")
+        endif()
+    endforeach()
+endif()
 
-message(STATUS "Copied ${_runtime_dlls} runtime DLLs from ${_runtime_bin} to ${TARGET_FILE_DIR}")
+list(LENGTH _runtime_dlls _runtime_dll_count)
+message(VERBOSE "Checked ${_runtime_dll_count} runtime DLLs from ${_runtime_bin} for deployment to ${TARGET_FILE_DIR}")

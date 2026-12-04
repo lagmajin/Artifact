@@ -81,7 +81,7 @@ module Artifact.Render.Queue.Service;
 
 import Memory.SharedPtr;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Effects.Types;
 
 
 
@@ -4581,13 +4581,17 @@ namespace Artifact
                                   const QMatrix4x4* cameraView = nullptr,
                                   const QMatrix4x4* cameraProjection = nullptr,
                                   const QSize& compositionSize = {},
-                                  QRectF* outLocalBounds = nullptr) const
+                                  QRectF* outLocalBounds = nullptr,
+                                  bool* outCompositionSpace = nullptr) const
         {
             if (!layer) {
                 return {};
             }
             const QSize layerSize = safeLayerSize(layer);
             if (outLocalBounds) *outLocalBounds = {};
+            if (outCompositionSpace) *outCompositionSpace = false;
+            // Camera layers supply the projection and have no color surface.
+            if (dynamic_cast<const ArtifactCameraLayer*>(layer.get())) return {};
             const auto includeFluidSmoke = [&layer](QImage surface) {
                 if (!surface.isNull() && layer->hasFluidSmokeComponent()) {
                     layer->compositeFluidSmokeSoftwareSurface(surface);
@@ -4674,19 +4678,12 @@ namespace Artifact
                 if (cameraView && cameraProjection &&
                     modelLayer->renderMode() == ModelRenderMode::Solid &&
                     !modelLayer->hasTransparentMaterial()) {
-                    const auto snapshot = modelLayer->transform3D().snapshotAt(
-                        ArtifactCore::RationalTime(modelLayer->currentFrame(), 30.0));
-                    QMatrix4x4 modelMatrix;
-                    modelMatrix.translate(snapshot.positionX, snapshot.positionY, snapshot.positionZ);
-                    modelMatrix.rotate(snapshot.rotationX, 1.0f, 0.0f, 0.0f);
-                    modelMatrix.rotate(snapshot.rotationY, 0.0f, 1.0f, 0.0f);
-                    modelMatrix.rotate(snapshot.rotationZ, 0.0f, 0.0f, 1.0f);
-                    modelMatrix.scale(snapshot.scaleX, snapshot.scaleY, snapshot.scaleZ);
-                    modelMatrix.translate(-snapshot.anchorX, -snapshot.anchorY, -snapshot.anchorZ);
-
                     SoftwareRender::FlatMeshRasterRequest request;
                     request.mesh = &modelLayer->mesh();
-                    request.modelMatrix = modelMatrix;
+                    const double fps = modelLayer->compositionFrameRate();
+                    const auto time = ArtifactCore::RationalTime::fromSeconds(
+                        modelLayer->currentFrame() / (std::isfinite(fps) && fps > 0.0 ? fps : 30.0));
+                    request.modelMatrix = modelLayer->getGlobalTransform4x4At(time);
                     request.viewMatrix = *cameraView;
                     request.projectionMatrix = *cameraProjection;
                     request.outputSize = compositionSize.isValid() ? compositionSize : layerSize;
@@ -4694,6 +4691,7 @@ namespace Artifact
                     request.opacity = 1.0f;
                     const QImage raster = SoftwareRender::rasterizeFlatMesh(request);
                     if (!raster.isNull()) {
+                        if (outCompositionSpace) *outCompositionSpace = true;
                         return includeFluidSmoke(raster);
                     }
                 }
@@ -5088,10 +5086,11 @@ namespace Artifact
                 }
 
                 QRectF surfaceLocalBounds;
+                bool surfaceInCompositionSpace = false;
                 QImage surface = renderLayerSurface(
                     layer, activeCamera ? &cameraView : nullptr,
                     activeCamera ? &cameraProjection : nullptr, QSize(compW, compH),
-                    &surfaceLocalBounds);
+                    &surfaceLocalBounds, &surfaceInCompositionSpace);
                 if (surface.isNull()) {
                     continue;
                 }
@@ -5148,7 +5147,9 @@ namespace Artifact
                         QPainter surfacePainter(&blendedSurface);
                         surfacePainter.setRenderHint(QPainter::Antialiasing, true);
                         surfacePainter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-                        surfacePainter.setTransform(layer->getGlobalTransform(), true);
+                        if (!surfaceInCompositionSpace) {
+                            surfacePainter.setTransform(layer->getGlobalTransform(), true);
+                        }
                         surfacePainter.setOpacity(1.0);
                         surfacePainter.drawImage(
                             surfaceLocalBounds,
@@ -5169,7 +5170,9 @@ namespace Artifact
                 painter.save();
                 painter.setOpacity(opacity);
                 painter.setCompositionMode(compositionModeForLayer(layer));
-                painter.setTransform(layer->getGlobalTransform(), true);
+                if (!surfaceInCompositionSpace) {
+                    painter.setTransform(layer->getGlobalTransform(), true);
+                }
                 painter.drawImage(
                     surfaceLocalBounds,
                     surface,
@@ -7912,8 +7915,16 @@ namespace Artifact
                     fogModel = model;
                 }
             }
+            const bool requiresChannels = snap.job.multiChannelExportEnabled ||
+                snap.job.deepExportEnabled;
+            const auto* appSettings = ArtifactCore::ArtifactAppSettings::instance();
+            const bool applyExportFxaa = !requiresChannels && snap.gpuRevealPipeline &&
+                appSettings && appSettings->compositionAntiAliasingMode() == 1 &&
+                std::any_of(gpuLayers.begin(), gpuLayers.end(), [](const auto& layer) {
+                    return layer && layer->isVisible() && layer->is3D();
+                });
             if (hasReveal || velocityTargetRequested || hasTimelineTransitions ||
-                fogModel) {
+                fogModel || applyExportFxaa) {
                 const auto context = renderer->immediateContext();
                 RenderPipeline::AuxiliaryTargetRequest auxiliaryTargets;
                 auxiliaryTargets.velocity = velocityTargetRequested;
@@ -7925,17 +7936,19 @@ namespace Artifact
                     static_cast<Diligent::Uint32>(rendererWidth), static_cast<Diligent::Uint32>(rendererHeight),
                     Diligent::TEX_FORMAT_RGBA16_FLOAT, auxiliaryTargets) ||
                     (hasReveal && !revealPipeline.prepareReveal(context.RawPtr())) ||
+                    (applyExportFxaa && !revealPipeline.prepareFastApproximateAntiAliasing(context.RawPtr())) ||
                     (fogModel && !renderer->prepareLocalFog())) {
                     failureReason = hasReveal
                         ? QStringLiteral("Reveal GPU resources could not be prepared")
                         : fogModel ? QStringLiteral("Local fog GPU resources could not be prepared")
-                                   : QStringLiteral("Motion blur velocity resources could not be prepared");
+                                   : applyExportFxaa ? QStringLiteral("Render Queue FXAA resources could not be prepared")
+                                                     : QStringLiteral("Motion blur velocity resources could not be prepared");
                     return false;
                 }
                 if (hasReveal) {
                     revealPipeline.prepareRevealMaps(context.RawPtr(), gpuLayers);
                 }
-                if (revealPipeline.hasVelocityTarget()) {
+                if (velocityTargetRequested && revealPipeline.hasVelocityTarget()) {
                     renderer->setAuxiliaryChannelSource(
                         ArtifactIRenderer::ChannelType::VelocityX,
                         revealPipeline.velocitySRV());
@@ -8693,49 +8706,34 @@ namespace Artifact
                     bottomRight.y - topLeft.y, blurredSRV, 1.0f);
                 renderer->flush();
             }
-            const bool requiresChannels = snap.job.multiChannelExportEnabled ||
-                snap.job.deepExportEnabled;
-            if (!requiresChannels && snap.gpuRevealPipeline &&
-                snap.composition && renderer) {
-                const auto appSettings =
-                    ArtifactCore::ArtifactAppSettings::instance();
-                const bool fxaaRequested = appSettings &&
-                    appSettings->compositionAntiAliasingMode() == 1;
-                const bool hasVisible3DLayer = std::any_of(
-                    snap.composition->allLayerRef().begin(),
-                    snap.composition->allLayerRef().end(),
-                    [](const auto& layer) {
-                        return layer && layer->isVisible() && layer->is3D();
-                    });
-                if (fxaaRequested && hasVisible3DLayer) {
-                    auto* sourceColor = renderer->layerTextureView();
-                    auto* destinationColor =
-                        snap.gpuRevealPipeline->tempUAV();
-                    const auto context = renderer->immediateContext();
-                    renderer->flush();
-                    renderer->unbindColorTargetsForCompute();
-                    if (!sourceColor || !destinationColor || !context ||
-                        !snap.gpuRevealPipeline
-                             ->applyFastApproximateAntiAliasing(
-                                 context.RawPtr(), sourceColor,
-                                 destinationColor)) {
-                        failureReason = QStringLiteral(
-                            "Render Queue FXAA dispatch failed");
-                        return false;
-                    }
-                    renderer->setOverrideRTV(mainRenderTarget);
-                    renderer->clearRenderTarget(
-                        FloatColor{0.0f, 0.0f, 0.0f, 0.0f});
-                    const auto topLeft = renderer->viewportToCanvas({0.0f, 0.0f});
-                    const auto bottomRight = renderer->viewportToCanvas(
-                        {static_cast<float>(rendererWidth),
-                         static_cast<float>(rendererHeight)});
-                    renderer->drawSprite(
-                        topLeft.x, topLeft.y, bottomRight.x - topLeft.x,
-                        bottomRight.y - topLeft.y,
-                        snap.gpuRevealPipeline->tempSRV(), 1.0f);
-                    renderer->flush();
+            if (applyExportFxaa) {
+                auto* sourceColor = renderer->layerTextureView();
+                auto* destinationColor =
+                    snap.gpuRevealPipeline->tempUAV();
+                const auto context = renderer->immediateContext();
+                renderer->flush();
+                renderer->unbindColorTargetsForCompute();
+                if (!sourceColor || !destinationColor || !context ||
+                    !snap.gpuRevealPipeline
+                         ->applyFastApproximateAntiAliasing(
+                             context.RawPtr(), sourceColor,
+                             destinationColor)) {
+                    failureReason = QStringLiteral(
+                        "Render Queue FXAA dispatch failed");
+                    return false;
                 }
+                renderer->setOverrideRTV(mainRenderTarget);
+                renderer->clearRenderTarget(
+                    FloatColor{0.0f, 0.0f, 0.0f, 0.0f});
+                const auto topLeft = renderer->viewportToCanvas({0.0f, 0.0f});
+                const auto bottomRight = renderer->viewportToCanvas(
+                    {static_cast<float>(rendererWidth),
+                     static_cast<float>(rendererHeight)});
+                renderer->drawSprite(
+                    topLeft.x, topLeft.y, bottomRight.x - topLeft.x,
+                    bottomRight.y - topLeft.y,
+                    snap.gpuRevealPipeline->tempSRV(), 1.0f);
+                renderer->flush();
             }
             if (requiresChannels) {
                 output.channels = renderer->readbackToMultiChannelImage();
@@ -8761,8 +8759,7 @@ namespace Artifact
                 const bool hasCompositionEffects =
                     snap.composition->effectCount() > 0;
                 if (!hasCompositionEffects) {
-                    output.beauty = renderer->readbackToImage(
-                        ArtifactCore::SurfaceChannelOrder::BGRA);
+                    output.beauty = renderer->readbackToImage();
                     if (snap.job.regionMode != ArtifactRenderJob::RegionMode::Full) {
                         const QRect fullRect(0, 0, output.beauty.width(),
                                              output.beauty.height());
@@ -8791,8 +8788,7 @@ namespace Artifact
                             snap.composition.get(), beautyBuffer);
                         output.beauty = beautyBuffer.toQImage();
                     } else {
-                        output.beauty = renderer->readbackToImage(
-                            ArtifactCore::SurfaceChannelOrder::BGRA);
+                        output.beauty = renderer->readbackToImage();
                         if (snap.job.regionMode != ArtifactRenderJob::RegionMode::Full) {
                             const QRect crop = QRect(snap.job.cropX, snap.job.cropY,
                                                      snap.job.cropW, snap.job.cropH)

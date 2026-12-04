@@ -20,14 +20,16 @@ module Artifact.Project;
 
 //#include <QtCore/QString>
 
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
 import Event.Bus;
-import Utils;
+import Utils.Id;
 import Utils.String.Like;
 import Utils.String.UniString;
 
 import Composition.Settings;
-import Container;
+import Container.MultiIndex;
 import Asset;
 
 import Artifact.Composition.Abstract;
@@ -1835,6 +1837,10 @@ void ArtifactProject::setExtensionData(const QJsonObject& data)
     UniString copyName;
     copyName.setQString(sourceName + QStringLiteral(" Copy"));
     params.setCompositionName(copyName);
+    const QSize size = compositionPtr->effectiveCompositionSize();
+    params.setResolution(size.width(), size.height());
+    params.setFrameRate(compositionPtr->frameRate().framerate());
+    params.setBackgroundColor(compositionPtr->backgroundColor());
     
     auto newCompResult = createComposition(params);
     if (!newCompResult.success) {
@@ -1850,6 +1856,8 @@ void ArtifactProject::setExtensionData(const QJsonObject& data)
       return result;
     }
     
+    newCompPtr->setFrameRange(compositionPtr->frameRange());
+    newCompPtr->setWorkAreaRange(compositionPtr->workAreaRange());
     const auto sourceLayers = compositionPtr->allLayer();
     struct LayerCopyMapping {
       LayerID sourceId;
@@ -1857,6 +1865,8 @@ void ArtifactProject::setExtensionData(const QJsonObject& data)
       QString destinationName;
       int sourceStackIndex = -1;
       int destinationStackIndex = -1;
+      ArtifactAbstractLayerPtr layer;
+      LayerID sourceParentId;
     };
     QVector<LayerCopyMapping> layerCopyMappings;
     layerCopyMappings.reserve(static_cast<qsizetype>(sourceLayers.size()));
@@ -1889,7 +1899,8 @@ void ArtifactProject::setExtensionData(const QJsonObject& data)
         copyArtifactLayerProperties(sourceLayer, layerCreate.layer, layerName);
         layerCopyMappings.append(LayerCopyMapping{
             sourceLayer->id(), layerCreate.layer->id(),
-            layerCreate.layer->layerName(), sourceStackIndex, copiedCount});
+            layerCreate.layer->layerName(), sourceStackIndex, copiedCount,
+            layerCreate.layer, sourceLayer->parentLayerId()});
         ++copiedCount;
       }
       ++sourceStackIndex;
@@ -1907,6 +1918,13 @@ void ArtifactProject::setExtensionData(const QJsonObject& data)
           });
       return found == layerCopyMappings.cend() ? nullptr : &*found;
     };
+    for (const auto& mapping : layerCopyMappings) {
+      if (const auto* parent = copiedLayerForId(mapping.sourceParentId)) {
+        mapping.layer->setParentById(parent->destinationId);
+      } else {
+        mapping.layer->clearParent();
+      }
+    }
     for (auto transition : sourceTransitions) {
       const auto* copiedLeft = copiedLayerForId(transition.leftLayerId);
       const auto* copiedRight = copiedLayerForId(transition.rightLayerId);

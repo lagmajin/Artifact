@@ -273,7 +273,6 @@ import UI.View.Orientation.Navigator;
 
 import Geometry.CameraGuide;
 
-import Math.Interpolate;
 
 import Artifact.Tool.Manager;
 
@@ -337,10 +336,9 @@ import Thread.PreciseTicker;
 
 import Event.Bus;
 
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 
 import Undo.UndoManager;
-import Utils.String.UniString;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -349,7 +347,6 @@ import Math.Vec;
 
 import Color.Float;
 
-import Image;
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;
 
@@ -772,6 +769,11 @@ bool CompositionRenderController::isInteractionBusy() const {
 bool CompositionRenderController::cancelGizmoInteraction() {
   if (impl_->gizmoSessionEnding_) return false;
   Impl::GizmoSessionEndGuard endSession(*impl_);
+  if (!impl_->orbitParameterDrag_.path.isEmpty()) {
+    impl_->orbitParameterDrag_ = {};
+    finishViewportInteraction();
+    return true;
+  }
   if (impl_->historicalScaleDragging_) {
     if (auto layer = impl_->historicalScaleLayer_.lock(); layer && impl_->historicalScaleChanged_) {
       applyMotionPathScale(layer, impl_->historicalScaleTime_,

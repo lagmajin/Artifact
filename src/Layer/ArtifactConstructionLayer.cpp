@@ -18,7 +18,6 @@ import Artifact.Layers.Abstract._2D;
 import Artifact.Render.IRenderer;
 import Color.Float;
 import Property.Group;
-import Property;
 
 namespace Artifact {
 

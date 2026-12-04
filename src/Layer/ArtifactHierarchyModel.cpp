@@ -1,4 +1,5 @@
 ﻿module;
+#include <QIODevice>
 
 #include <QAbstractItemModel>
 #include <QDataStream>
@@ -40,12 +41,15 @@
 
 module Artifact.Layers.Hierarchy.Model;
 
-import Utils;
+import Utils.Path;
+
+import Utils.Id;
 import Artifact.Composition.Abstract;
 import Artifact.Project.Manager;
 import Artifact.Layer.Abstract;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Project.Composition.Types;
 
 namespace Artifact {
 using namespace ArtifactCore;

@@ -13,7 +13,6 @@ import Artifact.Render.IRenderer;
 import Color.Float;
 import Property.Group;
 import Size;
-import Property;
 
 namespace Artifact {
 

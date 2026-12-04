@@ -3,7 +3,7 @@ module;
 export module Artifact.Layer.EnvironmentMapInitParams;
 
 import Artifact.Layer.InitParams;
-import Artifact.Layer.Abstract;
+import Artifact.Layer.Type;
 
 export namespace Artifact {
 

@@ -10,11 +10,9 @@ module;
 
 export module Proxy.Service;
 
-import Utils.String.UniString;
 
 export namespace Artifact
 {
- using namespace ArtifactCore;
 
  // ============================================================
  // Proxy Quality Enum

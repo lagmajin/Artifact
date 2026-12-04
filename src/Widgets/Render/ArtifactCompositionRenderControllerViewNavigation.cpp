@@ -271,7 +271,6 @@ import UI.View.Orientation.Navigator;
 
 import Geometry.CameraGuide;
 
-import Math.Interpolate;
 
 import Artifact.Tool.Manager;
 
@@ -336,10 +335,8 @@ import Thread.PreciseTicker;
 
 import Event.Bus;
 
-import Artifact.Event.Types;
 
 import Undo.UndoManager;
-import Utils.String.UniString;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -349,7 +346,6 @@ import Math.Vec;
 
 import Color.Float;
 
-import Image;
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;
 
@@ -472,8 +468,7 @@ void CompositionRenderController::resetView() {
 // positions; the internal state stores physical positions to stay
 // consistent with viewportRectToCanvasRect and the rubber-band pipeline.
 bool CompositionRenderController::beginBoxZoomInteraction(
-    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos,
-    bool cropWindow) {
+    ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos) {
   if (!impl_ || !impl_->renderer_) {
     return false;
   }
@@ -487,7 +482,6 @@ bool CompositionRenderController::beginBoxZoomInteraction(
   const auto physicalPos = ArtifactCore::Coordinates::toScreenPhysical(
       viewportPos, impl_->devicePixelRatio_);
   impl_->isBoxZooming_ = true;
-  impl_->boxZoomCropWindow_ = cropWindow;
   impl_->boxZoomStartViewportPos_ = physicalPos;
   impl_->boxZoomCurrentViewportPos_ = physicalPos;
   markRenderDirty();
@@ -511,18 +505,12 @@ bool CompositionRenderController::endBoxZoomInteraction() {
   }
   const auto startViewport = impl_->boxZoomStartViewportPos_;
   const auto endViewport = impl_->boxZoomCurrentViewportPos_;
-  const bool cropWindow = impl_->boxZoomCropWindow_;
   impl_->isBoxZooming_ = false;
   impl_->boxZoomStartViewportPos_ = {};
   impl_->boxZoomCurrentViewportPos_ = {};
   if (!impl_->renderer_) {
     markRenderDirty();
     return false;
-  }
-  // Crop window is reserved for a later milestone; do not mutate the view.
-  if (cropWindow) {
-    markRenderDirty();
-    return true;
   }
   // Mirror the rubber-band threshold so a jittery click does not zoom.
   const float zoom = std::max(0.001f, impl_->renderer_->getZoom());

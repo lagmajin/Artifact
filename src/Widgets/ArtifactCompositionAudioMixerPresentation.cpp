@@ -55,7 +55,6 @@ import Artifact.Layer.Abstract;
 import Artifact.Layer.Audio;
 import Artifact.Layer.Video;
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
 import Artifact.Service.Effect;
 import Artifact.Widgets.AudioMixerControls;
 import Artifact.Service.Project;

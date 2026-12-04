@@ -14,7 +14,7 @@
 export module Artifact.Widgets.Timeline;
 
 import Utils.Id;
-import Math.Interpolate;
+import Math.Interpolation.Types;
 import Animation.KeyframePatternGenerator;
 import Artifact.Timeline.KeyBinding;
 

@@ -15,7 +15,7 @@ import Color.LUT;
 import Color.ACES;
 import Color.ColorSpace;
 import Color.GamutConversion;
-import Artifact.Event.Types;
+import Artifact.Event.Color.Types;
 import Event.Bus;
 
 namespace Artifact {

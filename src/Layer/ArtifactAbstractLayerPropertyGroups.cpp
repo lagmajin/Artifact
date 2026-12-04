@@ -42,7 +42,7 @@ module Artifact.Layer.Abstract;
 
 import :Impl;
 import Memory.SharedPtr;
-import Utils;
+import Utils.Optional;
 import Layer.State;
 import Animation.Transform2D;
 import Animation.Dynamics;
@@ -85,7 +85,6 @@ import Property.Group;
 import Property.SerializationBridge;
 import Script.Expression.Evaluator;
 import Audio.Modulation.Router;
-import Artifact.Event.Types;
 import Event.Bus;
 import Artifact.Layer.RuntimeSupport;
 import Artifact.Layer.RuntimeRenderSupport;

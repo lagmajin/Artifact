@@ -336,10 +336,10 @@ import Thread.PreciseTicker;
 
 import Event.Bus;
 
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Math.Interpolate;
 
 import Undo.UndoManager;
-import Utils.String.UniString;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -348,7 +348,6 @@ import Math.Vec;
 
 import Color.Float;
 
-import Image;
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;
 
@@ -588,7 +587,7 @@ bool layerUsesContentGizmo(const ArtifactAbstractLayerPtr &layer);
 
 bool layerUsesProjectedFrameGizmo(const ArtifactAbstractLayerPtr &layer);
 
-enum class GizmoOwner { None, Text, Content, Transform2D, Transform3D };
+enum class GizmoOwner { None, Text, Content, Transform2D, Transform3D, OrbitParameter };
 
 // One surface decision for binding, drawing and picking. Camera availability
 // selects the transform representation, never the owner of text/content edits.
@@ -2461,6 +2460,18 @@ public:
   QHash<QString, MotionPathCacheEntry> motionPathCacheByLayer_;
 
   bool isDraggingMotionPathKeyframe_ = false;
+  struct OrbitParameterDrag {
+    QString path;
+    QPointF start;
+    QPointF unitsPerPixel;
+    double before = 0.0;
+    double value = 0.0;
+    double minimum = 0.0;
+    double maximum = 0.0;
+  };
+  OrbitParameterDrag orbitParameterDrag_;
+  bool beginOrbitParameterDrag(const ArtifactAbstractLayerPtr& layer,
+                               const QPointF& pointer, bool inclination);
 
   // A historical fixed-Plane frame is edited without moving the playhead.
   bool isDraggingPastPlaneFrame_ = false;
@@ -2881,14 +2892,20 @@ public:
 
   SelectionMode selectionMode_ = SelectionMode::Replace;
 
-  // P0-1 Box zoom/crop interaction state. Mutually exclusive with the
+  // P0-1 Box zoom interaction state. Mutually exclusive with the
   // rubber-band selection marquee. Only honors beginBoxZoomInteraction()
   // while usesSpatialViewportOrientation() or front orthographic are both
   // valid for navigation; the overlay stays visible until release/cancel.
   bool isBoxZooming_ = false;
-  bool boxZoomCropWindow_ = false;
   ArtifactCore::Coordinates::ScreenPhysicalPoint2 boxZoomStartViewportPos_{};
   ArtifactCore::Coordinates::ScreenPhysicalPoint2 boxZoomCurrentViewportPos_{};
+
+  // Project-guide drag. The whole set is snapshotted at begin so a single
+  // release commits one undo entry, and cancel can restore it verbatim.
+  bool projectGuideDragActive_ = false;
+  int projectGuideDragIndex_ = -1;
+  GuideOrientation projectGuideDragOrientation_ = GuideOrientation::Horizontal;
+  GuideSet projectGuideDragBefore_{};
 
   // P0-2 Tumble-pivot-under-cursor state. Camera layer parameters are not
   // touched: tumblePivotCanvasPos_ is fed into viewportOrientationViewMatrix

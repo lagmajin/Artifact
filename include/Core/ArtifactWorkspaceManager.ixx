@@ -5,7 +5,6 @@ module;
 
 export module Artifact.Workspace.Manager;
 
-import Widgets.ToolBar;
 
 export namespace Artifact {
 

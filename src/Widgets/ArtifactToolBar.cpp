@@ -31,12 +31,13 @@ module;
 #include <wobjectimpl.h>
 
 module Widgets.ToolBar;
-import Utils;
+
+import Utils.Path;
 import Icon.SvgToIcon;
 import Widgets.ToolOptionsBar;
 import Tool;
 import Artifact.Tool.Manager;
-import Artifact.Event.Types;
+import Artifact.Event.Workspace.Types;
 import Event.Bus;
 import Artifact.Service.Application;
 import Application.AppSettings;

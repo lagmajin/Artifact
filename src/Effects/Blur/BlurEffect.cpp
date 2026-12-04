@@ -124,7 +124,7 @@ static float linearToSrgb(const float value)
 static void convertBlurColorSpace(cv::Mat& image, const bool toLinear,
                                   const bool premultiplied)
 {
-    ArtifactCore::Parallel::ForPixels(0, image.rows, image.rows, image.cols, [&](int y) {
+    ArtifactCore::Parallel::ForPixels(0, image.rows, image.cols, image.rows, [&](int y) {
         auto* row = image.ptr<cv::Vec4f>(y);
         for (int x = 0; x < image.cols; ++x) {
             auto& pixel = row[x];

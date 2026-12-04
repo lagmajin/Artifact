@@ -13,7 +13,7 @@ module;
 export module Artifact.Timeline.KeyframeApplyCommands;
 
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Abstract.Utilities;
 import Event.Bus;

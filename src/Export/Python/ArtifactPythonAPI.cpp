@@ -27,7 +27,6 @@ import Artifact.Render.Queue.Service;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Composition.Abstract;
 import Artifact.Project.Settings;
-import Property;
 import Property.Group;
 import Property.Abstract;
 import Frame.Position;

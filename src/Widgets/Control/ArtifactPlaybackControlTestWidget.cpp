@@ -69,12 +69,13 @@
 
 module Artifact.Widgets.PlaybackControlTestWidget;
 
-import Utils;
+import Utils.Path;
+
 import Icon.SvgToIcon;
 import Frame.Range;
 import Playback.State;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
 import Widgets.StyleSurface;
 import Widgets.Utils.CSS;
 import Artifact.Application.Manager;

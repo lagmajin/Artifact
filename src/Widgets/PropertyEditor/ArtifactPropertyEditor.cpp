@@ -60,7 +60,6 @@ import Font.FreeFont;
 import Artifact.Widgets.FontPicker;
 import Artifact.Widgets.ObjectPicker;
 import Artifact.Widgets.RelativeSpinBox;
-import Artifact.Event.Types;
 import Artifact.Widgets.ExpressionCopilotWidget;
 import Artifact.Service.Playback;
 import Artifact.Service.Project;

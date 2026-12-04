@@ -47,7 +47,7 @@ import Frame.Range;
 import Artifact.Composition.InOutPoints;
 import Thread.PreciseTicker;
 import Artifact.Service.Playback;
-import Artifact.Playback.Engine;
+import Artifact.Playback.AudioDiagnostics;
 
 namespace Artifact {
 

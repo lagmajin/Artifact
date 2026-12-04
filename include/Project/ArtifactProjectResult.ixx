@@ -1,5 +1,6 @@
 module;
 #include <utility>
+#include <QString>
 
 export module Artifact.Project.Result;
 
@@ -17,6 +18,11 @@ enum eCreateProjectError {
   Failed
 };
 
+struct ArtifactProjectExporterResult {
+  bool success = false;
+  QString errorStage;
+  QString errorMessage;
+};
 struct CreateProjectResult {
   bool isSuccess = false;
   ArtifactCore::Status status{};

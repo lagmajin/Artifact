@@ -271,7 +271,7 @@ import UI.View.Orientation.Navigator;
 
 import Geometry.CameraGuide;
 
-import Math.Interpolate;
+import Math.Interpolation.Types;
 
 import Artifact.Tool.Manager;
 
@@ -336,10 +336,11 @@ import Thread.PreciseTicker;
 
 import Event.Bus;
 
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Math.Interpolation.Types;
 
 import Undo.UndoManager;
-import Utils.String.UniString;
+import Property.Abstract;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -349,7 +350,6 @@ import Math.Vec;
 
 import Color.Float;
 
-import Image;
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;
 
@@ -721,6 +721,54 @@ bool CompositionRenderController::setSelectedLayerMotionPathInterpolationAtCurre
 
 }
 
+bool CompositionRenderController::Impl::beginOrbitParameterDrag(
+    const ArtifactAbstractLayerPtr& layer, const QPointF& pointer, bool inclination) {
+  if (!layer->is3D() || layer->isLocked() || layer->isSelectionLocked() ||
+      !isLayerEffectivelyVisible(layer) || !layer->celestialOrbitSettings().enabled ||
+      gizmoSession_.owner != GizmoOwner::None || !previewPipeline_.composition()) return false;
+  const double fps = layer->compositionFrameRate();
+  if (!std::isfinite(fps) || fps <= 0.0) return false;
+  const auto time = ArtifactCore::RationalTime::fromSeconds(
+      previewPipeline_.composition()->framePosition().framePosition() / fps);
+  ArtifactAbstractLayer::CelestialOrbitLandmarks landmarks;
+  if (!layer->celestialOrbitMotionAt(time, &landmarks).enabled) return false;
+  const auto snapshot = layer->transform3D().snapshotAt(time);
+  const QVector3D base(snapshot.positionX, snapshot.positionY, snapshot.positionZ);
+  const auto parent = layer->parentLayer();
+  const QMatrix4x4 parentMatrix = parent ? parent->getGlobalTransform4x4At(time) : QMatrix4x4();
+  const auto view = viewportOrientationMatricesValid_ ? viewportOrientationViewForOverlay_
+      : gizmo3DCameraMatricesValid_ ? gizmo3DViewMatrix_ : renderer_->getViewMatrix();
+  const auto projection = viewportOrientationMatricesValid_ ? viewportOrientationProjectionForOverlay_
+      : gizmo3DCameraMatricesValid_ ? gizmo3DProjectionMatrix_ : renderer_->getProjectionMatrix();
+  const QRect viewport(0, 0, std::max(1, static_cast<int>(hostWidth_)),
+                      std::max(1, static_cast<int>(hostHeight_)));
+  const auto project = [&](const QVector3D& offset) {
+    return ViewportMath::projectToTopDown(parentMatrix.map(base + offset), view, projection, viewport);
+  };
+  const auto periapsis = project(landmarks.periapsisOffset);
+  if (!(periapsis.z() >= 0.0f && periapsis.z() <= 1.0f) ||
+      !(QLineF(pointer, periapsis.toPointF()).length() <= 12.0 * devicePixelRatio_)) return false;
+  const QString path = inclination ? QStringLiteral("orbit.inclination")
+                                   : QStringLiteral("orbit.semiMajorAxis");
+  const auto property = layer->getProperty(path);
+  if (!property || property->hasKeyFrames() || property->hasExpression() ||
+      property->hasEnvelopes() || property->hasExternalOverride()) return false;
+  bool valid = false;
+  const auto before = property->getValue().toDouble(&valid);
+  if (!valid || !std::isfinite(before)) return false;
+  QPointF unitsPerPixel(0.0, -0.25 / devicePixelRatio_);
+  if (!inclination) {
+    const auto axis = periapsis.toPointF() - project(landmarks.focusOffset).toPointF();
+    const double lengthSquared = QPointF::dotProduct(axis, axis);
+    if (before <= 0.0 || !std::isfinite(lengthSquared) || lengthSquared < 1.0) return false;
+    unitsPerPixel = axis * (before / lengthSquared);
+  }
+  orbitParameterDrag_ = {path, pointer, unitsPerPixel, before, before,
+                         inclination ? -90.0 : 0.0, inclination ? 90.0 : 100000.0};
+  beginGizmoSession(GizmoOwner::OrbitParameter, layer);
+  return true;
+}
+
 void CompositionRenderController::Impl::renderMotionPathOverlayForLayer(
     const ArtifactAbstractLayerPtr &layer, const ArtifactCompositionPtr &comp,
     int currentFrameNum, float zoom, float invZoom,
@@ -741,6 +789,63 @@ void CompositionRenderController::Impl::renderMotionPathOverlayForLayer(
   }
 
   const auto &t3d = layer->transform3D();
+  const auto orbitSettings = layer->celestialOrbitSettings();
+  if (layer->is3D() && orbitSettings.enabled) {
+    using Artifact::Detail::float3;
+    const double fps = comp->frameRate().framerate();
+    if (!std::isfinite(fps) || fps <= 0.0) return;
+    const double start = currentFrameNum / fps;
+    const auto currentTime = ArtifactCore::RationalTime::fromSeconds(start);
+    ArtifactAbstractLayer::CelestialOrbitLandmarks landmarks;
+    const auto motion = layer->celestialOrbitMotionAt(currentTime, &landmarks);
+    const auto snapshot = t3d.snapshotAt(currentTime);
+    const QVector3D base(snapshot.positionX, snapshot.positionY, snapshot.positionZ);
+    const auto parent = layer->parentLayer();
+    const QMatrix4x4 parentMatrix = parent
+        ? parent->getGlobalTransform4x4At(currentTime) : QMatrix4x4();
+    const auto focus = parentMatrix.map(base + landmarks.focusOffset);
+    const auto periapsis = parentMatrix.map(base + landmarks.periapsisOffset);
+    const float markerSize = std::max(1.0f, 3.0f * invZoom);
+    renderer_->drawGizmoCube(float3{focus.x(), focus.y(), focus.z()},
+                             markerSize, FloatColor{0.95f, 0.9f, 0.55f, 0.95f});
+    renderer_->drawGizmoCube(float3{periapsis.x(), periapsis.y(), periapsis.z()},
+                             markerSize, FloatColor{0.66f, 0.56f, 1.0f, 0.95f});
+    if (!motion.enabled || !std::isfinite(landmarks.periodSeconds) ||
+        landmarks.periodSeconds <= 0.0) return;
+    const auto pointAt = [&](double seconds) {
+      const auto time = ArtifactCore::RationalTime::fromSeconds(seconds);
+      return layer->getGlobalTransform4x4At(time).map(
+          QVector3D(t3d.anchorXAt(time), t3d.anchorYAt(time), t3d.anchorZAt(time)));
+    };
+    constexpr int segments = 48;
+    const FloatColor pathColor{0.42f, 0.76f, 1.0f, 0.92f};
+    const float thickness = std::max(1.0f, 1.5f * invZoom);
+    const auto first = pointAt(start);
+    QVector3D previous = first;
+    for (int index = 1; index <= segments; ++index) {
+      const auto point = pointAt(start + landmarks.periodSeconds * index / segments);
+      renderer_->drawGizmoLine(float3{previous.x(), previous.y(), previous.z()},
+                               float3{point.x(), point.y(), point.z()},
+                               pathColor, thickness);
+      if (index % 6 == 0) {
+        renderer_->drawGizmoCube(float3{point.x(), point.y(), point.z()},
+                                 std::max(1.0f, 2.5f * invZoom), pathColor);
+      }
+      previous = point;
+    }
+    const QVector3D direction =
+        (pointAt(start + landmarks.periodSeconds / 192.0) - first).normalized();
+    if (!direction.isNull()) {
+      const FloatColor directionColor{1.0f, 0.72f, 0.30f, 0.96f};
+      const QVector3D tip = first + direction * std::max(6.0f, 18.0f * invZoom);
+      renderer_->drawGizmoLine(float3{first.x(), first.y(), first.z()},
+                               float3{tip.x(), tip.y(), tip.z()},
+                               directionColor, thickness);
+      renderer_->drawGizmoCube(float3{tip.x(), tip.y(), tip.z()},
+                               std::max(1.0f, 3.0f * invZoom), directionColor);
+    }
+    return;
+  }
   const QString layerCacheKey = comp->id().toString() + QLatin1Char(':') +
                                 layer->id().toString();
   const int motionPathFps =

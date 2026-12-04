@@ -17,7 +17,8 @@ module Artifact.Timeline.KeyframeModel;
 
 import Event.Bus;
 import Artifact.Service.Project;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Math.Interpolate;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Abstract.Utilities;
 import Property.Abstract;

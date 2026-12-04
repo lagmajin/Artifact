@@ -15,7 +15,10 @@ module;
 module Artifact.Widgets.AnimationTimelineWidget;
 
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Project.Composition.Types;
+import Artifact.Event.Timeline.Playback.Types;
 import Artifact.Layer.Abstract;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Service.Project;

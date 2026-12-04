@@ -22,7 +22,7 @@ module;
 
 module Artifact.Widgets.FontPicker;
 
-import Artifact.Event.Types;
+import Artifact.Event.Color.Types;
 import Event.Bus;
 import Widgets.Utils.CSS;
 

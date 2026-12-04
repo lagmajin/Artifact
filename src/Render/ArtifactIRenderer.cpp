@@ -73,7 +73,6 @@ module;
 
 module Artifact.Render.IRenderer;
 
-import Graphics;
 import Graphics.Shader.Set;
 import Graphics.Shader.Compile.Task;
 import Graphics.Shader.Compute.HLSL.Blend;
@@ -2766,10 +2765,10 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
       materialRangeCache_.erase(cacheKey);
       renderer->clearMaterialRanges();
     }
-    // MeshRenderer owns texture loading and does not expose raw-view setters.
-    // Keep the primary material path as the single-material fallback; each
-    // multi-material range resolves its own map paths above.
+    // Keep the path-backed material as the fallback while allowing callers
+    // such as image layers to bind a processed runtime surface for this draw.
     renderer->setBaseColorTexture(material.baseColorTexture().toQString());
+    renderer->setBaseColorTextureView(baseColorTextureView);
     renderer->setBaseColorUvSet(material.baseColorUvSet());
     renderer->setPbrMapUvSets(
         material.metallicRoughnessUvSet(), material.occlusionTextureUvSet(),

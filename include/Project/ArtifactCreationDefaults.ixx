@@ -9,7 +9,6 @@ export module Artifact.Project.CreationDefaults;
 
 import Artifact.Composition.InitParams;
 import Artifact.Layer.InitParams;
-import Utils.String.UniString;
 import Utils.Optional;
 import Serialization.ISerializable;
 

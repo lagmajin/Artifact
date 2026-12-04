@@ -28,7 +28,7 @@ module Artifact.Widgets.DetachedTaskTray;
 
 import Core.ArtifactMath;
 import Widgets.Utils.CSS;
-import Artifact.Event.Types;
+import Artifact.Event.Workspace.Types;
 import Artifact.Service.DetachedTask;
 
 namespace Artifact {

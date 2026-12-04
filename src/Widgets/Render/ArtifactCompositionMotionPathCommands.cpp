@@ -12,7 +12,8 @@ module;
 export module Artifact.Widgets.CompositionMotionPathCommands;
 
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Math.Interpolation.Types;
 import Artifact.Layer.Abstract;
 import Animation.Transform3D;
 import Event.Bus;

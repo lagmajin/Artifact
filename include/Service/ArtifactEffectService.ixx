@@ -11,7 +11,6 @@ module;
 #include <QVariant>
 export module Artifact.Service.Effect;
 
-import Utils.String.UniString;
 import Artifact.Effect.Abstract;
 import Artifact.Effects.Manager;
 import Utils.Id;

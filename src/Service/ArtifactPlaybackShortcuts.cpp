@@ -51,7 +51,7 @@ import Artifact.Service.ActiveContext;
 import Artifact.Service.Playback;
 import Input.Operator;
 import Undo.UndoManager;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
 import Event.Bus;
 
 namespace Artifact {

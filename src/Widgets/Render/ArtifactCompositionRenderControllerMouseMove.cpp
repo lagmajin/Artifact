@@ -338,10 +338,10 @@ import Thread.PreciseTicker;
 
 import Event.Bus;
 
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
+import Math.Interpolate;
 
 import Undo.UndoManager;
-import Utils.String.UniString;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -350,7 +350,6 @@ import Math.Vec;
 
 import Color.Float;
 
-import Image;
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;
 
@@ -399,6 +398,11 @@ void CompositionRenderController::handleMouseMove(
     return;
   }
 
+  if (impl_ && impl_->projectGuideDragActive_) {
+    updateProjectGuideDrag(viewportPosLogical);
+    return;
+  }
+
 
   qCDebug(compositionViewLog)
 
@@ -416,6 +420,16 @@ void CompositionRenderController::handleMouseMove(
   const QPointF viewportPos =
       ArtifactCore::Coordinates::toQPointF(viewportPosLogical) *
       impl_->devicePixelRatio_;
+  if (!impl_->orbitParameterDrag_.path.isEmpty()) {
+    if (!impl_->gizmoSessionValid()) {
+      cancelGizmoInteraction();
+      return;
+    }
+    auto& drag = impl_->orbitParameterDrag_;
+    drag.value = std::clamp(drag.before + QPointF::dotProduct(
+        viewportPos - drag.start, drag.unitsPerPixel), drag.minimum, drag.maximum);
+    return;
+  }
   impl_->magnifierCursorViewportPos_ = screenPhysicalPoint(viewportPos);
   if (impl_->magnifierEnabled_) {
     impl_->invalidateOverlayComposite();

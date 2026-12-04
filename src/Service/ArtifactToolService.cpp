@@ -8,7 +8,6 @@ module Artifact.Tool.Service;
 
 import Tool;
 import Artifact.Tool.Manager;
-import Artifact.Event.Types;
 import Event.Bus;
 
 namespace Artifact {

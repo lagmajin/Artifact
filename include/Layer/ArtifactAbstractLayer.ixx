@@ -10,7 +10,6 @@ module;
 
 #include <qtypes.h>
 #include <wobjectdefs.h>
-#include <QHash>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -23,6 +22,7 @@ module;
 #include <QString>
 #include <QTransform>
 #include <QMatrix4x4>
+#include <QVector3D>
 #include <TextureView.h>
 #define DILIGENT_BASICMATH_DISABLE_HASH_SUPPORT
 #include <DiligentCore/Common/interface/BasicMath.hpp>
@@ -35,7 +35,6 @@ export import Artifact.Layer.Type;
 import Size;
 import Utils.Id;
 import Utils.Optional;
-import Utils.String.Like;
 import Utils.String.UniString;
 import Core.ArtifactString;
 import Memory.SharedPtr;
@@ -54,10 +53,8 @@ import Artifact.Layer.Matte;
 import Artifact.Layer.Component.System;
 import Artifact.Layer.Modifier;
 import Container.NamedVector;
-import Container.Debug;
 import Geometry.Fracture;
 import Physics.Collider2DEdit;
-import Layer.Matte;
 import Frame.Position;
 import Audio.Segment;
 import Audio.Modulation.Router;
@@ -207,11 +204,10 @@ using ArtifactLayerJsonFactory =
 void setArtifactLayerJsonFactory(ArtifactLayerJsonFactory factory);
 class LayerVariant {
 public:
-    LayerVariant(ArtifactAbstractLayer* parentLayer, const ArtifactCore::String& name)
-        : parentLayer_(parentLayer), name_(name) {}
+    LayerVariant(ArtifactAbstractLayer* parentLayer, const ArtifactCore::String& name);
 
-    ArtifactCore::String GetName() const { return name_; }
-    void SetName(const ArtifactCore::String& name) { name_ = name; }
+    ArtifactCore::String GetName() const;
+    void SetName(const ArtifactCore::String& name);
 
     VariantOverrideFlags overrideFlags_ = VariantOverrideFlags::None;
 
@@ -504,7 +500,15 @@ public:
     float spinDegrees = 0.0f;
     QMatrix4x4 orientation;
   };
+  struct CelestialOrbitLandmarks {
+    QVector3D focusOffset;
+    QVector3D periapsisOffset;
+    double periodSeconds = 0.0;
+  };
   CelestialOrbitMotion celestialOrbitMotionAt(const ArtifactCore::RationalTime& time) const;
+  CelestialOrbitMotion celestialOrbitMotionAt(
+      const ArtifactCore::RationalTime& time,
+      CelestialOrbitLandmarks* landmarks) const;
   /// Current Celestial Orbit parameters of this layer.
   LayerCelestialOrbitSettings celestialOrbitSettings() const;
   void setCelestialOrbitSettings(const LayerCelestialOrbitSettings& settings);

@@ -21,6 +21,7 @@ import Graphics.SurfaceColorContract;
 import Artifact.Effect.Abstract;
 import Artifact.Effect.ImplBase;
 import Artifact.Render.DiligentDeviceManager;
+import Core.Parallel;
 import Graphics.Compute;
 import Graphics.GPUcomputeContext;
 import Image.ImageF32x4RGBAWithCache;
@@ -1122,7 +1123,7 @@ void OpticalGlowEffect::apply(const ImageF32x4RGBAWithCache& src,
     const float knee = std::max(0.0001f, impl_->softKnee *
                                            std::max(threshold, 0.01f));
 
-    for (int y = 0; y < height; ++y) {
+    ArtifactCore::Parallel::ForPixels(0, height, width, height, [&](int y) {
         const cv::Vec4f* sourceRow = source.ptr<cv::Vec4f>(y);
         cv::Vec4f* highlightRow = highlights.ptr<cv::Vec4f>(y);
         for (int x = 0; x < width; ++x) {
@@ -1140,7 +1141,7 @@ void OpticalGlowEffect::apply(const ImageF32x4RGBAWithCache& src,
                                         pixel[1] * scale,
                                         pixel[2] * scale, 0.0f);
         }
-    }
+    });
 
     cv::Mat primary;
     cv::Mat afterglow;
@@ -1161,7 +1162,7 @@ void OpticalGlowEffect::apply(const ImageF32x4RGBAWithCache& src,
     const float warmR = 1.0f + impl_->warmth * 0.30f;
     const float warmG = 1.0f;
     const float warmB = 1.0f - impl_->warmth * 0.42f;
-    for (int y = 0; y < height; ++y) {
+    ArtifactCore::Parallel::ForPixels(0, height, width, height, [&](int y) {
         const cv::Vec4f* primaryRow = primary.ptr<cv::Vec4f>(y);
         const cv::Vec4f* afterRow = afterglow.ptr<cv::Vec4f>(y);
         const cv::Vec4f* streakRow = streak.ptr<cv::Vec4f>(y);
@@ -1181,7 +1182,7 @@ void OpticalGlowEffect::apply(const ImageF32x4RGBAWithCache& src,
             }
             destinationPixels[offset + 3] = sourcePixels[offset + 3];
         }
-    }
+    });
     result.setColorDescriptor(image.colorDescriptor());
     dst = ImageF32x4RGBAWithCache(result);
 }
@@ -1250,12 +1251,15 @@ public:
     int samples = 40;
     float threshold = 0.62f;
     float warmth = 0.14f;
+    // Reused highlight selection, one float4 per pixel. Keeping it here removes
+    // a full-frame allocation per frame.
+    std::vector<decltype(ArtifactCore::VolumetricShine::Settings{}.tint)> selection;
 };
 
 // Resident-path HLSL. Mirrors VolumetricShine::process over the threshold
 // selection: radial nearest-sample accumulation toward the source point,
-// then additive composite. The "-selectedHighlights" term in apply() cancels
-// the initial masked content, so the result is src + shine/samples*tint.
+// then additive composite. The CPU path accumulates that same shine directly
+// onto the source copy, so both sides produce src + shine/samples*tint.
 // Mapping: P0 sourceX, P1 sourceY, P2 rayLength, P3 intensity, P4 decay,
 // P5 samples, P6 threshold, P7 warmth. C++ (int) truncation is matched by
 // HLSL int() (both round toward zero).
@@ -1346,19 +1350,20 @@ void VolumetricShineEffect::apply(const ImageF32x4RGBAWithCache& src,
         return;
     }
     using ShinePixel = decltype(ArtifactCore::VolumetricShine::Settings{}.tint);
-    std::vector<ShinePixel> rays(image.totalPixels());
-    for (std::size_t pixel = 0; pixel < rays.size(); ++pixel) {
+    std::vector<ShinePixel>& selection = impl_->selection;
+    selection.resize(image.totalPixels());
+    ArtifactCore::Parallel::ForSize(0, selection.size(), selection.size(), [&](std::size_t pixel) {
         const std::size_t offset = pixel * 4u;
         const float luminance = source[offset] * 0.0722f +
             source[offset + 1] * 0.7152f + source[offset + 2] * 0.2126f;
-        const float selection = std::max(0.0f, luminance - impl_->threshold) /
-                                std::max(luminance, 0.0001f);
-        rays[pixel] = ShinePixel{
-            source[offset] * selection,
-            source[offset + 1] * selection,
-            source[offset + 2] * selection,
+        const float selectionFactor = std::max(0.0f, luminance - impl_->threshold) /
+                                      std::max(luminance, 0.0001f);
+        selection[pixel] = ShinePixel{
+            source[offset] * selectionFactor,
+            source[offset + 1] * selectionFactor,
+            source[offset + 2] * selectionFactor,
             source[offset + 3]};
-    }
+    });
     ArtifactCore::VolumetricShine::Settings settings;
     settings.sourcePos = {impl_->sourceX, impl_->sourceY};
     settings.rayLength = impl_->rayLength;
@@ -1367,19 +1372,10 @@ void VolumetricShineEffect::apply(const ImageF32x4RGBAWithCache& src,
     settings.samples = impl_->samples;
     settings.tint = {1.0f - impl_->warmth * 0.35f, 1.0f,
                      1.0f + impl_->warmth * 0.2f, 1.0f};
-    const auto selectedHighlights = rays;
-    ArtifactCore::VolumetricShine shine;
-    shine.process(rays.data(), width, height, settings);
 
     auto result = image.DeepCopy();
-    float* output = result.rgba32fData();
-    for (std::size_t pixel = 0; pixel < rays.size(); ++pixel) {
-        const std::size_t offset = pixel * 4u;
-        output[offset] = source[offset] + rays[pixel].x - selectedHighlights[pixel].x;
-        output[offset + 1] = source[offset + 1] + rays[pixel].y - selectedHighlights[pixel].y;
-        output[offset + 2] = source[offset + 2] + rays[pixel].z - selectedHighlights[pixel].z;
-        output[offset + 3] = source[offset + 3];
-    }
+    ArtifactCore::VolumetricShine shine;
+    shine.process(selection.data(), result.rgba32fData(), width, height, settings);
     result.setColorDescriptor(image.colorDescriptor());
     dst = ImageF32x4RGBAWithCache(result);
 }
@@ -1565,7 +1561,7 @@ void GlintStarFilterEffect::apply(const ImageF32x4RGBAWithCache& src,
     const float* source = image.rgba32fData();
     if (!source || width <= 0 || height <= 0) { dst = src; return; }
     cv::Mat highlights = cv::Mat::zeros(height, width, CV_32FC3);
-    for (int y = 0; y < height; ++y) {
+    ArtifactCore::Parallel::ForPixels(0, height, width, height, [&](int y) {
         cv::Vec3f* row = highlights.ptr<cv::Vec3f>(y);
         for (int x = 0; x < width; ++x) {
             const std::size_t offset = (static_cast<std::size_t>(y) * width + x) * 4u;
@@ -1576,7 +1572,7 @@ void GlintStarFilterEffect::apply(const ImageF32x4RGBAWithCache& src,
             row[x] = {source[offset] * select, source[offset + 1] * select,
                       source[offset + 2] * select};
         }
-    }
+    });
     cv::Mat accumulation = cv::Mat::zeros(height, width, CV_32FC3);
     const int rayCount = std::clamp(impl_->rays, 2, 12);
     const cv::Point2f center(width * 0.5f, height * 0.5f);
@@ -1598,7 +1594,7 @@ void GlintStarFilterEffect::apply(const ImageF32x4RGBAWithCache& src,
         accumulation += restored * (impl_->intensity / rayCount);
     }
     auto result = image.DeepCopy(); float* output = result.rgba32fData();
-    for (int y = 0; y < height; ++y) {
+    ArtifactCore::Parallel::ForPixels(0, height, width, height, [&](int y) {
         const cv::Vec3f* row = accumulation.ptr<cv::Vec3f>(y);
         for (int x = 0; x < width; ++x) {
             const std::size_t offset = (static_cast<std::size_t>(y) * width + x) * 4u;
@@ -1607,7 +1603,7 @@ void GlintStarFilterEffect::apply(const ImageF32x4RGBAWithCache& src,
             output[offset + 2] = source[offset + 2] + row[x][2] * (1.0f - impl_->chromatic * 0.15f);
             output[offset + 3] = source[offset + 3];
         }
-    }
+    });
     result.setColorDescriptor(image.colorDescriptor()); dst = ImageF32x4RGBAWithCache(result);
 }
 

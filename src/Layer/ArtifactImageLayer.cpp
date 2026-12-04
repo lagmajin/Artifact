@@ -11,6 +11,7 @@ module;
 #include <QDebug>
 #include <QUuid>
 #include <QImage>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -19,8 +20,12 @@ module;
 #include <QTransform>
 #include <QPolygonF>
 #include <QPainter>
+#include <QVector2D>
+#include <QVector>
+#include <QVector3D>
 #include <QRect>
 #include <QRectF>
+#include <QSize>
 #include <QSizeF>
 #include <QFont>
 #include <QFutureWatcher>
@@ -69,6 +74,7 @@ import Artifact.Layer.SourceCrop;
 import Time.Rational;
 import Core.Diagnostics.FallbackPolicy;
 import Graphics.SurfaceColorContract;
+import Color.GamutConversion;
 import Image.ImageF32x4_RGBA;
 import Memory.SharedPtr;
 import Memory.SharedPtr;
@@ -983,11 +989,272 @@ QImage makeMissingImagePlaceholder(const QSize& size = QSize(256, 256), const QS
     return placeholder;
 }
 
+bool loadDepthMapImage(const QString& path, ArtifactCore::DepthMap& output)
+{
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    if (!reader.canRead()) {
+        return false;
+    }
+    const QSize sourceSize = reader.size();
+    if (!hasSupportedImageDimensions(sourceSize.width(), sourceSize.height())) {
+        return false;
+    }
+    QImage source = reader.read();
+    if (source.isNull() ||
+        !hasSupportedImageDimensions(source.width(), source.height())) {
+        return false;
+    }
+
+    const bool preserve16Bit =
+        source.depth() == 16 || source.depth() > 32;
+    const QImage grayscale = source.convertToFormat(
+        preserve16Bit ? QImage::Format_Grayscale16
+                      : QImage::Format_Grayscale8);
+    if (grayscale.isNull()) {
+        return false;
+    }
+    source = QImage();
+
+    ArtifactCore::DepthMap depthMap;
+    depthMap.resize(grayscale.width(), grayscale.height());
+    for (int y = 0; y < grayscale.height(); ++y) {
+        if (preserve16Bit) {
+            const auto* row = reinterpret_cast<const quint16*>(
+                grayscale.constScanLine(y));
+            for (int x = 0; x < grayscale.width(); ++x) {
+                depthMap.setValue(
+                    x, y, static_cast<float>(row[x]) / 65535.0f);
+            }
+        } else {
+            const auto* row = grayscale.constScanLine(y);
+            for (int x = 0; x < grayscale.width(); ++x) {
+                depthMap.setValue(
+                    x, y, static_cast<float>(row[x]) / 255.0f);
+            }
+        }
+    }
+    output = std::move(depthMap);
+    return true;
+}
+
+QRectF depthMeshSourceUvRect(const SourceCropDrawLayout& cropLayout,
+                             const QSize& sourceSize)
+{
+    if (!cropLayout.cropped || sourceSize.width() <= 0 ||
+        sourceSize.height() <= 0) {
+        return QRectF(0.0, 0.0, 1.0, 1.0);
+    }
+
+    const QRect& sourceRect = cropLayout.sourcePixelRect;
+    return QRectF(static_cast<qreal>(sourceRect.x()) / sourceSize.width(),
+                  static_cast<qreal>(sourceRect.y()) / sourceSize.height(),
+                  static_cast<qreal>(sourceRect.width()) / sourceSize.width(),
+                  static_cast<qreal>(sourceRect.height()) / sourceSize.height());
+}
+
+void updateDepthDisplacementMeshLayout(
+    ArtifactCore::Mesh& mesh,
+    const ArtifactCore::DepthMap& depthMap,
+    const ArtifactCore::DepthMeshOptions& options,
+    const QRectF& outputLocalRect,
+    const QRectF& sourceUvRect,
+    QVector<QVector3D>& normalScratch)
+{
+    const int columns = std::clamp(options.columns, 2, 256);
+    const int rows = std::clamp(options.rows, 2, 256);
+    const int expectedVertexCount = columns * rows;
+    if (depthMap.isEmpty() || mesh.vertexCount() != expectedVertexCount ||
+        !outputLocalRect.isValid() || outputLocalRect.width() <= 0.0 ||
+        outputLocalRect.height() <= 0.0) {
+        return;
+    }
+
+    auto& attributes = mesh.vertexAttributes();
+    auto positions = attributes.get<QVector3D>("position");
+    auto uvs = attributes.get<QVector2D>("uv");
+    if (!positions || positions->size() != expectedVertexCount) {
+        return;
+    }
+    if (!uvs || uvs->size() != expectedVertexCount) {
+        uvs = attributes.add<QVector2D>("uv");
+        if (!uvs || uvs->size() != expectedVertexCount) {
+            return;
+        }
+    }
+
+    const float rectX = static_cast<float>(outputLocalRect.x());
+    const float rectY = static_cast<float>(outputLocalRect.y());
+    const float rectWidth = static_cast<float>(outputLocalRect.width());
+    const float rectHeight = static_cast<float>(outputLocalRect.height());
+    const float uvX = static_cast<float>(sourceUvRect.x());
+    const float uvY = static_cast<float>(sourceUvRect.y());
+    const float uvWidth = static_cast<float>(sourceUvRect.width());
+    const float uvHeight = static_cast<float>(sourceUvRect.height());
+    for (int y = 0; y < rows; ++y) {
+        const float v = static_cast<float>(y) / static_cast<float>(rows - 1);
+        const float sourceV = std::clamp(uvY + v * uvHeight, 0.0f, 1.0f);
+        for (int x = 0; x < columns; ++x) {
+            const float u = static_cast<float>(x) /
+                            static_cast<float>(columns - 1);
+            const float sourceU = std::clamp(uvX + u * uvWidth, 0.0f, 1.0f);
+            const int index = y * columns + x;
+            const float sampledHeight =
+                depthMap.sampleBilinear(sourceU, sourceV) * options.depthScale;
+            const float displacedHeight = options.invertDepth
+                ? -sampledHeight : sampledHeight;
+            (*positions)[index] = QVector3D(
+                rectX + u * rectWidth, rectY + v * rectHeight,
+                std::isfinite(displacedHeight) ? displacedHeight : 0.0f);
+            (*uvs)[index] = QVector2D(sourceU, sourceV);
+        }
+    }
+
+    auto normals = attributes.get<QVector3D>("normal");
+    if (!normals || normals->size() != expectedVertexCount) {
+        normals = attributes.add<QVector3D>("normal");
+        if (!normals || normals->size() != expectedVertexCount) {
+            mesh.updateBounds();
+            return;
+        }
+    }
+    if (normalScratch.size() != expectedVertexCount) {
+        normalScratch.resize(expectedVertexCount);
+    }
+    std::fill(normalScratch.begin(), normalScratch.end(), QVector3D());
+    for (int polygonIndex = 0; polygonIndex < mesh.polygonCount();
+         ++polygonIndex) {
+        const QVector<int>& polygon = mesh.polygonVertices(polygonIndex);
+        if (polygon.size() < 3) {
+            continue;
+        }
+        const int first = polygon[0];
+        if (first < 0 || first >= expectedVertexCount) {
+            continue;
+        }
+        for (int triangleIndex = 1;
+             triangleIndex + 1 < polygon.size(); ++triangleIndex) {
+            const int second = polygon[triangleIndex];
+            const int third = polygon[triangleIndex + 1];
+            if (second < 0 || second >= expectedVertexCount ||
+                third < 0 || third >= expectedVertexCount) {
+                continue;
+            }
+            const QVector3D faceNormal = QVector3D::crossProduct(
+                (*positions)[second] - (*positions)[first],
+                (*positions)[third] - (*positions)[first]);
+            const float lengthSquared = faceNormal.lengthSquared();
+            if (!(lengthSquared > 1.0e-12f) ||
+                !std::isfinite(lengthSquared)) {
+                continue;
+            }
+            normalScratch[first] += faceNormal;
+            normalScratch[second] += faceNormal;
+            normalScratch[third] += faceNormal;
+        }
+    }
+    for (int index = 0; index < expectedVertexCount; ++index) {
+        const float lengthSquared = normalScratch[index].lengthSquared();
+        (*normals)[index] = lengthSquared > 1.0e-12f &&
+                                    std::isfinite(lengthSquared)
+            ? normalScratch[index] / std::sqrt(lengthSquared)
+            : QVector3D(0.0f, 0.0f, 1.0f);
+    }
+    mesh.updateBounds();
+}
+
+ArtifactCore::Gamut imageBufferGamut(
+    const ArtifactCore::SurfaceColorDescriptor& descriptor)
+{
+    using ArtifactCore::Gamut;
+    switch (descriptor.primaries) {
+    case ArtifactCore::SurfaceColorPrimaries::DisplayP3_D65:
+        return Gamut::DisplayP3;
+    case ArtifactCore::SurfaceColorPrimaries::Rec2020_D65:
+        return Gamut::Rec2020;
+    case ArtifactCore::SurfaceColorPrimaries::ACES_AP0:
+        return Gamut::ACES_AP0;
+    case ArtifactCore::SurfaceColorPrimaries::ACES_AP1:
+        return Gamut::ACES_AP1;
+    case ArtifactCore::SurfaceColorPrimaries::Unknown:
+    case ArtifactCore::SurfaceColorPrimaries::SRGB_Rec709_D65:
+    default:
+        return Gamut::Rec709;
+    }
+}
+
+ArtifactCore::DepthMap depthMapFromImageBuffer(
+    const ArtifactCore::ImageF32x4_RGBA& image)
+{
+    ArtifactCore::DepthMap depthMap;
+    if (image.isEmpty()) {
+        return depthMap;
+    }
+    depthMap.resize(image.width(), image.height());
+    const float* pixels = image.rgba32fData();
+    if (!pixels) {
+        depthMap.clear();
+        return depthMap;
+    }
+    const auto descriptor = image.colorDescriptor();
+    const bool premultiplied =
+        descriptor.alphaMode == ArtifactCore::SurfaceAlphaMode::Premultiplied;
+    const auto toRec709 = ArtifactCore::ColorGamutConversion::getConversionMatrix(
+        imageBufferGamut(descriptor), ArtifactCore::Gamut::Rec709);
+    const std::size_t pixelCount =
+        static_cast<std::size_t>(image.width()) *
+        static_cast<std::size_t>(image.height());
+    for (std::size_t index = 0; index < pixelCount; ++index) {
+        const float* pixel = pixels + index * 4u; // canonical BGRA backing
+        const float alpha = std::isfinite(pixel[3])
+            ? std::clamp(pixel[3], 0.0f, 1.0f) : 0.0f;
+        const float unpremultiply = premultiplied && alpha > 1.0e-6f
+            ? 1.0f / alpha : 1.0f;
+        const float encodedRed = premultiplied && alpha <= 1.0e-6f
+            ? 0.0f : pixel[2] * unpremultiply;
+        const float encodedGreen = premultiplied && alpha <= 1.0e-6f
+            ? 0.0f : pixel[1] * unpremultiply;
+        const float encodedBlue = premultiplied && alpha <= 1.0e-6f
+            ? 0.0f : pixel[0] * unpremultiply;
+        const auto decode = [&](float encoded) {
+            const float finiteValue = std::isfinite(encoded) ? encoded : 0.0f;
+            return descriptor.transferKnown
+                ? ArtifactCore::ColorTransferFunction::decode(
+                      finiteValue, descriptor.transfer)
+                : finiteValue;
+        };
+        const float red = decode(encodedRed);
+        const float green = decode(encodedGreen);
+        const float blue = decode(encodedBlue);
+        float rec709Red = 0.0f;
+        float rec709Green = 0.0f;
+        float rec709Blue = 0.0f;
+        ArtifactCore::ColorGamutConversion::multiply(
+            toRec709, red, green, blue,
+            rec709Red, rec709Green, rec709Blue);
+        const float luminance = rec709Red * 0.2126f +
+                                rec709Green * 0.7152f +
+                                rec709Blue * 0.0722f;
+        depthMap.setValue(static_cast<int>(index % image.width()),
+                          static_cast<int>(index / image.width()),
+                          std::isfinite(luminance)
+                              ? std::clamp(luminance, 0.0f, 1.0f)
+                              : 0.0f);
+    }
+    return depthMap;
+}
+
 }
 
 class ArtifactImageLayer::Impl {
 public:
-    Impl() = default;
+    Impl()
+    {
+        depthMeshMaterial_.setAlphaMode(
+            ArtifactCore::MaterialAlphaMode::Blended);
+        depthMeshPathMaterial_.setAlphaMode(
+            ArtifactCore::MaterialAlphaMode::Blended);
+    }
     ~Impl() = default;
 
     void resetCacheBuffer() const {
@@ -1046,9 +1313,47 @@ public:
     mutable QImage cacheBufferCroppedImage_;
     ArtifactCore::DepthMap depthMap_;
     ArtifactCore::Mesh depthMesh_;
-    ArtifactCore::DepthMeshOptions depthMeshOptions_;
+    // Sized on mesh rebuild and reused when animated Source Reframe changes.
+    QVector<QVector3D> depthMeshNormalScratch_;
+    std::uint64_t depthMeshSourceCropRevision_ = 0;
+    bool depthMeshSourceCropRevisionInitialized_ = false;
+    ArtifactCore::DepthMeshOptions depthMeshOptions_ = [] {
+        ArtifactCore::DepthMeshOptions options;
+        options.depthScale = 200.0f;
+        return options;
+    }();
+    ArtifactCore::Material depthMeshMaterial_ =
+        ArtifactCore::Material::makeDefault();
+    ArtifactCore::Material depthMeshPathMaterial_ =
+        ArtifactCore::Material::makeDefault();
+    QString depthMeshPathMaterialPath_;
+    QUuid depthMeshCacheKeyId_;
+    QString depthMeshCacheKey_;
+    bool depthMeshCacheKeyInitialized_ = false;
     QString depthMapPath_;
+    QUuid depthMapSourceAssetId_;
+    bool depthMapUsesSourceImage_ = false;
     bool depthEnabled_ = false;
+
+    void refreshDepthMeshCacheKey(const QUuid& layerId)
+    {
+        if (depthMeshCacheKeyInitialized_ &&
+            depthMeshCacheKeyId_ == layerId) {
+            return;
+        }
+        depthMeshCacheKeyInitialized_ = true;
+        depthMeshCacheKeyId_ = layerId;
+        depthMeshCacheKey_ =
+            QStringLiteral("depth-image:%1").arg(layerId.toString());
+    }
+    void clearDepthMeshData()
+    {
+        depthMap_.clear();
+        depthMesh_ = {};
+        depthMeshNormalScratch_.clear();
+        depthMeshSourceCropRevision_ = 0;
+        depthMeshSourceCropRevisionInitialized_ = false;
+    }
     QString inputColorSpace_;
     QString inputTransferFunction_;
     // [Fix 1] バックグラウンド先読み用
@@ -1435,6 +1740,7 @@ W_OBJECT_IMPL(ArtifactImageLayer)
 
 ArtifactImageLayer::ArtifactImageLayer() : impl_(new Impl()) {
     setBuiltinLayerSourceComponentType(QStringLiteral("source-image"));
+    impl_->refreshDepthMeshCacheKey(id());
     QObject::connect(&impl_->prefetchWatcher_, &QFutureWatcher<Impl::PrefetchResult>::finished, this, [this]() {
         if (!impl_) {
             return;
@@ -1453,8 +1759,11 @@ ArtifactImageLayer::ArtifactImageLayer() : impl_(new Impl()) {
             std::lock_guard<std::mutex> lock(impl_->sequenceStateMutex_);
             shouldAdopt = !impl_->prefetchDone_;
         }
-        if (shouldAdopt) {
-            (void)impl_->adoptPrefetchResult(result);
+        const bool adopted = shouldAdopt &&
+            impl_->adoptPrefetchResult(result);
+        if (decoded && adopted && impl_->depthEnabled_ &&
+            impl_->depthMapUsesSourceImage_) {
+            setDepthMapFromSourceImage();
         }
         bool hasCache = false;
         int cacheWidth = 0;
@@ -1479,6 +1788,8 @@ ArtifactImageLayer::~ArtifactImageLayer() {
     // exiting, so releasing the source is unnecessary and unsafe.
     if (!QCoreApplication::closingDown()) {
         ArtifactCore::AssetManager::instance().releaseSource(impl_->sourceAssetId_);
+        ArtifactCore::AssetManager::instance().releaseSource(
+            impl_->depthMapSourceAssetId_);
     }
     delete impl_;
 }
@@ -1500,7 +1811,8 @@ bool ArtifactImageLayer::loadFromPath(const QString& path)
                                   !impl_->sourceAssetId_.isNull() ||
                                   impl_->hasImage_ || impl_->cache_ ||
                                   impl_->cacheBuffer_ ||
-                                  !impl_->sequencePaths_.isEmpty();
+                                  !impl_->sequencePaths_.isEmpty() ||
+                                  impl_->depthMapUsesSourceImage_;
         ArtifactCore::AssetManager::instance().releaseSource(
             impl_->sourceAssetId_);
         impl_->sourceAssetId_ = QUuid();
@@ -1519,6 +1831,9 @@ bool ArtifactImageLayer::loadFromPath(const QString& path)
         impl_->width_ = 0;
         impl_->height_ = 0;
         setSourceSize(Size_2D(0, 0));
+        if (impl_->depthMapUsesSourceImage_) {
+            impl_->clearDepthMeshData();
+        }
         if (stateChanged) {
             setDirty(LayerDirtyFlag::Source);
             Q_EMIT changed();
@@ -1547,6 +1862,13 @@ bool ArtifactImageLayer::loadFromPath(const QString& path)
         impl_->width_ = impl_->cache_->width();
         impl_->height_ = impl_->cache_->height();
         setSourceSize(Size_2D(impl_->width_, impl_->height_));
+        if (impl_->depthEnabled_) {
+            if (impl_->depthMapUsesSourceImage_) {
+                setDepthMapFromSourceImage();
+            } else if (!impl_->depthMap_.isEmpty()) {
+                rebuildDepthMesh();
+            }
+        }
         ArtifactCore::FallbackTracker::instance()->record(
             ArtifactCore::FallbackCategory::Image,
             ArtifactCore::FallbackAction::Fallback,
@@ -1612,6 +1934,15 @@ bool ArtifactImageLayer::loadFromPath(const QString& path)
     impl_->width_ = spec.width;
     impl_->height_ = spec.height;
     setSourceSize(Size_2D(spec.width, spec.height));
+    if (isImageSequence() && impl_->depthEnabled_) {
+        impl_->depthEnabled_ = false;
+        setIs3D(false);
+        setDirty(LayerDirtyFlag::Property);
+    } else if (impl_->depthEnabled_ && impl_->depthMapUsesSourceImage_) {
+        setDepthMapFromSourceImage();
+    } else if (!impl_->depthMap_.isEmpty()) {
+        rebuildDepthMesh();
+    }
 
     // [Fix 1] OIIO 経由でバックグラウンド先読みし、初回 draw() 呼び出し時の
     // メインスレッドブロックを排除する
@@ -1933,7 +2264,10 @@ QJsonObject ArtifactImageLayer::toJson() const
     obj["image.height"] = std::clamp(impl_->height_, 0, kMaxImageDimension);
     obj["image.sourceMetadata"] = impl_->sourceMetadata_.toJson();
     obj["image.depthMapPath"] = impl_->depthMapPath_;
+    obj["image.depthMapSourceAssetId"] =
+        impl_->depthMapSourceAssetId_.toString(QUuid::WithoutBraces);
     obj["image.depthMeshEnabled"] = impl_->depthEnabled_;
+    obj["image.depthMeshUsesSourceImage"] = impl_->depthMapUsesSourceImage_;
     obj["image.depthMeshColumns"] = impl_->depthMeshOptions_.columns;
     obj["image.depthMeshRows"] = impl_->depthMeshOptions_.rows;
     obj["image.depthMeshWidth"] = impl_->depthMeshOptions_.width;
@@ -1967,6 +2301,7 @@ QJsonObject ArtifactImageLayer::toJson() const
 void ArtifactImageLayer::fromJsonProperties(const QJsonObject& obj)
 {
     ArtifactAbstract2DLayer::fromJsonProperties(obj);
+    impl_->refreshDepthMeshCacheKey(id());
     ++impl_->prefetchGeneration_;
     // シーケンス情報は sourcePath 読み込みより先に復元する
     // （loadFromPath がシーケンス外パスでフィールドを解消するため）
@@ -1975,6 +2310,13 @@ void ArtifactImageLayer::fromJsonProperties(const QJsonObject& obj)
     impl_->sequenceSource_.reset();
     impl_->sequenceCachedIndex_ = -1;
     impl_->sourceMetadata_ = {};
+    impl_->depthMap_.clear();
+    impl_->depthMesh_ = {};
+    impl_->depthEnabled_ = false;
+    ArtifactCore::AssetManager::instance().releaseSource(
+        impl_->depthMapSourceAssetId_);
+    impl_->depthMapSourceAssetId_ = QUuid();
+    impl_->depthMapUsesSourceImage_ = false;
     impl_->cache_.reset();
     impl_->resetCacheBuffer();
     const int serializedSubimage = obj.value(QStringLiteral("image.psdSubimageIndex")).toInt(-1);
@@ -2026,10 +2368,33 @@ void ArtifactImageLayer::fromJsonProperties(const QJsonObject& obj)
     }
     impl_->depthMapPath_ = obj.value(QStringLiteral("image.depthMapPath"))
                                .toString().trimmed().left(32768);
+    const QUuid serializedDepthMapSourceId(
+        obj.value(QStringLiteral("image.depthMapSourceAssetId")).toString());
+    if (!serializedDepthMapSourceId.isNull()) {
+        const auto depthAssetInfo =
+            ArtifactCore::AssetDatabase::instance().getAssetInfo(
+                serializedDepthMapSourceId);
+        if (depthAssetInfo.id == serializedDepthMapSourceId &&
+            depthAssetInfo.type == ArtifactCore::AssetType::Image &&
+            ArtifactCore::AssetManager::instance().acquireExistingSource(
+                serializedDepthMapSourceId)) {
+            impl_->depthMapSourceAssetId_ = serializedDepthMapSourceId;
+            if (!depthAssetInfo.absolutePath.trimmed().isEmpty() &&
+                QFileInfo(depthAssetInfo.absolutePath).isFile()) {
+                impl_->depthMapPath_ =
+                    QDir::cleanPath(depthAssetInfo.absolutePath);
+            }
+        }
+    }
+    impl_->depthMapUsesSourceImage_ =
+        obj.contains(QStringLiteral("image.depthMeshUsesSourceImage"))
+            ? obj.value(QStringLiteral("image.depthMeshUsesSourceImage")).toBool(false)
+            : (!impl_->depthMapPath_.isEmpty() &&
+               impl_->depthMapPath_ == sourcePath);
     impl_->depthMeshOptions_.columns = std::clamp(
-        obj.value(QStringLiteral("image.depthMeshColumns")).toInt(64), 2, 512);
+        obj.value(QStringLiteral("image.depthMeshColumns")).toInt(64), 2, 256);
     impl_->depthMeshOptions_.rows = std::clamp(
-        obj.value(QStringLiteral("image.depthMeshRows")).toInt(64), 2, 512);
+        obj.value(QStringLiteral("image.depthMeshRows")).toInt(64), 2, 256);
     impl_->depthMeshOptions_.width = std::clamp(
         static_cast<float>(obj.value(QStringLiteral("image.depthMeshWidth")).toDouble(1.0)),
         0.001f, 100000.0f);
@@ -2037,7 +2402,7 @@ void ArtifactImageLayer::fromJsonProperties(const QJsonObject& obj)
         static_cast<float>(obj.value(QStringLiteral("image.depthMeshHeight")).toDouble(1.0)),
         0.001f, 100000.0f);
     impl_->depthMeshOptions_.depthScale = std::clamp(
-        static_cast<float>(obj.value(QStringLiteral("image.depthMeshDepthScale")).toDouble(0.25)),
+        static_cast<float>(obj.value(QStringLiteral("image.depthMeshDepthScale")).toDouble(200.0)),
         -100000.0f, 100000.0f);
     impl_->depthMeshOptions_.invertDepth = obj.value(QStringLiteral("image.depthMeshInvert")).toBool(false);
     const QString inputColorSpace =
@@ -2145,9 +2510,31 @@ void ArtifactImageLayer::fromJsonProperties(const QJsonObject& obj)
             localizeSourceIdentity();
         }
     }
-    if (obj.value(QStringLiteral("image.depthMeshEnabled")).toBool(false) &&
-        !impl_->depthMapPath_.isEmpty()) {
-        setDepthMapPath(impl_->depthMapPath_);
+    if (obj.value(QStringLiteral("image.depthMeshEnabled")).toBool(false)) {
+        const bool restoredDepthMap = impl_->depthMapUsesSourceImage_
+            ? setDepthMapFromSourceImage()
+            : (!impl_->depthMapPath_.isEmpty() &&
+               setDepthMapPath(impl_->depthMapPath_));
+        if (!restoredDepthMap) {
+            const bool awaitingImageDecode = impl_->depthMapUsesSourceImage_ &&
+                !isImageSequence() && !impl_->sourcePath_.trimmed().isEmpty();
+            if (awaitingImageDecode) {
+                impl_->depthEnabled_ = true;
+                setIs3D(true);
+            } else if (!impl_->depthMapPath_.trimmed().isEmpty() &&
+                       !impl_->depthMapUsesSourceImage_) {
+                // Keep a missing external map reference visible for relink.
+                // Do not silently replace its terrain with source luminance.
+                impl_->depthEnabled_ = false;
+                setIs3D(false);
+            } else {
+                // A pathless in-memory DepthMap cannot be reconstructed from
+                // project data. Keep the source choice explicit instead of
+                // silently changing the terrain to image luminance.
+                impl_->depthEnabled_ = false;
+                setIs3D(false);
+            }
+        }
     }
 }
 
@@ -2212,6 +2599,68 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactImageLayer::getLayerPropertyGro
     }
 
     groups.push_back(imageGroup);
+
+    ArtifactCore::PropertyGroup depthGroup(QStringLiteral("Depth Displacement"));
+    auto depthEnabledProperty = makeProp(
+        QStringLiteral("image.depthMeshEnabled"),
+        ArtifactCore::PropertyType::Boolean,
+        impl_->depthEnabled_, -250);
+    depthEnabledProperty->setDisplayLabel(QStringLiteral("Enabled"));
+    depthEnabledProperty->setTooltip(QStringLiteral(
+        "Displace this image into a 3D surface. If no depth map is selected, "
+        "the still image luminance drives the terrain. Image sequences are "
+        "not supported."));
+    depthGroup.addProperty(depthEnabledProperty);
+
+    auto depthMapPathProperty = makeProp(
+        QStringLiteral("image.depthMapPath"),
+        ArtifactCore::PropertyType::String,
+        impl_->depthMapUsesSourceImage_ ? QString{} : impl_->depthMapPath_,
+        -249);
+    depthMapPathProperty->setDisplayLabel(QStringLiteral("Depth Map"));
+    depthMapPathProperty->setTooltip(QStringLiteral(
+        "Optional image path. Leave empty to use this image's luminance; "
+        "white has greater height than black. Invert Depth reverses the result. "
+        "If the selected map is missing, its path is kept and displacement "
+        "stays disabled until it is relinked."));
+    depthGroup.addProperty(depthMapPathProperty);
+
+    auto depthScaleProperty = makeProp(
+        QStringLiteral("image.depthMeshDepthScale"),
+        ArtifactCore::PropertyType::Float,
+        impl_->depthMeshOptions_.depthScale, -248);
+    depthScaleProperty->setDisplayLabel(QStringLiteral("Depth Amount"));
+    depthScaleProperty->setUnit(QStringLiteral("scene units"));
+    depthScaleProperty->setHardRange(-100000.0, 100000.0);
+    depthScaleProperty->setSoftRange(-1000.0, 1000.0);
+    depthScaleProperty->setStep(1.0);
+    depthGroup.addProperty(depthScaleProperty);
+
+    auto depthColumnsProperty = makeProp(
+        QStringLiteral("image.depthMeshColumns"),
+        ArtifactCore::PropertyType::Integer,
+        impl_->depthMeshOptions_.columns, -247);
+    depthColumnsProperty->setDisplayLabel(QStringLiteral("Mesh Columns"));
+    depthColumnsProperty->setHardRange(2, 256);
+    depthColumnsProperty->setSoftRange(16, 256);
+    depthGroup.addProperty(depthColumnsProperty);
+
+    auto depthRowsProperty = makeProp(
+        QStringLiteral("image.depthMeshRows"),
+        ArtifactCore::PropertyType::Integer,
+        impl_->depthMeshOptions_.rows, -246);
+    depthRowsProperty->setDisplayLabel(QStringLiteral("Mesh Rows"));
+    depthRowsProperty->setHardRange(2, 256);
+    depthRowsProperty->setSoftRange(16, 256);
+    depthGroup.addProperty(depthRowsProperty);
+
+    auto depthInvertProperty = makeProp(
+        QStringLiteral("image.depthMeshInvert"),
+        ArtifactCore::PropertyType::Boolean,
+        impl_->depthMeshOptions_.invertDepth, -245);
+    depthInvertProperty->setDisplayLabel(QStringLiteral("Invert Depth"));
+    depthGroup.addProperty(depthInvertProperty);
+    groups.push_back(depthGroup);
 
     ArtifactCore::PropertyGroup sourceCropGroup(QStringLiteral("Source Reframe"));
     auto enabledProp = makeProp(QStringLiteral("sourceCrop.enabled"),
@@ -2366,6 +2815,38 @@ bool ArtifactImageLayer::setLayerPropertyValue(const QString& propertyPath, cons
     }
     if (propertyPath == QStringLiteral("image.fitToLayer")) {
         setFitToLayer(value.toBool());
+        return true;
+    }
+    if (propertyPath == QStringLiteral("image.depthMeshEnabled")) {
+        return setDepthDisplacementEnabled(value.toBool());
+    }
+    if (propertyPath == QStringLiteral("image.depthMapPath")) {
+        const QString requestedPath = value.toString().trimmed().left(32768);
+        if (requestedPath.isEmpty()) {
+            return setDepthMapFromSourceImage();
+        }
+        return setDepthMapPath(requestedPath);
+    }
+    if (propertyPath == QStringLiteral("image.depthMeshDepthScale") ||
+        propertyPath == QStringLiteral("image.depthMeshColumns") ||
+        propertyPath == QStringLiteral("image.depthMeshRows") ||
+        propertyPath == QStringLiteral("image.depthMeshInvert")) {
+        auto options = impl_->depthMeshOptions_;
+        if (propertyPath == QStringLiteral("image.depthMeshDepthScale")) {
+            const double amount = value.toDouble();
+            if (!std::isfinite(amount)) {
+                return false;
+            }
+            options.depthScale = static_cast<float>(
+                std::clamp(amount, -100000.0, 100000.0));
+        } else if (propertyPath == QStringLiteral("image.depthMeshColumns")) {
+            options.columns = std::clamp(value.toInt(), 2, 256);
+        } else if (propertyPath == QStringLiteral("image.depthMeshRows")) {
+            options.rows = std::clamp(value.toInt(), 2, 256);
+        } else {
+            options.invertDepth = value.toBool();
+        }
+        setDepthMeshOptions(options);
         return true;
     }
     if (propertyPath == QStringLiteral("image.inputColorSpace") ||
@@ -2596,7 +3077,23 @@ void ArtifactImageLayer::refreshAnimatedSourceCrop()
 
 void ArtifactImageLayer::draw(ArtifactIRenderer* renderer)
 {
+    draw(renderer, opacity(), nullptr);
+}
+
+void ArtifactImageLayer::draw(ArtifactIRenderer* renderer,
+                              const float opacityOverride)
+{
+    draw(renderer, opacityOverride, nullptr);
+}
+
+void ArtifactImageLayer::draw(
+    ArtifactIRenderer* renderer, const float opacityOverride,
+    Diligent::ITextureView* baseColorTextureOverride)
+{
     if (!renderer) return;
+    const float drawOpacity = std::isfinite(opacityOverride)
+        ? std::clamp(opacityOverride, 0.0f, 1.0f)
+        : 0.0f;
 
     refreshSequenceFrameForCurrentTime();
 
@@ -2616,18 +3113,89 @@ void ArtifactImageLayer::draw(ArtifactIRenderer* renderer)
     const bool useCrop = cropLayout.cropped;
     const QMatrix4x4 baseTransform = getGlobalTransform4x4();
 
-    // Depth-enabled file-backed images use the existing 3D mesh renderer.
-    // In-memory/sequence sources continue through the regular sprite path
-    // until a GPU texture-view material overload is available.
-    if (impl_->depthEnabled_ && impl_->depthMesh_.vertexCount() > 0 &&
-        !impl_->sourcePath_.isEmpty()) {
-        ArtifactCore::Material material = ArtifactCore::Material::makeDefault();
-        material.setBaseColorTexture(
-            ArtifactCore::UniString::fromQString(impl_->sourcePath_));
-        renderer->drawMesh(QStringLiteral("depth-image:%1").arg(id().toString()),
-                           impl_->depthMesh_, material, baseTransform,
-                           opacity(), 3, nullptr);
-        return;
+    if (impl_->depthEnabled_ && impl_->depthMesh_.vertexCount() > 0) {
+        const QMatrix4x4 depthTransform =
+            baseTransform * cropLayout.localTransform;
+        const std::uint64_t cropRevision = impl_->sourceCrop_.revision();
+        if (!impl_->depthMeshSourceCropRevisionInitialized_ ||
+            impl_->depthMeshSourceCropRevision_ != cropRevision) {
+            const QSize sourceImageSize(size.width, size.height);
+            QRectF outputLocalRect = cropLayout.outputLocalRect;
+            if (!outputLocalRect.isValid() || outputLocalRect.width() <= 0.0 ||
+                outputLocalRect.height() <= 0.0) {
+                outputLocalRect = localBounds();
+            }
+            auto meshOptions = impl_->depthMeshOptions_;
+            meshOptions.width = static_cast<float>(outputLocalRect.width());
+            meshOptions.height = static_cast<float>(outputLocalRect.height());
+            updateDepthDisplacementMeshLayout(
+                impl_->depthMesh_, impl_->depthMap_, meshOptions,
+                outputLocalRect,
+                depthMeshSourceUvRect(cropLayout, sourceImageSize),
+                impl_->depthMeshNormalScratch_);
+            impl_->depthMeshSourceCropRevision_ = cropRevision;
+            impl_->depthMeshSourceCropRevisionInitialized_ = true;
+        }
+        const auto drawDepthMesh = [&](const ArtifactCore::Material& material,
+                                       Diligent::ITextureView* sourceTexture) {
+            for (const auto& lensPass : twoPointFiveDRenderPasses(depthTransform)) {
+                drawWithClonerEffect(
+                    this, lensPass.transform,
+                    [renderer, this, &material, sourceTexture, drawOpacity,
+                     lensOpacity = lensPass.opacity]
+                    (const QMatrix4x4& transform, float weight) {
+                        renderer->drawMesh(
+                            impl_->depthMeshCacheKey_, impl_->depthMesh_,
+                            material, transform,
+                            drawOpacity * weight * lensOpacity, 3, nullptr,
+                            sourceTexture);
+                    });
+            }
+            drawFractureOverlay(renderer, baseTransform,
+                                QSizeF(size.width, size.height), drawOpacity,
+                                sourceTexture);
+        };
+
+        if (baseColorTextureOverride) {
+            drawDepthMesh(impl_->depthMeshMaterial_,
+                          baseColorTextureOverride);
+            return;
+        }
+
+        const ArtifactCore::ImageF32x4_RGBA& imageBuffer =
+            currentFrameBuffer();
+        if (!imageBuffer.isEmpty()) {
+            const bool hasStableSourceIdentity =
+                !hasTemporarySourceOverride();
+            const QUuid textureSourceId = hasStableSourceIdentity
+                ? sourceAssetId() : QUuid{};
+            const quint64 textureSourceVersion = hasStableSourceIdentity
+                ? sourceVersion() : 0;
+            const qint64 textureFrameContentKey =
+                hasStableSourceIdentity && isImageSequence()
+                    ? sequenceCachedFrameContentKey() : 0;
+            Diligent::ITextureView* sourceTexture = renderer->textureForImage(
+                imageBuffer, textureSourceId, textureSourceVersion,
+                textureFrameContentKey);
+            if (sourceTexture) {
+                drawDepthMesh(impl_->depthMeshMaterial_, sourceTexture);
+                return;
+            }
+        }
+
+        // Fall back to the file-backed image material when the runtime source
+        // buffer could not produce a shader-resource view.
+        if (!impl_->sourcePath_.isEmpty() &&
+            !impl_->sourceAssetId_.isNull() && !isImageSequence() &&
+            !hasTemporarySourceOverride()) {
+            if (impl_->depthMeshPathMaterialPath_ != impl_->sourcePath_) {
+                impl_->depthMeshPathMaterialPath_ = impl_->sourcePath_;
+                impl_->depthMeshPathMaterial_.setBaseColorTexture(
+                    ArtifactCore::UniString::fromQString(impl_->sourcePath_));
+            }
+            drawDepthMesh(impl_->depthMeshPathMaterial_, nullptr);
+            return;
+        }
     }
 
     if (hasCurrentFrameBuffer()) {
@@ -2653,7 +3221,8 @@ void ArtifactImageLayer::draw(ArtifactIRenderer* renderer)
         const QMatrix4x4 cropTransform = baseTransform * cropLayout.localTransform;
         for (const auto& lensPass : twoPointFiveDRenderPasses(cropTransform)) {
             drawWithClonerEffect(this, lensPass.transform,
-                [renderer, &buffer, sourceTexture, drawRect, uvRect, this, lensOpacity = lensPass.opacity](const QMatrix4x4& transform, float weight) {
+                [renderer, &buffer, sourceTexture, drawRect, uvRect, this,
+                 drawOpacity, lensOpacity = lensPass.opacity](const QMatrix4x4& transform, float weight) {
                     if (sourceTexture) {
                         renderer->drawSpriteTransformed(
                             static_cast<float>(drawRect.x()),
@@ -2661,7 +3230,7 @@ void ArtifactImageLayer::draw(ArtifactIRenderer* renderer)
                             static_cast<float>(drawRect.width()),
                             static_cast<float>(drawRect.height()),
                             transform, sourceTexture,
-                            this->opacity() * weight * lensOpacity, uvRect);
+                            drawOpacity * weight * lensOpacity, uvRect);
                         return;
                     }
                     renderer->drawSpriteTransformed(
@@ -2669,11 +3238,11 @@ void ArtifactImageLayer::draw(ArtifactIRenderer* renderer)
                         static_cast<float>(drawRect.y()),
                         static_cast<float>(drawRect.width()),
                         static_cast<float>(drawRect.height()),
-                        transform, buffer, this->opacity() * weight * lensOpacity, uvRect);
+                        transform, buffer, drawOpacity * weight * lensOpacity, uvRect);
                 });
         }
         drawFractureOverlay(renderer, baseTransform,
-                            QSizeF(size.width, size.height), opacity(),
+                            QSizeF(size.width, size.height), drawOpacity,
                             sourceTexture ? sourceTexture
                                           : renderer->textureForImage(buffer));
         return;
@@ -2697,18 +3266,19 @@ void ArtifactImageLayer::draw(ArtifactIRenderer* renderer)
 
     for (const auto& lensPass : twoPointFiveDRenderPasses(cropTransform)) {
         drawWithClonerEffect(this, lensPass.transform,
-            [renderer, img, drawRect, uvRect, this, lensOpacity = lensPass.opacity](const QMatrix4x4& transform, float weight) {
+            [renderer, img, drawRect, uvRect, this, drawOpacity,
+             lensOpacity = lensPass.opacity](const QMatrix4x4& transform, float weight) {
                 renderer->drawSpriteTransformed(
                     static_cast<float>(drawRect.x()),
                     static_cast<float>(drawRect.y()),
                     static_cast<float>(drawRect.width()),
                     static_cast<float>(drawRect.height()),
-                    transform, img, this->opacity() * weight * lensOpacity, uvRect);
+                    transform, img, drawOpacity * weight * lensOpacity, uvRect);
             });
     }
 
     drawFractureOverlay(renderer, baseTransform, QSizeF(size.width, size.height),
-                        opacity(), renderer->textureForImage(img));
+                        drawOpacity, renderer->textureForImage(img));
 }
 
 QImage ArtifactImageLayer::toQImage() const
@@ -2978,6 +3548,9 @@ void ArtifactImageLayer::setFromQImage(const QImage& image)
         impl_->width_ = 0;
         impl_->height_ = 0;
         setSourceSize(Size_2D(0, 0));
+        if (impl_->depthMapUsesSourceImage_) {
+            impl_->clearDepthMeshData();
+        }
         setDirty(LayerDirtyFlag::Source);
         Q_EMIT changed();
         return;
@@ -2999,6 +3572,11 @@ void ArtifactImageLayer::setFromQImage(const QImage& image)
 
     setSourceSize(Size_2D(image.width(), image.height()));
     impl_->sourceCrop_.clampToSource(QSizeF(image.width(), image.height()));
+    if (impl_->depthEnabled_ && impl_->depthMapUsesSourceImage_) {
+        setDepthMapFromSourceImage();
+    } else if (!impl_->depthMap_.isEmpty()) {
+        rebuildDepthMesh();
+    }
     setDirty(LayerDirtyFlag::Source);
     Q_EMIT changed();
 }
@@ -3038,6 +3616,9 @@ void ArtifactImageLayer::setFromImageBuffer(
         impl_->width_ = 0;
         impl_->height_ = 0;
         setSourceSize(Size_2D(0, 0));
+        if (impl_->depthMapUsesSourceImage_) {
+            impl_->clearDepthMeshData();
+        }
     } else {
         impl_->width_ = image.width();
         impl_->height_ = image.height();
@@ -3053,6 +3634,11 @@ void ArtifactImageLayer::setFromImageBuffer(
             QStringLiteral("B"), QStringLiteral("A")};
         setSourceSize(Size_2D(impl_->width_, impl_->height_));
         impl_->sourceCrop_.clampToSource(QSizeF(impl_->width_, impl_->height_));
+        if (impl_->depthEnabled_ && impl_->depthMapUsesSourceImage_) {
+            setDepthMapFromSourceImage();
+        } else if (!impl_->depthMap_.isEmpty()) {
+            rebuildDepthMesh();
+        }
     }
     setDirty(LayerDirtyFlag::Source);
     Q_EMIT changed();
@@ -3060,14 +3646,20 @@ void ArtifactImageLayer::setFromImageBuffer(
 
 void ArtifactImageLayer::setDepthMap(const ArtifactCore::DepthMap& depthMap)
 {
+    if (isImageSequence()) {
+        return;
+    }
     if (depthMap.isEmpty()) {
         clearDepthMap();
         return;
     }
+    ArtifactCore::AssetManager::instance().releaseSource(
+        impl_->depthMapSourceAssetId_);
+    impl_->depthMapSourceAssetId_ = QUuid();
     impl_->depthMap_ = depthMap;
     impl_->depthMapPath_.clear();
-    impl_->depthMesh_ = ArtifactCore::DepthMeshGenerator::generate(
-        impl_->depthMap_, impl_->depthMeshOptions_);
+    impl_->depthMapUsesSourceImage_ = false;
+    rebuildDepthMesh();
     impl_->depthEnabled_ = true;
     setIs3D(true);
     setDirty(LayerDirtyFlag::Property);
@@ -3076,20 +3668,157 @@ void ArtifactImageLayer::setDepthMap(const ArtifactCore::DepthMap& depthMap)
 
 bool ArtifactImageLayer::setDepthMapPath(const QString& path)
 {
-    const QString normalizedPath = path.trimmed().left(32768);
-    ArtifactCore::DepthMap depthMap;
-    if (normalizedPath.isEmpty() || !depthMap.load(normalizedPath)) {
+    if (isImageSequence()) {
         return false;
     }
+    const QString normalizedPath = path.trimmed().left(32768);
+    if (!impl_->sourcePath_.isEmpty() &&
+        normalizedPath == impl_->sourcePath_) {
+        return setDepthMapFromSourceImage();
+    }
+    ArtifactCore::DepthMap depthMap;
+    if (normalizedPath.isEmpty() ||
+        !loadDepthMapImage(normalizedPath, depthMap)) {
+        return false;
+    }
+    const bool usesSourceImage =
+        !impl_->sourcePath_.isEmpty() && normalizedPath == impl_->sourcePath_;
+    QUuid nextSourceAssetId;
+    if (!usesSourceImage) {
+        nextSourceAssetId = ArtifactCore::AssetManager::instance().acquireSource(
+            normalizedPath, ArtifactCore::AssetType::Image);
+        if (nextSourceAssetId.isNull()) {
+            return false;
+        }
+    }
+    ArtifactCore::AssetManager::instance().releaseSource(
+        impl_->depthMapSourceAssetId_);
+    impl_->depthMapSourceAssetId_ = nextSourceAssetId;
     impl_->depthMapPath_ = normalizedPath;
+    impl_->depthMapUsesSourceImage_ = usesSourceImage;
     impl_->depthMap_ = std::move(depthMap);
-    impl_->depthMesh_ = ArtifactCore::DepthMeshGenerator::generate(
-        impl_->depthMap_, impl_->depthMeshOptions_);
+    rebuildDepthMesh();
     impl_->depthEnabled_ = true;
     setIs3D(true);
     setDirty(LayerDirtyFlag::Property);
     Q_EMIT changed();
     return true;
+}
+
+bool ArtifactImageLayer::setDepthMapFromSourceImage()
+{
+    if (isImageSequence()) {
+        return false;
+    }
+
+    if ((!impl_->cacheBuffer_ || impl_->cacheBuffer_->isEmpty()) &&
+        impl_->prefetchDone_) {
+        (void)currentFrameBuffer();
+    }
+    if (impl_->cacheBuffer_ && !impl_->cacheBuffer_->isEmpty()) {
+        ArtifactCore::DepthMap depthMap =
+            depthMapFromImageBuffer(*impl_->cacheBuffer_);
+        if (!depthMap.isEmpty()) {
+            ArtifactCore::AssetManager::instance().releaseSource(
+                impl_->depthMapSourceAssetId_);
+            impl_->depthMapSourceAssetId_ = QUuid();
+            impl_->depthMap_ = std::move(depthMap);
+            impl_->depthMapPath_ = impl_->sourcePath_;
+            impl_->depthMapUsesSourceImage_ = true;
+            rebuildDepthMesh();
+            impl_->depthEnabled_ = true;
+            setIs3D(true);
+            setDirty(LayerDirtyFlag::Property);
+            Q_EMIT changed();
+            return true;
+        }
+    }
+
+    if (!impl_->sourcePath_.trimmed().isEmpty() && !impl_->prefetchDone_) {
+        ArtifactCore::AssetManager::instance().releaseSource(
+            impl_->depthMapSourceAssetId_);
+        impl_->depthMapSourceAssetId_ = QUuid();
+        impl_->depthMapUsesSourceImage_ = true;
+        impl_->clearDepthMeshData();
+        impl_->depthMapPath_ = impl_->sourcePath_;
+        impl_->depthEnabled_ = true;
+        setIs3D(true);
+        setDirty(LayerDirtyFlag::Property);
+        Q_EMIT changed();
+        return true;
+    }
+    if (impl_->depthMapUsesSourceImage_) {
+        impl_->clearDepthMeshData();
+    }
+    return false;
+}
+
+bool ArtifactImageLayer::setDepthDisplacementEnabled(const bool enabled)
+{
+    if (!enabled) {
+        if (!impl_->depthEnabled_) {
+            return true;
+        }
+        impl_->depthEnabled_ = false;
+        setIs3D(false);
+        setDirty(LayerDirtyFlag::Property);
+        Q_EMIT changed();
+        return true;
+    }
+    if (isImageSequence()) {
+        return false;
+    }
+    if (impl_->depthEnabled_) {
+        return true;
+    }
+    if (impl_->depthMapUsesSourceImage_) {
+        return setDepthMapFromSourceImage();
+    }
+    if (impl_->depthMap_.isEmpty()) {
+        if (!impl_->depthMapPath_.trimmed().isEmpty() &&
+            !impl_->depthMapUsesSourceImage_) {
+            return setDepthMapPath(impl_->depthMapPath_);
+        }
+        return setDepthMapFromSourceImage();
+    }
+    impl_->depthEnabled_ = true;
+    setIs3D(true);
+    setDirty(LayerDirtyFlag::Property);
+    Q_EMIT changed();
+    return true;
+}
+
+void ArtifactImageLayer::rebuildDepthMesh()
+{
+    impl_->refreshDepthMeshCacheKey(id());
+    if (impl_->depthMap_.isEmpty()) {
+        impl_->depthMesh_ = {};
+        impl_->depthMeshNormalScratch_.clear();
+        impl_->depthMeshSourceCropRevision_ = impl_->sourceCrop_.revision();
+        impl_->depthMeshSourceCropRevisionInitialized_ = true;
+        return;
+    }
+    const SourceCropDrawLayout cropLayout = sourceCropDrawLayout();
+    const auto size = sourceSize();
+    const QSize sourceImageSize(size.width, size.height);
+    QRectF outputLocalRect = cropLayout.outputLocalRect;
+    if (!outputLocalRect.isValid() || outputLocalRect.width() <= 0.0 ||
+        outputLocalRect.height() <= 0.0) {
+        outputLocalRect = localBounds();
+    }
+    auto meshOptions = impl_->depthMeshOptions_;
+    meshOptions.width = static_cast<float>(outputLocalRect.width());
+    meshOptions.height = static_cast<float>(outputLocalRect.height());
+    ArtifactCore::Mesh depthMesh = ArtifactCore::DepthMeshGenerator::generate(
+        impl_->depthMap_, meshOptions);
+    QVector<QVector3D> normalScratch;
+    updateDepthDisplacementMeshLayout(
+        depthMesh, impl_->depthMap_, meshOptions, outputLocalRect,
+        depthMeshSourceUvRect(cropLayout, sourceImageSize), normalScratch);
+    impl_->depthMesh_ = std::move(depthMesh);
+    impl_->depthMeshNormalScratch_ = std::move(normalScratch);
+    impl_->depthMeshSourceCropRevision_ = impl_->sourceCrop_.revision();
+    impl_->depthMeshSourceCropRevisionInitialized_ = true;
 }
 
 QString ArtifactImageLayer::depthMapPath() const
@@ -3099,10 +3828,17 @@ QString ArtifactImageLayer::depthMapPath() const
 
 void ArtifactImageLayer::clearDepthMap()
 {
-    if (!impl_->depthEnabled_ && impl_->depthMap_.isEmpty()) return;
-    impl_->depthMap_ = {};
-    impl_->depthMesh_ = {};
+    if (!impl_->depthEnabled_ && impl_->depthMap_.isEmpty() &&
+        impl_->depthMapPath_.isEmpty() &&
+        impl_->depthMapSourceAssetId_.isNull()) {
+        return;
+    }
+    ArtifactCore::AssetManager::instance().releaseSource(
+        impl_->depthMapSourceAssetId_);
+    impl_->depthMapSourceAssetId_ = QUuid();
+    impl_->clearDepthMeshData();
     impl_->depthMapPath_.clear();
+    impl_->depthMapUsesSourceImage_ = false;
     impl_->depthEnabled_ = false;
     setIs3D(false);
     setDirty(LayerDirtyFlag::Property);
@@ -3122,13 +3858,40 @@ const ArtifactCore::Mesh& ArtifactImageLayer::depthMesh() const
 void ArtifactImageLayer::setDepthMeshOptions(
     const ArtifactCore::DepthMeshOptions& options)
 {
+    const auto previousOptions = impl_->depthMeshOptions_;
     impl_->depthMeshOptions_ = options;
-    if (hasDepthMap()) {
-        impl_->depthMesh_ = ArtifactCore::DepthMeshGenerator::generate(
-            impl_->depthMap_, impl_->depthMeshOptions_);
-        setDirty(LayerDirtyFlag::Property);
-        Q_EMIT changed();
+    impl_->depthMeshOptions_.columns =
+        std::clamp(impl_->depthMeshOptions_.columns, 2, 256);
+    impl_->depthMeshOptions_.rows =
+        std::clamp(impl_->depthMeshOptions_.rows, 2, 256);
+    if (!std::isfinite(impl_->depthMeshOptions_.depthScale)) {
+        impl_->depthMeshOptions_.depthScale = 200.0f;
     }
+    impl_->depthMeshOptions_.depthScale =
+        std::clamp(impl_->depthMeshOptions_.depthScale, -100000.0f, 100000.0f);
+    if (!std::isfinite(impl_->depthMeshOptions_.width) ||
+        impl_->depthMeshOptions_.width <= 0.0f) {
+        impl_->depthMeshOptions_.width = 1.0f;
+    }
+    if (!std::isfinite(impl_->depthMeshOptions_.height) ||
+        impl_->depthMeshOptions_.height <= 0.0f) {
+        impl_->depthMeshOptions_.height = 1.0f;
+    }
+    const bool optionsChanged =
+        previousOptions.columns != impl_->depthMeshOptions_.columns ||
+        previousOptions.rows != impl_->depthMeshOptions_.rows ||
+        previousOptions.width != impl_->depthMeshOptions_.width ||
+        previousOptions.height != impl_->depthMeshOptions_.height ||
+        previousOptions.depthScale != impl_->depthMeshOptions_.depthScale ||
+        previousOptions.invertDepth != impl_->depthMeshOptions_.invertDepth;
+    if (!optionsChanged) {
+        return;
+    }
+    if (!impl_->depthMap_.isEmpty()) {
+        rebuildDepthMesh();
+    }
+    setDirty(LayerDirtyFlag::Property);
+    Q_EMIT changed();
 }
 
 ArtifactCore::DepthMeshOptions ArtifactImageLayer::depthMeshOptions() const
@@ -3149,6 +3912,10 @@ bool ArtifactImageLayer::applySegmentationMask(
     impl_->cache_ = ArtifactCore::makeShared<QImage>(processed->toQImage());
     impl_->hasImage_ = true;
     setDirty(LayerDirtyFlag::Source);
+    if (impl_->depthEnabled_ && impl_->depthMapUsesSourceImage_ &&
+        setDepthMapFromSourceImage()) {
+        return true;
+    }
     Q_EMIT changed();
     return true;
 }
@@ -3159,6 +3926,9 @@ void ArtifactImageLayer::setFitToLayer(bool fit)
         return;
     }
     impl_->fitToLayer_ = fit;
+    if (!impl_->depthMap_.isEmpty()) {
+        rebuildDepthMesh();
+    }
     setDirty(LayerDirtyFlag::Property);
     Q_EMIT changed();
 }

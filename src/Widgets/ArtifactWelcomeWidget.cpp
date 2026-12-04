@@ -18,7 +18,8 @@ module Artifact.Widgets.Welcome;
 
 import Widgets.Utils.CSS;
 import Application.AppSettings;
-import Artifact.Event.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
 import Event.Bus;
 
 namespace Artifact {

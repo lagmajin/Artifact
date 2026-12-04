@@ -28,7 +28,7 @@ import Widget.CurveEditor;
 import Artifact.Timeline.ScrubBar;
 import Artifact.Timeline.NavigatorWidget;
 import Artifact.Timeline.TrackPainterView;
-import Artifact.Event.Types;
+import Artifact.Event.Timeline.Playback.Types;
 import Event.Bus;
 import Frame.Position;
 

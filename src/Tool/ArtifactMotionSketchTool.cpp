@@ -13,7 +13,7 @@ module Artifact.Tool.MotionSketchTool;
 
 import Artifact.Layer.Abstract;
 import Artifact.Composition.Abstract;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 import Artifact.Layers.Selection.Manager;
 import Event.Bus;
 import Property.Abstract;

@@ -100,7 +100,7 @@ public:
             return v;
         };
         const cv::Vec3f* glowData = glow.ptr<cv::Vec3f>(0);
-        ArtifactCore::Parallel::ForPixels(0, glow.rows, glow.rows, glow.cols, [&](int y) {
+        ArtifactCore::Parallel::ForPixels(0, glow.rows, glow.cols, glow.rows, [&](int y) {
             const float* xRow = mapX.ptr<float>(y);
             const float* yRow = mapY.ptr<float>(y);
             cv::Vec3f* output = flowedGlow.ptr<cv::Vec3f>(y);

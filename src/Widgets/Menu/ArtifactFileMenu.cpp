@@ -31,7 +31,7 @@ module Artifact.Menu.File;
 import File.TypeDetector;
 import Artifact.Project.Manager;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Project.State.Types;
 import Artifact.Project.Packager;
 import Artifact.Project.Statistics;
 import Artifact.Composition.InitParams;

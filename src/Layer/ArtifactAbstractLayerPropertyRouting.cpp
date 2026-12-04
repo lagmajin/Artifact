@@ -50,7 +50,7 @@ import Core.ArtifactArray;
 import Asset.Manager;
 import AssetType;
 import Memory.SharedPtr;
-import Utils;
+import Utils.Id;
 import Layer.State;
 import Animation.Transform2D;
 import Animation.Dynamics;
@@ -93,7 +93,6 @@ import Property.Group;
 import Property.SerializationBridge;
 import Script.Expression.Evaluator;
 import Audio.Modulation.Router;
-import Artifact.Event.Types;
 import Event.Bus;
 import Artifact.Layer.RuntimeSupport;
 import Artifact.Layer.RuntimeRenderSupport;
@@ -346,6 +345,12 @@ void ArtifactAbstractLayer::setCelestialOrbitSettings(
 
 ArtifactAbstractLayer::CelestialOrbitMotion
 ArtifactAbstractLayer::celestialOrbitMotionAt(const RationalTime& time) const {
+  return celestialOrbitMotionAt(time, nullptr);
+}
+
+ArtifactAbstractLayer::CelestialOrbitMotion
+ArtifactAbstractLayer::celestialOrbitMotionAt(
+    const RationalTime& time, CelestialOrbitLandmarks* landmarks) const {
   CelestialOrbitMotion state;
   const LayerCelestialOrbitSettings& settings = impl_->celestialOrbit_;
   if (!settings.enabled) {
@@ -397,9 +402,21 @@ ArtifactAbstractLayer::celestialOrbitMotionAt(const RationalTime& time) const {
 
   // The orbit centre offsets the whole path, so a layer can orbit around a
   // point other than its own origin.
-  state.positionX = orbit.positionX + animatedFloat(9, settings.centerX);
-  state.positionY = orbit.positionY + animatedFloat(10, settings.centerY);
-  state.positionZ = orbit.positionZ + animatedFloat(11, settings.centerZ);
+  const float centerX = animatedFloat(9, settings.centerX);
+  const float centerY = animatedFloat(10, settings.centerY);
+  const float centerZ = animatedFloat(11, settings.centerZ);
+  state.positionX = orbit.positionX + centerX;
+  state.positionY = orbit.positionY + centerY;
+  state.positionZ = orbit.positionZ + centerZ;
+  if (landmarks) {
+    landmarks->focusOffset = QVector3D(centerX, centerY, centerZ);
+    auto periapsisElements = elements;
+    periapsisElements.phaseDegrees = 0.0;
+    const auto periapsis = ArtifactCore::evaluateCelestialOrbit(periapsisElements, 0.0);
+    landmarks->periapsisOffset = landmarks->focusOffset +
+        QVector3D(periapsis.positionX, periapsis.positionY, periapsis.positionZ);
+    landmarks->periodSeconds = elements.periodSeconds;
+  }
   state.spinDegrees = orbit.spinDegrees;
 
   if (settings.orientToVelocity) {

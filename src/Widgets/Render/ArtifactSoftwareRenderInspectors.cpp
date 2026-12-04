@@ -57,7 +57,10 @@ import Artifact.Mask.Path;
 import Artifact.Mask.LayerMask;
 import Layer.Blend;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
 import Memory.SharedPtr;
 
 namespace Artifact {

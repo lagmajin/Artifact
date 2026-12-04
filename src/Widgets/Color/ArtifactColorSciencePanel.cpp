@@ -73,7 +73,7 @@ import Color.LUT;
 import Artifact.Color.Palette;
 import Artifact.Color.OCIOManager;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Color.Types;
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
 import Artifact.Render.IRenderer;

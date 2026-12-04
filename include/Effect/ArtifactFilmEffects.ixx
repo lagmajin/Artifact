@@ -3,36 +3,8 @@
 #pragma warning(disable: 4348)  // redeclaration of default parameter
 #pragma warning(disable: 4679)  // could not import symbol
 #pragma warning(disable: 2382)  // redefinition; different exception specifications (std::ranges)
-#include <random>
 #include <memory>
-#include <iostream>
 #include <vector>
-#include <string>
-#include <map>
-#include <unordered_map>
-#include <set>
-#include <unordered_set>
-#include <algorithm>
-#include <cmath>
-#include <functional>
-#include <optional>
-#include <utility>
-#include <array>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <stdexcept>
-#include <type_traits>
-#include <variant>
-#include <any>
-#include <atomic>
-#include <queue>
-#include <deque>
-#include <list>
-#include <tuple>
-#include <numeric>
-#include <regex>
 #include <QObject>
 #include <QString>
 #include <QVector>

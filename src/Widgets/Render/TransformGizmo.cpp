@@ -30,11 +30,12 @@ import Artifact.Layers.SolidImage;
 import Artifact.Layer.Text;
 import Undo.UndoManager;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Change.Types;
 import Color.Float;
 import Time.Rational;
 import Animation.Transform3D;
 import Artifact.Service.Project;
+import Artifact.Project;
 import Widgets.Utils.CSS;
 import ArtifactCore.Utils.PerformanceProfiler;
 import Configuration.LayeredConfigStore;
@@ -380,8 +381,8 @@ SnapGuideSet buildSnapGuides(const ArtifactCompositionPtr& comp,
                            layerEdgesEnabled, layerCentersEnabled);
  }
 
- if (customGuidesEnabled) {
-  for (const auto& layer : comp->allLayerRef()) {
+  if (customGuidesEnabled) {
+   for (const auto& layer : comp->allLayerRef()) {
     const bool isDraggedLayer = layer && std::any_of(
         ignoredLayers.cbegin(), ignoredLayers.cend(), [&layer](const auto& dragged) {
          return dragged && dragged->id() == layer->id();
@@ -403,6 +404,25 @@ SnapGuideSet buildSnapGuides(const ArtifactCompositionPtr& comp,
      continue;
     }
     appendSnapCoordinate(guides, world.x(), world.y(), GuideType::CustomGuide);
+   }
+  }
+  // Project-level guides are single-axis by definition, so each one feeds
+  // only the axis it belongs to. Without this the CustomGuide target exists
+  // but has no supplier and viewport-authored guides would never attract.
+  if (auto* projectService = ArtifactProjectService::instance();
+      projectService && projectService->hasProject()) {
+   if (const auto project = projectService->getCurrentProjectSharedPtr()) {
+    for (const auto& guide : project->guideSet().enabledGuides()) {
+     const float position = static_cast<float>(guide.position);
+     if (!std::isfinite(position)) {
+      continue;
+     }
+     if (guide.orientation == GuideOrientation::Vertical) {
+      guides.vertical.push_back({position, GuideType::CustomGuide});
+     } else if (guide.orientation == GuideOrientation::Horizontal) {
+      guides.horizontal.push_back({position, GuideType::CustomGuide});
+     }
+    }
    }
   }
  }

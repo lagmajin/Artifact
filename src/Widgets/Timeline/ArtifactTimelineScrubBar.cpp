@@ -19,7 +19,7 @@ module Artifact.Timeline.ScrubBar;
 
 import ArtifactCore.Utils.PerformanceProfiler;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Timeline.Playback.Types;
 
 import Frame.Position;
 import Widgets.Utils.CSS;

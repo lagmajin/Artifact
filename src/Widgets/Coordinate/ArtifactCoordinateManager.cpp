@@ -23,7 +23,7 @@ module Artifact.Widgets.CoordinateManager;
 
 import Artifact.Widgets.RelativeSpinBox;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
 import Artifact.Application.Manager;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Layer.Abstract;

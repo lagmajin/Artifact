@@ -31,7 +31,7 @@ module;
 #include <variant>
 module Artifact.Render.DiligentImmediateSubmitter;
 
-import Graphics;
+import Graphics.Resource.PSOAndSRB;
 import FloatRGBA;
 import Color.Float;
 import VertexBuffer;
@@ -1387,11 +1387,15 @@ bool DiligentImmediateSubmitter::submitImpl(
     // DrawIndexedIndirect fallback used for runs of 64+ rects) can be isolated
     // without rebuilding.  Set ARTIFACT_SOLIDRECT_BATCH=0 to fall back to the
     // proven per-packet submitter.
-    const bool batchEnabled = solidRectBatchDebugFlag(
+    // Startup flags are resolved once (JSON > env > default, per
+    // docs/technical/STARTUP_FLAGS_CONTRACT_2026-09-29.md); re-reading the
+    // config store on every submit would put a QString + QVariant lookup on the
+    // per-frame path.
+    static const bool batchEnabled = solidRectBatchDebugFlag(
         "ARTIFACT_SOLIDRECT_BATCH", "Render/SolidRectBatch", 1) != 0;
-    const bool indirectEnabled = solidRectBatchDebugFlag(
+    static const bool indirectEnabled = solidRectBatchDebugFlag(
         "ARTIFACT_SOLIDRECT_INDIRECT", "Render/SolidRectIndirect", 0) != 0;
-    const bool verboseEnabled = solidRectBatchDebugFlag(
+    static const bool verboseEnabled = solidRectBatchDebugFlag(
         "ARTIFACT_SOLIDRECT_VERBOSE", "Render/SolidRectVerbose", 0) != 0;
     // One log per submit keeps the diagnostic available without turning a
     // per-frame path into a log source; the AGENTS.md hot-path rule requires the

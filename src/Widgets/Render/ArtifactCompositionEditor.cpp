@@ -188,7 +188,13 @@ import Application.AppSettings;
 import Settings.Accessibility;
 import Widgets.Utils.CSS;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Playback.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
+import Math.Interpolate;
+import Artifact.Event.Workspace.Types;
 import Artifact.Widgets.ProfilerOverlay;
 import Artifact.Widgets.ProfilerPanel;
 import Artifact.Widgets.EventBusDebugger;
@@ -3018,6 +3024,31 @@ public:
             settings->setCompositionShowSafeMargins(next);
           }
         });
+    addSeparator();
+    // Project guides are only authorable from the viewport, so the right-click
+    // menu is the entry point. Dragging from the ruler is still open.
+    add(QStringLiteral("Add Vertical Guide Here"), [this, viewportPos]() {
+      controller_->addProjectGuideAtViewportPos(
+          ArtifactCore::Coordinates::screenLogicalPointFromQPointF(viewportPos),
+          GuideOrientation::Vertical);
+    });
+    add(QStringLiteral("Add Horizontal Guide Here"), [this, viewportPos]() {
+      controller_->addProjectGuideAtViewportPos(
+          ArtifactCore::Coordinates::screenLogicalPointFromQPointF(viewportPos),
+          GuideOrientation::Horizontal);
+    });
+    add(QStringLiteral("Remove Nearest Vertical Guide"), [this, viewportPos]() {
+      controller_->removeProjectGuideAtViewportPos(
+          ArtifactCore::Coordinates::screenLogicalPointFromQPointF(viewportPos),
+          GuideOrientation::Vertical);
+    });
+    add(QStringLiteral("Remove Nearest Horizontal Guide"), [this, viewportPos]() {
+      controller_->removeProjectGuideAtViewportPos(
+          ArtifactCore::Coordinates::screenLogicalPointFromQPointF(viewportPos),
+          GuideOrientation::Horizontal);
+    });
+    add(QStringLiteral("Clear All Project Guides"),
+        [this]() { controller_->clearProjectGuides(); });
     addSeparator();
     add(QStringLiteral("Snapshot"),
         [this]() { saveCurrentFrame(controller_); });
@@ -5962,72 +5993,67 @@ protected:
     event->accept();
   }
 
-  void mouseDoubleClickEvent(QMouseEvent *event) override {
-    if (controller_) {
-      // Alt+double-click: focus the active camera on the exact 3D hit point.
-      // Single Alt+LMB stays orbit; plain double-click keeps its reset/inline
-      // edit behavior below.
-      if (event->modifiers().testFlag(Qt::AltModifier) &&
-          controller_->focusActiveCameraAtViewportPos(
-              ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
-                  event->position()))) {
-        event->accept();
-        return;
-      }
-      if (controller_->resetHoveredMaskTangent()) {
-        event->accept();
-        return;
-      }
-      if (controller_->resetProjectedFrameHandleAt(
-              ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
-                  event->position()))) {
-        event->accept();
-        return;
-      }
-      const auto *toolManager = ArtifactApplicationManager::instance()
-                                    ? ArtifactApplicationManager::instance()
-                                          ->toolManager()
-                                    : nullptr;
-      if (toolManager &&
-          (toolManager->activeTool() == ToolType::Rectangle ||
-           toolManager->activeTool() == ToolType::Shape) &&
-          controller_->resetSelectedShapeCornerRadius()) {
-        event->accept();
-        return;
-      }
-      if (toolManager && toolManager->activeTool() == ToolType::Puppet &&
-          controller_->resetSelectedPuppetPinRotation()) {
-        event->accept();
-        return;
-      }
-      const bool anchorToolActive =
-          toolManager && toolManager->activeTool() == ToolType::AnchorPoint;
-      if (event->modifiers().testFlag(Qt::ControlModifier) &&
-          anchorToolActive &&
-          (controller_->resetSelected3DAnchorToCenter() ||
-           controller_->resetSelected2DAnchorToCenter())) {
-        event->accept();
-        return;
-      }
-      const auto layerId = controller_->layerAtViewportPos(
-          ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
-              event->position()));
-      if (!layerId.isNil()) {
-        if (const auto comp = currentComposition()) {
-          if (auto layer = comp->layerById(layerId)) {
-            if (ArtifactCore::dynamicPointerCast<ArtifactTextLayer>(layer)) {
-              editTextLayerInline(this, layer, controller_);
-              event->accept();
-              return;
-            }
+  // Shared double-click handling. The Win32 path needs this too: with
+  // WA_PaintOnScreen + WA_NativeWindow, WM_LBUTTONDBLCLK never reaches Qt.
+  bool handleViewportDoubleClick(const QPointF &logicalPos,
+                                 Qt::KeyboardModifiers modifiers) {
+    if (!controller_) {
+      return false;
+    }
+    const auto logical =
+        ArtifactCore::Coordinates::screenLogicalPointFromQPointF(logicalPos);
+    // Alt+double-click: focus the active camera on the exact 3D hit point.
+    // Single Alt+LMB stays orbit; plain double-click keeps its reset/inline
+    // edit behavior below.
+    if (modifiers.testFlag(Qt::AltModifier) &&
+        controller_->focusActiveCameraAtViewportPos(logical)) {
+      return true;
+    }
+    if (controller_->resetHoveredMaskTangent()) {
+      return true;
+    }
+    if (controller_->resetProjectedFrameHandleAt(logical)) {
+      return true;
+    }
+    const auto *toolManager = ArtifactApplicationManager::instance()
+                                  ? ArtifactApplicationManager::instance()
+                                        ->toolManager()
+                                  : nullptr;
+    if (toolManager &&
+        (toolManager->activeTool() == ToolType::Rectangle ||
+         toolManager->activeTool() == ToolType::Shape) &&
+        controller_->resetSelectedShapeCornerRadius()) {
+      return true;
+    }
+    if (toolManager && toolManager->activeTool() == ToolType::Puppet &&
+        controller_->resetSelectedPuppetPinRotation()) {
+      return true;
+    }
+    const bool anchorToolActive =
+        toolManager && toolManager->activeTool() == ToolType::AnchorPoint;
+    if (modifiers.testFlag(Qt::ControlModifier) && anchorToolActive &&
+        (controller_->resetSelected3DAnchorToCenter() ||
+         controller_->resetSelected2DAnchorToCenter())) {
+      return true;
+    }
+    const auto layerId = controller_->layerAtViewportPos(logical);
+    if (!layerId.isNil()) {
+      if (const auto comp = currentComposition()) {
+        if (auto layer = comp->layerById(layerId)) {
+          if (ArtifactCore::dynamicPointerCast<ArtifactTextLayer>(layer)) {
+            editTextLayerInline(this, layer, controller_);
+            return true;
           }
         }
-      } else {
-        controller_->resetView();
-        event->accept();
-        return;
       }
+      return false;
     }
+    controller_->resetView();
+    return true;
+  }
+
+  void mouseDoubleClickEvent(QMouseEvent *event) override {
+    handleViewportDoubleClick(event->position(), event->modifiers());
     event->accept();
   }
 
@@ -6377,6 +6403,50 @@ protected:
     }
   }
 
+  // P0-1 Box zoom and P0-3a Interactive Render Region both begin from the
+  // press itself, but on Windows WA_PaintOnScreen + WA_NativeWindow means the
+  // Qt handler never sees it. Keep the begin logic here so the Win32 path and
+  // the Qt path can never diverge again. They are split because they sit at
+  // different points in the press order: box zoom has an explicit
+  // modifier+key binding (Ctrl+Alt+B by default) so it must win over plain
+  // Alt+drag orbit, while the IRR handle drag must not steal Alt+orbit.
+  bool beginViewportBoxZoomPress(const QPointF &logicalPos, bool leftButton,
+                                 bool spaceHeld,
+                                 Qt::KeyboardModifiers modifiers) {
+    if (!controller_ || !leftButton || spaceHeld) {
+      return false;
+    }
+    const auto binding = ArtifactCore::ShortcutBindings::instance().shortcut(
+        ArtifactCore::ShortcutId::ViewBoxZoom);
+    const auto bindingKey = QKeyCombination::fromCombined(binding[0]).key();
+    QKeyEvent keyProbe(QEvent::KeyPress, bindingKey, modifiers);
+    if (!ArtifactCore::ShortcutBindings::instance().matches(
+            &keyProbe, ArtifactCore::ShortcutId::ViewBoxZoom)) {
+      return false;
+    }
+    return controller_->beginBoxZoomInteraction(
+        ArtifactCore::Coordinates::screenLogicalPointFromQPointF(logicalPos));
+  }
+
+  bool beginInteractiveRenderRegionPress(const QPointF &logicalPos,
+                                         bool leftButton,
+                                         Qt::KeyboardModifiers modifiers) {
+    if (!controller_ || !leftButton ||
+        !controller_->isInteractiveRenderRegionActive()) {
+      return false;
+    }
+    // Alt+drag orbit and Ctrl+Alt work-cursor placement own the gesture in
+    // that combination, matching the press order of both input paths.
+    if (modifiers.testFlag(Qt::AltModifier)) {
+      return false;
+    }
+    const auto logical =
+        ArtifactCore::Coordinates::screenLogicalPointFromQPointF(logicalPos);
+    const int handle = controller_->interactiveRenderRegionHandleAt(logical);
+    return handle != 0 &&
+        controller_->beginInteractiveRenderRegionDrag(handle, logical);
+  }
+
   void mousePressEvent(QMouseEvent *event) override {
     if (effectDrag_) {
       const auto unsupportedModifiers =
@@ -6528,6 +6598,16 @@ protected:
       return;
     }
 
+    if (beginViewportBoxZoomPress(event->position(),
+                                  event->button() == Qt::LeftButton,
+                                  spacePressed_, event->modifiers())) {
+      if (QWidget::mouseGrabber() != this) {
+        grabMouse();
+      }
+      event->accept();
+      return;
+    }
+
     if (event->button() == Qt::LeftButton &&
         event->modifiers().testFlag(Qt::AltModifier) &&
         !event->modifiers().testFlag(Qt::ControlModifier) && controller_ &&
@@ -6591,48 +6671,18 @@ protected:
     }
 
     if (controller_ && !spacePressed_) {
-      // P0-1 Box zoom: Houdini-style modifier + left-button begins a
-      // marquee. ShortcutBindings owns the binding so any user-customized
-      // modifier set will work the same way.
-      if (event->button() == Qt::LeftButton) {
-        const auto binding = ArtifactCore::ShortcutBindings::instance().shortcut(
-            ArtifactCore::ShortcutId::ViewBoxZoom);
-        const auto bindingKey =
-            QKeyCombination::fromCombined(binding[0]).key();
-        QKeyEvent keyProbe(QEvent::KeyPress, bindingKey, event->modifiers());
-        if (ArtifactCore::ShortcutBindings::instance().matches(
-                &keyProbe, ArtifactCore::ShortcutId::ViewBoxZoom) &&
-            controller_->beginBoxZoomInteraction(
-                ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
-                    event->position()))) {
-          if (QWidget::mouseGrabber() != this) {
-            grabMouse();
-          }
-          event->accept();
-          return;
+      if (beginInteractiveRenderRegionPress(event->position(),
+                                            event->button() == Qt::LeftButton,
+                                            event->modifiers())) {
+        if (QWidget::mouseGrabber() != this) {
+          grabMouse();
         }
-      }
-      // P0-3a IRR handle hit-test. If the cursor is over a handle or the
-      // interior of the rect, start a 2D drag.
-      if (event->button() == Qt::LeftButton &&
-          controller_->isInteractiveRenderRegionActive()) {
-        const int handle = controller_->interactiveRenderRegionHandleAt(
-            ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
-                event->position()));
-        if (handle != 0 &&
-            controller_->beginInteractiveRenderRegionDrag(
-                handle,
-                ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
-                    event->position()))) {
-          if (QWidget::mouseGrabber() != this) {
-            grabMouse();
-          }
-          event->accept();
-          return;
-        }
+        event->accept();
+        return;
       }
       controller_->handleMousePress(event);
-      if (isSpatialGizmoDragging() || controller_->isPhysicsDragActive()) {
+      if (isSpatialGizmoDragging() || controller_->isProjectGuideDragActive() ||
+          controller_->isPhysicsDragActive()) {
         if (QWidget::mouseGrabber() != this) {
           grabMouse();
         }
@@ -7078,7 +7128,7 @@ protected:
       showViewportContextMenu(logPos);
       return true;
 
-    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDOWN: {
       if (viewportNavigationActive()) {
         viewportNavigationLooking_ = true;
         viewportNavigationLookSampleValid_ = true;
@@ -7094,6 +7144,28 @@ protected:
       }
       if (controller_ && controller_->isViewportOverlayVisible()) {
         triggerViewportOverlayItem(logPos);
+        return true;
+      }
+      Qt::KeyboardModifiers pressModifiers = Qt::NoModifier;
+      if (altDown) {
+        pressModifiers |= Qt::AltModifier;
+      }
+      if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        pressModifiers |= Qt::ControlModifier;
+      }
+      if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+        pressModifiers |= Qt::ShiftModifier;
+      }
+      if (beginViewportBoxZoomPress(logPos, true, spacePressed_,
+                                    pressModifiers)) {
+        SetCapture(msg->hwnd);
+        nativePointerCaptureActive_ = true;
+        // Treated as a controller-owned drag so WM_CANCELMODE/KILLFOCUS ends
+        // the marquee through the same release path as a normal button-up.
+        nativeControllerDragActive_ = true;
+        updateViewportCursor(logPos);
+        if (overlayWidget_)
+          overlayWidget_->update();
         return true;
       }
       if (spacePressed_) {
@@ -7125,12 +7197,21 @@ protected:
                  controller_) {
         controller_->placeWorkCursorAtViewportPos(
             ArtifactCore::Coordinates::screenLogicalPointFromQPointF(logPos));
+      } else if (controller_ &&
+                 beginInteractiveRenderRegionPress(logPos, true,
+                                                   pressModifiers)) {
+        SetCapture(msg->hwnd);
+        nativePointerCaptureActive_ = true;
+        nativeControllerDragActive_ = true;
+        updateViewportCursor(logPos);
+        if (overlayWidget_)
+          overlayWidget_->update();
       } else if (controller_) {
         QMouseEvent synth(QEvent::MouseButtonPress, logPos,
                           mapToGlobal(logPos), Qt::LeftButton,
                           Qt::LeftButton, Qt::NoModifier);
         controller_->handleMousePress(&synth);
-        if (isSpatialGizmoDragging()) {
+        if (isSpatialGizmoDragging() || controller_->isProjectGuideDragActive()) {
           SetCapture(msg->hwnd);
           nativePointerCaptureActive_ = true;
           nativeControllerDragActive_ = true;
@@ -7140,6 +7221,21 @@ protected:
         }
       }
       return true;
+    }
+    case WM_LBUTTONDBLCLK: {
+      Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+      if (altDown) {
+        modifiers |= Qt::AltModifier;
+      }
+      if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        modifiers |= Qt::ControlModifier;
+      }
+      if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+        modifiers |= Qt::ShiftModifier;
+      }
+      handleViewportDoubleClick(logPos, modifiers);
+      return true;
+    }
 
     case WM_LBUTTONUP:
       if (viewportNavigationLooking_) {
@@ -7375,6 +7471,13 @@ protected:
     if (event->key() == Qt::Key_Escape && !event->isAutoRepeat() &&
         controller_ && controller_->isBoxZoomInteractionActive()) {
       controller_->cancelBoxZoomInteraction();
+      event->accept();
+      return;
+    }
+    // Project guide drag cancel via Escape restores the pre-drag set.
+    if (event->key() == Qt::Key_Escape && !event->isAutoRepeat() &&
+        controller_ && controller_->isProjectGuideDragActive()) {
+      controller_->cancelProjectGuideDrag();
       event->accept();
       return;
     }
@@ -11948,6 +12051,12 @@ public:
       case TransformGizmo::Mode::Scale:
         modeLabel = QStringLiteral("Scale");
         break;
+      case TransformGizmo::Mode::Full:
+        modeLabel = QStringLiteral("Full");
+        break;
+      case TransformGizmo::Mode::AnchorPoint:
+        modeLabel = QStringLiteral("Anchor");
+        break;
       default:
         break;
       }
@@ -14009,6 +14118,12 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
   addGizmoAction(QStringLiteral("Gizmo: Scale"),
                  QStringLiteral("MaterialVS/neutral/crop.svg"),
                  TransformGizmo::Mode::Scale, false);
+  addGizmoAction(QStringLiteral("Gizmo: Full"),
+                 QStringLiteral("MaterialVS/neutral/transform.svg"),
+                 TransformGizmo::Mode::Full, false);
+  addGizmoAction(QStringLiteral("Gizmo: Anchor Point"),
+                 QStringLiteral("MaterialVS/neutral/view_sidebar.svg"),
+                 TransformGizmo::Mode::AnchorPoint, false);
   gizmoMenu->addSeparator();
   impl_->gizmoVisibleAction_ = gizmoMenu->addAction(QStringLiteral("Show Gizmo"));
   impl_->gizmoVisibleAction_->setCheckable(true);

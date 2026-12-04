@@ -36,7 +36,6 @@ export module Artifact.Project.Model;
 
 import Artifact.Project;
 import Utils.Id;
-import Utils.String.UniString;
 import Memory.SharedPtr;
 
 

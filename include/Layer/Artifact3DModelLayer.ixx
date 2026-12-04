@@ -12,6 +12,8 @@ module;
 
 export module Artifact.Layers.Model3D;
 
+export import Artifact.Layers.FixedGeometry3D;
+
 import Artifact.Layer.Abstract;
 import Artifact.Render.IRenderer;
 import Utils.String.UniString;
@@ -25,18 +27,6 @@ export namespace Artifact {
    Wireframe,
    Solid
  };
-
-  enum class FixedGeometry3D {
-    Auto = 0,
-    Plane,
-    Cube,
-    Sphere,
-    Cylinder,
-    Cone,
-    Torus,
-    Capsule,
-    Pyramid
-  };
 
  class Artifact3DLayer : public ArtifactAbstractLayer
  {

@@ -9,7 +9,7 @@ import Artifact.Composition.Abstract;
 import Artifact.Composition._2D;
 import Artifact.Composition.FindQuery;
 import Artifact.Composition.InitParams;
-import Artifact.Event.Types;
+import Artifact.Event.Project.Composition.Types;
 import Event.Bus;
 import Utils.String.UniString;
 import Memory.SharedPtr;

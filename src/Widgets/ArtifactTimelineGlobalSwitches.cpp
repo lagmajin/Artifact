@@ -19,7 +19,7 @@ module;
 module Artifact.Widgets.Timeline.GlobalSwitches;
 
 import Utils.Path;
-import Artifact.Event.Types;
+import Artifact.Event.Timeline.View.Types;
 import Event.Bus;
 import Application.AppSettings;
 import Settings.Accessibility;

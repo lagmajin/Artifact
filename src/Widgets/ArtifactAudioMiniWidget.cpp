@@ -18,7 +18,9 @@ module Artifact.Widgets.AudioMiniWidget;
 
 import Utils.Id;
 import Artifact.Composition.InOutPoints;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
+import Artifact.Event.Project.Composition.Types;
+import Artifact.Event.Timeline.Playback.Types;
 import Event.Bus;
 import Undo.UndoManager;
 import Widgets.Utils.CSS;

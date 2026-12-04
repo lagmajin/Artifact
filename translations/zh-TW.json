@@ -1,4 +1,34 @@
 {
+  "depth_displacement": {
+    "group": "深度位移",
+    "enabled": "啟用",
+    "depth_map": "深度圖",
+    "depth_amount": "深度強度",
+    "mesh_columns": "網格欄數",
+    "mesh_rows": "網格列數",
+    "invert_depth": "反轉深度",
+    "enabled_tooltip": "將此影像位移為 3D 曲面。未設定深度圖時，使用靜態影像的亮度建立地形。不支援影像序列。",
+    "depth_map_tooltip": "選填的灰階影像路徑。留空時使用此影像的亮度；白色高度高於黑色。反轉深度會反轉結果。找不到地圖時會保留參照，並停用位移直到重新連結。"
+  },
+  "celestial_orbit": {
+    "title": "天體軌道",
+    "enabled": "啟用",
+    "semiMajorAxis": "半長軸",
+    "eccentricity": "離心率",
+    "inclination": "軌道傾角",
+    "ascendingNode": "升交點經度",
+    "argumentOfPeriapsis": "近心點幅角",
+    "period": "公轉週期",
+    "phase": "相位",
+    "direction": "公轉方向",
+    "spin": "自轉",
+    "orientToVelocity": "朝向運動方向",
+    "center": {
+      "x": "軌道中心 X",
+      "y": "軌道中心 Y",
+      "z": "軌道中心 Z"
+    }
+  },
   "app": {
     "name": "Artifact",
     "ready": "就緒",

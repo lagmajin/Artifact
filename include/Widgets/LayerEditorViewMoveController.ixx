@@ -1,10 +1,10 @@
+module;
+#include "LayerEditorViewMoveControllerForwardDeclarations.hpp"
+
 export module Artifact.Widgets.LayerEditor.ViewMoveController;
 
 import Artifact.Layer.Abstract;
 import Artifact.Render.IRenderer;
-import Artifact.Widgets.LayerEditor.ModalTransformController;
-import Artifact.Widgets.LayerEditor.ShapeEditSession;
-import Artifact.Widgets.LayerEditor.ShapeParameterController;
 import Artifact.Widgets.TransformGizmo;
 import Math.Vec;
 

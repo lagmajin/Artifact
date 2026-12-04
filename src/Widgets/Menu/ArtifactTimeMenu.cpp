@@ -15,7 +15,8 @@ module Menu.Time;
 import Translation.Manager;
 
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
+import Artifact.Event.Project.State.Types;
 import Artifact.Service.Playback;
 import Artifact.Widgets.PlaybackControlWidget;
 import Utils.Path;

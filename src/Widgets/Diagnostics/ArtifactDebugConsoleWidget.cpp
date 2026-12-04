@@ -43,15 +43,16 @@ module;
 
 module Artifact.Widgets.DebugConsoleWidget;
 
+import Utils.Path;
+
 import Diagnostics.Logger;
 import Core.Diagnostics.Trace;
 import Frame.Debug;
-import Utils;
 import Widgets.Utils.CSS;
 import Settings.Accessibility;
 import Artifact.Service.Playback;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Playback.Types;
 import Playback.State;
 
 namespace {

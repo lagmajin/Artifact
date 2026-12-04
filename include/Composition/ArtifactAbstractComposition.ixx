@@ -19,10 +19,10 @@ module;
 
 export module Artifact.Composition.Abstract;
 import Memory.SharedPtr;
-import Utils;
+import Utils.Result;
 import Utils.Optional;
 import Utils.String.UniString;
-import Asset.File;
+import Utils.Id;
 import Animation.Value;
 
 import Color.Float;
@@ -42,8 +42,6 @@ import Audio.Segment;
 import Audio.Mixer;
 import Artifact.Composition.InOutPoints;
 import Artifact.Composition.Nodes;
-import Memory.SharedPtr;
-import Property.Abstract;
 import Artifact.Layer.Abstract;
 
 import Geometry.ResolutionRemap;

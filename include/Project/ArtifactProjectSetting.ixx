@@ -38,7 +38,7 @@
 #include <QJsonObject>
 export module Artifact.Project.Settings;
 
-import Utils;
+import Utils.String.Like;
 import Utils.String.UniString;
 
 

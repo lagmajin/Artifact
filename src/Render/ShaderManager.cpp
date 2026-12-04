@@ -20,9 +20,10 @@ module;
 module Artifact.Render.ShaderManager;
 
 import Graphics.Shader.Set;
-import Graphics;
+import Graphics.Resource.PSOAndSRB;
 import Graphics.Shader.Compile.Task;
 import Graphics.Shader.HLSL.Basics.Vertex;
+import Graphics.Shader.HLSL.Basics.Pixel;
 import Graphics.PSO.Cache;
 import Utils.String.UniString;
 import Render.Shader.ThickLine;

@@ -16,12 +16,8 @@ module;
 #include <functional>
 #include <thread>
 #include <vector>
-#include <clocale>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
-#include <fcntl.h>
-#include <io.h>
 #include <iostream>
 #include <windows.h>
 
@@ -39,7 +35,6 @@ module;
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QString>
-#include <QCommandLineOption>
 #include <QDateTime>
 #include <QDebug>
 #include <QDesktopServices>
@@ -51,7 +46,6 @@ module;
 #include <QFile>
 #include <QFileOpenEvent>
 #include <QFileInfo>
-#include <QFileInfoList>
 #include <QFont>
 #include <QGroupBox>
 #include <QIcon>
@@ -64,7 +58,6 @@ module;
 #include <QThreadPool>
 #include <QRunnable>
 #include <atomic>
-#include <QImageReader>
 #include <QLabel>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -79,13 +72,10 @@ module;
 #include <QMetaType>
 #include <QPair>
 #include <QPointer>
-#include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QRect>
-#include <QRectF>
 #include <QScreen>
-#include <QScrollBar>
 #include <QSizePolicy>
 #include <QSize>
 #include <QEvent>
@@ -110,26 +100,26 @@ module;
 #include <filesystem>
 #include <qthreadpool.h>
 
-#include <QByteArray>
-#include <QJsonArray>
-#include <QJsonObject>
 #include <QJsonValue>
 #include <QSaveFile>
-#include <QScopeGuard>
 #include <QSet>
 #include <QHash>
 #include <QStringList>
 #include <QVariant>
 #include <Diagnostics/WidgetCreationDiagnostics.hpp>
-#include <opencv2/opencv.hpp>
 #include <string>
-#include <atomic>
 #include <cstddef>
-#include <functional>
 #include <ios>
-#include <ostream>
 #include <utility>
+
+#include "Application/ArtifactBuildMetadata.hpp"
+#include "Application/ArtifactConsoleSetup.hpp"
+#include "Application/ArtifactDebugMcpConditions.hpp"
+#include "Application/ArtifactDebugMcpState.hpp"
+#include "Application/ArtifactPythonStartup.hpp"
+#include "Application/ArtifactQtPluginPaths.hpp"
 #include "Application/ArtifactSessionState.hpp"
+#include "Application/ArtifactShutdownDiagnostics.hpp"
 
 module Artifact.AppMain;
 
@@ -158,21 +148,14 @@ import Artifact.Layer.Factory;
 import Artifact.Layer.Clone;
 import Artifact.Layer.Image;
 import Artifact.Layer.Video;
-import Artifact.Layer.Camera;
 import Artifact.Layer.Shape;
 import Artifact.Layer.Solid2D;
 import Artifact.Layer.Text;
 import Artifact.Layers.SolidImage;
-import Transform;
-import Draw;
-import Glow;
 
-import ImageProcessing;
 
 // import hostfxr;
 // import HalideTest;
-import Graphics;
-import SearchImage;
 import UI.Layout.State;
 import Core.FastSettingsStore;
 import Artifact.Workspace.Modes;
@@ -182,7 +165,6 @@ import Artifact.TestRunner;
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
 
-import ImageProcessing.SpectralGlow;
 
 namespace {
 class StartupParallelismControl {
@@ -2065,22 +2047,16 @@ private:
 };
 }
 
-import Codec.Thumbnail.FFmpeg;
 import AI.Client;
 
-import Widgets.Render.Queue;
 import Widgets.Utils.CSS;
 import Widgets.CommonStyle;
-import IO.ImageExporter;
 import ArtifactStatusBar;
 import Artifact.Application.Manager;
 import Artifact.Service.ActiveContext;
 import Artifact.Tool.PuppetTool;
 import Artifact.Application.CommandLine;
 import Artifact.Application.InteractiveShell;
-import Artifact.PythonAPI;
-import Script.Python.Engine;
-import Script.Python.CoreAPI;
 import Diagnostics.CrashHandler;
 import Translation.Manager;
 import Artifact.Layers.Selection.Manager;
@@ -2116,22 +2092,16 @@ import Artifact.Widgets.AnimationTimelineWidget;
 import Artifact.Widgets.AudioMiniWidget;
 import Artifact.Widgets.HistoryTimelineWidget;
 import Artifact.Widgets.AI.ArtifactAICloudWidget;
-import Artifact.Widgets.CompositionEditor;
-import Artifact.Widgets.CompositionRenderController;
 import Artifact.Widgets.StartupScreenshot;
 import Artifact.Tool.CameraTracker;
 import Artifact.Widgets.RenderLayerEditor;
 import Artifact.Widgets.SoftwareRenderInspectors;
-import Artifact.Widgets.MarkdownNoteEditorWidget;
-import Artifact.Widgets.ProjectMemoWidget;
 import Artifact.Widgets.ClipBufferWidget;
-import Artifact.Widgets.CoordinateManager;
 import Artifact.Widgets.CoordinateManager;
 import Artifact.Widgets.PerformanceHUD;
 
 
 import Artifact.Widgets.ContextShortcutHelperWidget;
-import Artifact.Widgets.Render.QueueManager;
 import Artifact.Render.Queue.Service;
 import Utils.String.UniString;
 import Core.Diagnostics.SessionLedger;
@@ -2141,7 +2111,6 @@ import Frame.Debug;
 import Artifact.Widgets.RenderCenterWindow;
 import Artifact.Render.Scheduler;
 import Artifact.Contents.Viewer;
-import Widgets.ToolBar;
 import Widgets.Inspector;
 import Widgets.AssetBrowser;
 import Artifact.Widgets.ArtifactPropertyWidget;
@@ -2150,7 +2119,6 @@ import Artifact.MainWindow;
 import Artifact.Project.Manager;
 import Artifact.Project.AutoSaveManager;
 import Artifact.Script.Hooks;
-import Artifact.Widgets.Test.ScrollPoC;
 
 import Diagnostics.Logger;
 import Artifact.Widgets.DebugConsoleWidget;
@@ -2163,9 +2131,14 @@ import Collaborate.Session;
 import Collaborate.SessionAdapter;
 import Collaborate.Operations;
 import Event.Bus;
-import Artifact.Event.Types;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Playback.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
+import Math.Interpolate;
+import Artifact.Event.Workspace.Types;
 import Artifact.Workspace.Manager;
-import Artifact.Plugin.Loader;
 import ArtifactCore.Plugin.Registry;
 
 using namespace Artifact;
@@ -4431,99 +4404,6 @@ quint64 processWorkingSetMB() {
   return 0;
 }
 
-void registerPythonApplicationAPI() {
-  ArtifactCore::CorePythonAPI::registerAll();
-  ArtifactCore::CorePythonAPI::setCompositionBridge(
-      [](const std::string &method, const std::vector<std::string> &arguments) {
-        QVariantList args;
-        QByteArray encodedArguments("[");
-        for (const auto &argument : arguments) {
-          if (encodedArguments.size() > 1) {
-            encodedArguments.append(',');
-          }
-          encodedArguments.append(argument.data(),
-                                  static_cast<qsizetype>(argument.size()));
-        }
-        encodedArguments.append(']');
-        QJsonParseError parseError;
-        const QJsonDocument parsedArguments = QJsonDocument::fromJson(
-            encodedArguments, &parseError);
-        if (parseError.error != QJsonParseError::NoError ||
-            !parsedArguments.isArray()) {
-          return std::string("{\"success\":false,\"errorCode\":\"INVALID_ARGUMENTS\",\"message\":\"Workspace arguments must be JSON values\"}");
-        }
-        args = parsedArguments.array().toVariantList();
-        const QVariant result = Artifact::WorkspaceAutomation::instance().invokeMethod(
-            QString::fromStdString(method), args);
-        const QJsonValue jsonValue = QJsonValue::fromVariant(result);
-        if (jsonValue.isObject() || jsonValue.isArray()) {
-          return QString::fromUtf8(
-              QJsonDocument::fromVariant(result).toJson(QJsonDocument::Compact).constData())
-              .toStdString();
-        }
-        QJsonObject wrapped;
-        wrapped.insert(QStringLiteral("value"), jsonValue);
-        return QString::fromUtf8(QJsonDocument(wrapped).toJson(QJsonDocument::Compact))
-            .toStdString();
-      });
-
-  ArtifactPythonAPI::registerAll();
-}
-
-void bootstrapPythonScripts() {
-  auto &py = PythonEngine::instance();
-  if (!py.initialize()) {
-    return;
-  }
-
-  registerPythonApplicationAPI();
-
-  const QString appDir = QCoreApplication::applicationDirPath();
-  const QStringList scriptDirs = {
-      QDir(appDir).filePath("scripts"),
-      QDir(QDir::currentPath()).filePath("scripts")};
-
-  for (const QString &dirPath : scriptDirs) {
-    QDir dir(dirPath);
-    if (!dir.exists()) {
-      continue;
-    }
-
-    py.addSearchPath(dir.absolutePath().toStdString());
-    const QFileInfoList files =
-        dir.entryInfoList(QStringList() << "*.py", QDir::Files, QDir::Name);
-    for (const QFileInfo &fileInfo : files) {
-      py.executeFile(fileInfo.absoluteFilePath().toStdString());
-    }
-  }
-}
-
-void configureQtPluginPaths() {
-  const QString appDir = QCoreApplication::applicationDirPath();
-  const QStringList candidates = {
-      appDir,
-      QDir(appDir).filePath(QStringLiteral("plugins")),
-      QDir(appDir).filePath(
-          QStringLiteral("../vcpkg_installed/x64-windows/Qt6/plugins")),
-      QDir(appDir).filePath(
-          QStringLiteral("../vcpkg_installed/x64-windows/debug/Qt6/plugins")),
-      QDir(appDir).filePath(
-          QStringLiteral("../vcpkg_installed/x64-windows/Qt6/plugins")),
-      QDir(appDir).filePath(
-          QStringLiteral("../vcpkg_installed/x64-windows/debug/Qt6/plugins"))};
-
-  for (const QString &path : candidates) {
-    if (QDir(path).exists()) {
-      QCoreApplication::addLibraryPath(path);
-    }
-  }
-
-  qDebug() << "[QtPluginPaths] libraryPaths="
-           << QCoreApplication::libraryPaths();
-  qDebug() << "[QtPluginPaths] supportedImageFormats="
-           << QImageReader::supportedImageFormats();
-}
-
 QByteArray currentProjectSnapshotJson() {
   auto project =
       ArtifactProjectManager::getInstance().getCurrentProjectSharedPtr();
@@ -4559,18 +4439,6 @@ QString debugBridgeFilePath() {
     rootDir.mkpath(QStringLiteral("ArtifactStudio"));
   }
   return rootDir.filePath(QStringLiteral("ArtifactStudio/debug-bridge.json"));
-}
-
-QJsonArray trimJsonArray(const QJsonArray& array, const int maxEntries) {
-  if (array.size() <= maxEntries) {
-    return array;
-  }
-  QJsonArray trimmed;
-  const int start = std::max(0, static_cast<int>(array.size()) - maxEntries);
-  for (int i = start; i < array.size(); ++i) {
-    trimmed.append(array.at(i));
-  }
-  return trimmed;
 }
 
 QJsonObject diagnosticEventToJson(const ArtifactCore::DiagnosticEvent& event) {
@@ -4838,15 +4706,15 @@ QJsonObject buildDebugBridgeSnapshotJson() {
 
   QJsonObject traceJson = ArtifactCore::toJson(ArtifactCore::TraceRecorder::instance().snapshot());
   traceJson.insert(QStringLiteral("events"),
-                   trimJsonArray(traceJson.value(QStringLiteral("events")).toArray(), 40));
+                   Artifact::trimJsonArray(traceJson.value(QStringLiteral("events")).toArray(), 40));
   traceJson.insert(QStringLiteral("frames"),
-                   trimJsonArray(traceJson.value(QStringLiteral("frames")).toArray(), 10));
+                   Artifact::trimJsonArray(traceJson.value(QStringLiteral("frames")).toArray(), 10));
   traceJson.insert(QStringLiteral("scopes"),
-                   trimJsonArray(traceJson.value(QStringLiteral("scopes")).toArray(), 40));
+                   Artifact::trimJsonArray(traceJson.value(QStringLiteral("scopes")).toArray(), 40));
   traceJson.insert(QStringLiteral("locks"),
-                   trimJsonArray(traceJson.value(QStringLiteral("locks")).toArray(), 40));
+                   Artifact::trimJsonArray(traceJson.value(QStringLiteral("locks")).toArray(), 40));
   traceJson.insert(QStringLiteral("crashes"),
-                   trimJsonArray(traceJson.value(QStringLiteral("crashes")).toArray(), 8));
+                   Artifact::trimJsonArray(traceJson.value(QStringLiteral("crashes")).toArray(), 8));
   root.insert(QStringLiteral("trace"), traceJson);
   root.insert(QStringLiteral("traceText"),
               QString::fromUtf8(QJsonDocument(traceJson).toJson(QJsonDocument::Compact)));
@@ -4871,530 +4739,6 @@ QJsonObject buildDebugBridgeSnapshotJson() {
   }
   root.insert(QStringLiteral("properties"), propertiesJson);
   return root;
-}
-
-QString debugMcpStateFilePath() {
-  const QString envPath = qEnvironmentVariable("ARTIFACT_DEBUG_MCP_STATE_FILE");
-  if (!envPath.trimmed().isEmpty()) {
-    return envPath;
-  }
-
-  const QString tempRoot =
-      QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-  QDir rootDir(tempRoot);
-  if (!rootDir.exists(QStringLiteral("ArtifactStudio"))) {
-    rootDir.mkpath(QStringLiteral("ArtifactStudio"));
-  }
-  return rootDir.filePath(QStringLiteral("ArtifactStudio/debug-mcp-state.json"));
-}
-
-QJsonObject debugMcpDefaultStateJson() {
-  QJsonObject root;
-  root.insert(QStringLiteral("version"), 1);
-
-  QJsonObject session;
-  session.insert(QStringLiteral("paused"), false);
-  session.insert(QStringLiteral("tickCount"), 0);
-  session.insert(QStringLiteral("lastAction"), QStringLiteral("idle"));
-  session.insert(QStringLiteral("pauseReason"), QJsonValue::Null);
-  session.insert(QStringLiteral("wasPlayingBeforePause"), false);
-  session.insert(QStringLiteral("pausedAtFrame"), QJsonValue::Null);
-  root.insert(QStringLiteral("session"), session);
-
-  root.insert(QStringLiteral("nextConditionId"), 1);
-  root.insert(QStringLiteral("breakConditions"), QJsonArray{});
-  root.insert(QStringLiteral("nextWatchId"), 1);
-  root.insert(QStringLiteral("watchDescriptors"), QJsonArray{});
-  root.insert(QStringLiteral("lastBreakHit"), QJsonValue::Null);
-  root.insert(QStringLiteral("lastWatchSnapshot"), QJsonValue::Null);
-  root.insert(QStringLiteral("history"), QJsonArray{});
-
-  QJsonObject mockSnapshot;
-  mockSnapshot.insert(QStringLiteral("snapshotVersion"), 1);
-  mockSnapshot.insert(QStringLiteral("timestamp"),
-                      QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
-  root.insert(QStringLiteral("mockSnapshot"), mockSnapshot);
-  return root;
-}
-
-QJsonObject debugMcpNormalizeStateJson(QJsonObject state) {
-  const QJsonObject defaults = debugMcpDefaultStateJson();
-
-  if (!state.contains(QStringLiteral("version"))) {
-    state.insert(QStringLiteral("version"), defaults.value(QStringLiteral("version")));
-  }
-
-  QJsonObject session = state.value(QStringLiteral("session")).toObject();
-  const QJsonObject defaultSession = defaults.value(QStringLiteral("session")).toObject();
-  if (!session.contains(QStringLiteral("paused"))) {
-    session.insert(QStringLiteral("paused"), defaultSession.value(QStringLiteral("paused")));
-  }
-  if (!session.contains(QStringLiteral("tickCount"))) {
-    session.insert(QStringLiteral("tickCount"), defaultSession.value(QStringLiteral("tickCount")));
-  }
-  if (!session.contains(QStringLiteral("lastAction"))) {
-    session.insert(QStringLiteral("lastAction"),
-                   defaultSession.value(QStringLiteral("lastAction")));
-  }
-  if (!session.contains(QStringLiteral("pauseReason"))) {
-    session.insert(QStringLiteral("pauseReason"),
-                   defaultSession.value(QStringLiteral("pauseReason")));
-  }
-  if (!session.contains(QStringLiteral("wasPlayingBeforePause"))) {
-    session.insert(QStringLiteral("wasPlayingBeforePause"),
-                   defaultSession.value(QStringLiteral("wasPlayingBeforePause")));
-  }
-  if (!session.contains(QStringLiteral("pausedAtFrame"))) {
-    session.insert(QStringLiteral("pausedAtFrame"),
-                   defaultSession.value(QStringLiteral("pausedAtFrame")));
-  }
-  state.insert(QStringLiteral("session"), session);
-
-  if (!state.value(QStringLiteral("breakConditions")).isArray()) {
-    state.insert(QStringLiteral("breakConditions"), defaults.value(QStringLiteral("breakConditions")));
-  }
-  if (!state.value(QStringLiteral("watchDescriptors")).isArray()) {
-    state.insert(QStringLiteral("watchDescriptors"), defaults.value(QStringLiteral("watchDescriptors")));
-  }
-  if (!state.value(QStringLiteral("history")).isArray()) {
-    state.insert(QStringLiteral("history"), defaults.value(QStringLiteral("history")));
-  }
-  if (!state.contains(QStringLiteral("nextConditionId"))) {
-    state.insert(QStringLiteral("nextConditionId"), defaults.value(QStringLiteral("nextConditionId")));
-  }
-  if (!state.contains(QStringLiteral("nextWatchId"))) {
-    state.insert(QStringLiteral("nextWatchId"), defaults.value(QStringLiteral("nextWatchId")));
-  }
-  if (!state.contains(QStringLiteral("lastBreakHit"))) {
-    state.insert(QStringLiteral("lastBreakHit"), defaults.value(QStringLiteral("lastBreakHit")));
-  }
-  if (!state.contains(QStringLiteral("lastWatchSnapshot"))) {
-    state.insert(QStringLiteral("lastWatchSnapshot"), defaults.value(QStringLiteral("lastWatchSnapshot")));
-  }
-  if (!state.value(QStringLiteral("mockSnapshot")).isObject()) {
-    state.insert(QStringLiteral("mockSnapshot"),
-                 defaults.value(QStringLiteral("mockSnapshot")));
-  }
-  return state;
-}
-
-QJsonObject debugMcpReadStateJson() {
-  QFile file(debugMcpStateFilePath());
-  if (!file.open(QIODevice::ReadOnly)) {
-    return debugMcpDefaultStateJson();
-  }
-
-  const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-  if (!doc.isObject()) {
-    return debugMcpDefaultStateJson();
-  }
-  return debugMcpNormalizeStateJson(doc.object());
-}
-
-bool debugMcpWriteStateJson(const QJsonObject& state) {
-  const QString filePath = debugMcpStateFilePath();
-  QDir dirInfo(QFileInfo(filePath).absolutePath());
-  if (!dirInfo.exists()) {
-    dirInfo.mkpath(QStringLiteral("."));
-  }
-
-  QSaveFile file(filePath);
-  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-    qWarning() << "[DebugMCP] failed to open state file:" << filePath;
-    return false;
-  }
-
-  const QByteArray payload = QJsonDocument(debugMcpNormalizeStateJson(state))
-                                 .toJson(QJsonDocument::Indented);
-  if (file.write(payload) != payload.size()) {
-    qWarning() << "[DebugMCP] failed to write state file:" << filePath;
-    file.cancelWriting();
-    return false;
-  }
-  if (!file.commit()) {
-    qWarning() << "[DebugMCP] failed to commit state file:" << filePath;
-    return false;
-  }
-  return true;
-}
-
-QJsonArray debugMcpSelectionArray(const QJsonObject& snapshot, const QString& key) {
-  const QJsonObject selection = snapshot.value(QStringLiteral("selection")).toObject();
-  return selection.value(key).toArray();
-}
-
-QString debugMcpJoinedArray(const QJsonArray& array) {
-  QStringList parts;
-  parts.reserve(array.size());
-  for (const QJsonValue& value : array) {
-    parts.push_back(value.toString());
-  }
-  return parts.join(QStringLiteral(","));
-}
-
-QString debugMcpSnapshotTraceText(const QJsonObject& snapshot) {
-  const QJsonValue traceTextValue = snapshot.value(QStringLiteral("traceText"));
-  if (traceTextValue.isString() && !traceTextValue.toString().trimmed().isEmpty()) {
-    return traceTextValue.toString();
-  }
-
-  const QJsonValue traceValue = snapshot.value(QStringLiteral("trace"));
-  if (traceValue.isString() && !traceValue.toString().trimmed().isEmpty()) {
-    return traceValue.toString();
-  }
-  if (traceValue.isObject()) {
-    return QString::fromUtf8(
-        QJsonDocument(traceValue.toObject()).toJson(QJsonDocument::Compact));
-  }
-  if (traceValue.isArray()) {
-    return QString::fromUtf8(
-        QJsonDocument(traceValue.toArray()).toJson(QJsonDocument::Compact));
-  }
-  return QString();
-}
-
-QString debugMcpSnapshotPropertiesText(const QJsonObject& snapshot) {
-  const QJsonValue propertiesValue = snapshot.value(QStringLiteral("properties"));
-  if (!propertiesValue.isArray()) {
-    return QString();
-  }
-
-  QStringList parts;
-  const QJsonArray properties = propertiesValue.toArray();
-  parts.reserve(properties.size());
-  for (const QJsonValue& propertyValue : properties) {
-    const QJsonObject property = propertyValue.toObject();
-    const QString path = property.value(QStringLiteral("path")).toString();
-    const QJsonValue serializedValue =
-        QJsonValue::fromVariant(property.value(QStringLiteral("value")).toVariant());
-    QString value;
-    if (serializedValue.isObject()) {
-      value = QString::fromUtf8(
-          QJsonDocument(serializedValue.toObject()).toJson(QJsonDocument::Compact));
-    } else if (serializedValue.isArray()) {
-      value = QString::fromUtf8(
-          QJsonDocument(serializedValue.toArray()).toJson(QJsonDocument::Compact));
-    } else if (serializedValue.isNull() || serializedValue.isUndefined()) {
-      value = QStringLiteral("null");
-    } else {
-      value = serializedValue.toVariant().toString();
-    }
-    parts.push_back(QStringLiteral("%1=%2").arg(path, value));
-  }
-  return parts.join(QStringLiteral("\n"));
-}
-
-QJsonValue debugMcpWatchValue(const QJsonObject& snapshot, const QString& path, bool* found) {
-  if (found) {
-    *found = false;
-  }
-  if (path.startsWith(QStringLiteral("property:"))) {
-    const QString propertyPath = path.mid(QStringLiteral("property:").size());
-    for (const QJsonValue& entryValue : snapshot.value(QStringLiteral("properties")).toArray()) {
-      const QJsonObject entry = entryValue.toObject();
-      if (entry.value(QStringLiteral("path")).toString() == propertyPath) {
-        if (found) {
-          *found = true;
-        }
-        return entry.value(QStringLiteral("value"));
-      }
-    }
-    return QJsonValue(QJsonValue::Null);
-  }
-
-  QJsonValue value(snapshot);
-  const QStringList segments = path.split('.', Qt::SkipEmptyParts);
-  for (const QString& segment : segments) {
-    if (!value.isObject()) {
-      return QJsonValue(QJsonValue::Null);
-    }
-    const QJsonObject object = value.toObject();
-    if (!object.contains(segment)) {
-      return QJsonValue(QJsonValue::Null);
-    }
-    value = object.value(segment);
-  }
-  if (found) {
-    *found = !segments.isEmpty();
-  }
-  return value;
-}
-
-QJsonArray debugMcpWatchValues(const QJsonObject& state, const QJsonObject& snapshot) {
-  QJsonArray values;
-  const QJsonArray descriptors = state.value(QStringLiteral("watchDescriptors")).toArray();
-  for (const QJsonValue& descriptorValue : descriptors) {
-    const QJsonObject descriptor = descriptorValue.toObject();
-    if (!descriptor.value(QStringLiteral("enabled")).toBool(true)) {
-      continue;
-    }
-    const QString path = descriptor.value(QStringLiteral("path")).toString().trimmed();
-    if (path.isEmpty()) {
-      continue;
-    }
-    bool found = false;
-    QJsonObject value;
-    value.insert(QStringLiteral("id"), descriptor.value(QStringLiteral("id")));
-    value.insert(QStringLiteral("path"), path);
-    value.insert(QStringLiteral("label"), descriptor.value(QStringLiteral("label")));
-    value.insert(QStringLiteral("value"), debugMcpWatchValue(snapshot, path, &found));
-    value.insert(QStringLiteral("found"), found);
-    values.append(value);
-  }
-  return values;
-}
-
-QString debugMcpSnapshotSignature(const QJsonObject& snapshot) {
-  const QJsonArray layerIds = debugMcpSelectionArray(snapshot, QStringLiteral("layerIds"));
-  const QJsonArray layerNames = debugMcpSelectionArray(snapshot, QStringLiteral("layerNames"));
-  const QJsonObject diagnostics = snapshot.value(QStringLiteral("diagnostics")).toObject();
-  const QJsonObject latestFailure = diagnostics.value(QStringLiteral("latestFailure")).toObject();
-  return QStringLiteral("frame=%1|selectionIds=%2|selectionNames=%3|health=%4|diagSeq=%5|diagSeverity=%6|diagCode=%7|diagComponent=%8|trace=%9|properties=%10")
-      .arg(snapshot.value(QStringLiteral("playback"))
-               .toObject()
-               .value(QStringLiteral("frame"))
-               .toVariant()
-               .toLongLong())
-      .arg(debugMcpJoinedArray(layerIds))
-      .arg(debugMcpJoinedArray(layerNames))
-      .arg(snapshot.value(QStringLiteral("diagnostics"))
-               .toObject()
-               .value(QStringLiteral("healthState"))
-               .toString())
-      .arg(diagnostics.value(QStringLiteral("latestSequence")).toVariant().toLongLong())
-      .arg(latestFailure.value(QStringLiteral("severity")).toString())
-      .arg(latestFailure.value(QStringLiteral("code")).toString())
-      .arg(latestFailure.value(QStringLiteral("component")).toString())
-      .arg(debugMcpSnapshotTraceText(snapshot))
-      .arg(debugMcpSnapshotPropertiesText(snapshot));
-}
-
-QString debugMcpConditionSummary(const QJsonObject& condition) {
-  const QString label = condition.value(QStringLiteral("label")).toString().trimmed();
-  const QString suffix = label.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(label);
-  return QStringLiteral("#%1 %2%3")
-      .arg(condition.value(QStringLiteral("id")).toInt())
-      .arg(condition.value(QStringLiteral("kind")).toString())
-      .arg(suffix);
-}
-
-QString debugMcpSnapshotSelectionKey(const QJsonObject& snapshot) {
-  const QJsonArray layerIds = debugMcpSelectionArray(snapshot, QStringLiteral("layerIds"));
-  const QJsonArray layerNames = debugMcpSelectionArray(snapshot, QStringLiteral("layerNames"));
-  return QStringLiteral("%1|%2")
-      .arg(debugMcpJoinedArray(layerIds))
-      .arg(debugMcpJoinedArray(layerNames));
-}
-
-QString debugMcpSnapshotHealthState(const QJsonObject& snapshot) {
-  return snapshot.value(QStringLiteral("diagnostics"))
-      .toObject()
-      .value(QStringLiteral("healthState"))
-      .toString();
-}
-
-QJsonObject debugMcpLatestFailure(const QJsonObject& snapshot) {
-  return snapshot.value(QStringLiteral("diagnostics"))
-      .toObject()
-      .value(QStringLiteral("latestFailure"))
-      .toObject();
-}
-
-qint64 debugMcpSnapshotFrame(const QJsonObject& snapshot) {
-  return snapshot.value(QStringLiteral("playback"))
-      .toObject()
-      .value(QStringLiteral("frame"))
-      .toVariant()
-      .toLongLong();
-}
-
-bool debugMcpMatchesCondition(const QJsonObject& condition, const QJsonObject& snapshot) {
-  if (!condition.value(QStringLiteral("enabled")).toBool(true)) {
-    return false;
-  }
-
-  const QString kind = condition.value(QStringLiteral("kind")).toString();
-  const QJsonValue rawValue = condition.value(QStringLiteral("value"));
-
-  if (kind == QStringLiteral("frame_equals")) {
-    return debugMcpSnapshotFrame(snapshot) ==
-           rawValue.toVariant().toLongLong();
-  }
-
-  if (kind == QStringLiteral("frame_range")) {
-    const QJsonObject value = rawValue.toObject();
-    const qint64 frame = debugMcpSnapshotFrame(snapshot);
-    const qint64 minFrame = value.value(QStringLiteral("min")).toVariant().toLongLong();
-    const qint64 maxFrame = value.value(QStringLiteral("max")).toVariant().toLongLong();
-    const bool lowerOk = !value.contains(QStringLiteral("min")) || frame >= minFrame;
-    const bool upperOk = !value.contains(QStringLiteral("max")) || frame <= maxFrame;
-    return lowerOk && upperOk;
-  }
-
-  if (kind == QStringLiteral("selection_contains")) {
-    const QString selectionKey = debugMcpSnapshotSelectionKey(snapshot);
-    if (rawValue.isArray()) {
-      for (const QJsonValue& entry : rawValue.toArray()) {
-        const QString needle = entry.toString();
-        if (!needle.isEmpty() &&
-            (selectionKey.contains(needle, Qt::CaseInsensitive) ||
-             debugMcpJoinedArray(debugMcpSelectionArray(snapshot, QStringLiteral("layerIds")))
-                 .contains(needle, Qt::CaseInsensitive) ||
-             debugMcpJoinedArray(debugMcpSelectionArray(snapshot, QStringLiteral("layerNames")))
-                 .contains(needle, Qt::CaseInsensitive))) {
-          return true;
-        }
-      }
-      return false;
-    }
-    const QString needle = rawValue.toString();
-    return !needle.isEmpty() && selectionKey.contains(needle, Qt::CaseInsensitive);
-  }
-
-  if (kind == QStringLiteral("health_is")) {
-    return debugMcpSnapshotHealthState(snapshot).compare(
-               rawValue.toString(), Qt::CaseInsensitive) == 0;
-  }
-
-  if (kind == QStringLiteral("trace_contains")) {
-    const QString needle = rawValue.toString().trimmed();
-    return !needle.isEmpty() &&
-           debugMcpSnapshotTraceText(snapshot).contains(needle, Qt::CaseInsensitive);
-  }
-
-  if (kind == QStringLiteral("diagnostic_severity_is")) {
-    const QJsonObject failure = debugMcpLatestFailure(snapshot);
-    return !failure.isEmpty() &&
-           failure.value(QStringLiteral("severity")).toString().compare(
-               rawValue.toString(), Qt::CaseInsensitive) == 0;
-  }
-
-  if (kind == QStringLiteral("diagnostic_code_is")) {
-    const QJsonObject failure = debugMcpLatestFailure(snapshot);
-    return !failure.isEmpty() &&
-           failure.value(QStringLiteral("code")).toString().compare(
-               rawValue.toString(), Qt::CaseInsensitive) == 0;
-  }
-
-  if (kind == QStringLiteral("diagnostic_matches")) {
-    const QJsonObject failure = debugMcpLatestFailure(snapshot);
-    const QJsonObject expected = rawValue.toObject();
-    if (failure.isEmpty()) {
-      return false;
-    }
-    const auto matches = [&failure, &expected](const QString& key) {
-      return !expected.contains(key) ||
-             failure.value(key).toString().compare(
-                 expected.value(key).toString(), Qt::CaseInsensitive) == 0;
-    };
-    return matches(QStringLiteral("severity")) &&
-           matches(QStringLiteral("code")) &&
-           matches(QStringLiteral("component")) &&
-           matches(QStringLiteral("objectId"));
-  }
-
-  if (kind == QStringLiteral("property_equals")) {
-    const QJsonObject value = rawValue.toObject();
-    const QString path = value.value(QStringLiteral("path")).toString(
-        condition.value(QStringLiteral("path")).toString());
-    if (path.isEmpty()) {
-      return false;
-    }
-
-    const QJsonValue propertiesValue = snapshot.value(QStringLiteral("properties"));
-    if (!propertiesValue.isArray()) {
-      return false;
-    }
-
-    const QJsonArray properties = propertiesValue.toArray();
-    for (const QJsonValue& entryValue : properties) {
-      const QJsonObject entry = entryValue.toObject();
-      if (entry.value(QStringLiteral("path")).toString() != path) {
-        continue;
-      }
-      const QJsonValue entrySerialized =
-          QJsonValue::fromVariant(entry.value(QStringLiteral("value")).toVariant());
-      const QJsonValue expectedSerialized =
-          QJsonValue::fromVariant(value.value(QStringLiteral("value")).toVariant());
-      if (entrySerialized.isObject() && expectedSerialized.isObject()) {
-        return entrySerialized.toObject() == expectedSerialized.toObject();
-      }
-      if (entrySerialized.isArray() && expectedSerialized.isArray()) {
-        return entrySerialized.toArray() == expectedSerialized.toArray();
-      }
-      return entrySerialized.toVariant() == expectedSerialized.toVariant();
-    }
-    return false;
-  }
-
-  return false;
-}
-
-bool debugMcpConditionAlreadyHit(const QJsonObject& state, int conditionId, const QString& signature) {
-  const QJsonObject lastBreakHit = state.value(QStringLiteral("lastBreakHit")).toObject();
-  return lastBreakHit.value(QStringLiteral("conditionId")).toInt(-1) == conditionId &&
-         lastBreakHit.value(QStringLiteral("signature")).toString() == signature;
-}
-
-void debugMcpAppendHistoryEntry(QJsonObject& state, QJsonObject entry) {
-  QJsonArray history = state.value(QStringLiteral("history")).toArray();
-  entry.insert(QStringLiteral("timestamp"),
-               QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
-  history.append(entry);
-  if (history.size() > 100) {
-    history = trimJsonArray(history, 100);
-  }
-  state.insert(QStringLiteral("history"), history);
-}
-
-bool debugMcpRecordBreakHit(QJsonObject& state, const QJsonObject& snapshot,
-                            const QJsonObject& condition,
-                            const QJsonArray& beforeSnapshots) {
-  const int conditionId = condition.value(QStringLiteral("id")).toInt(-1);
-  if (conditionId < 0) {
-    return false;
-  }
-
-  const QString signature = debugMcpSnapshotSignature(snapshot);
-  if (debugMcpConditionAlreadyHit(state, conditionId, signature)) {
-    return false;
-  }
-
-  QJsonObject session = state.value(QStringLiteral("session")).toObject();
-  const QString playbackState = snapshot.value(QStringLiteral("playback"))
-      .toObject()
-      .value(QStringLiteral("state"))
-      .toString()
-      .toLower();
-  const bool wasPlaying = playbackState == QStringLiteral("playing");
-  session.insert(QStringLiteral("paused"), true);
-  session.insert(QStringLiteral("lastAction"), QStringLiteral("break-hit"));
-  session.insert(QStringLiteral("pauseReason"), QStringLiteral("breakpoint"));
-  session.insert(QStringLiteral("wasPlayingBeforePause"), wasPlaying);
-  session.insert(QStringLiteral("pausedAtFrame"), debugMcpSnapshotFrame(snapshot));
-  state.insert(QStringLiteral("session"), session);
-
-  QJsonObject lastBreakHit;
-  lastBreakHit.insert(QStringLiteral("conditionId"), conditionId);
-  lastBreakHit.insert(QStringLiteral("condition"), condition);
-  lastBreakHit.insert(QStringLiteral("reason"),
-                      QStringLiteral("Matched %1").arg(debugMcpConditionSummary(condition)));
-  lastBreakHit.insert(QStringLiteral("matchedAt"),
-                      QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
-  lastBreakHit.insert(QStringLiteral("signature"), signature);
-  lastBreakHit.insert(QStringLiteral("snapshot"), snapshot);
-  lastBreakHit.insert(QStringLiteral("watches"), debugMcpWatchValues(state, snapshot));
-  lastBreakHit.insert(QStringLiteral("beforeSnapshots"), trimJsonArray(beforeSnapshots, 8));
-  lastBreakHit.insert(QStringLiteral("afterSnapshots"), QJsonArray{});
-  state.insert(QStringLiteral("lastBreakHit"), lastBreakHit);
-
-  QJsonObject historyEntry;
-  historyEntry.insert(QStringLiteral("type"), QStringLiteral("break-hit"));
-  historyEntry.insert(QStringLiteral("conditionId"), conditionId);
-  historyEntry.insert(QStringLiteral("conditionKind"),
-                      condition.value(QStringLiteral("kind")).toString());
-  debugMcpAppendHistoryEntry(state, historyEntry);
-  return true;
 }
 
 bool debugMcpAutoSyncPlaybackState(QJsonObject& state, ArtifactPlaybackService* playbackService)
@@ -5482,20 +4826,20 @@ private:
       return;
     }
 
-    QJsonObject state = debugMcpNormalizeStateJson(debugMcpReadStateJson());
+    QJsonObject state = Artifact::debugMcpNormalizeStateJson(Artifact::debugMcpReadStateJson());
     bool stateChanged = debugMcpAutoSyncPlaybackState(state, playbackService_);
 
     const QJsonArray conditions = state.value(QStringLiteral("breakConditions")).toArray();
     const QJsonArray watchDescriptors = state.value(QStringLiteral("watchDescriptors")).toArray();
     if (conditions.isEmpty() && watchDescriptors.isEmpty()) {
       if (stateChanged) {
-        debugMcpWriteStateJson(state);
+        Artifact::debugMcpWriteStateJson(state);
       }
       return;
     }
 
     const QJsonObject snapshot = buildDebugBridgeSnapshotJson();
-    const QJsonArray watchValues = debugMcpWatchValues(state, snapshot);
+    const QJsonArray watchValues = Artifact::debugMcpWatchValues(state, snapshot);
     if (!watchValues.isEmpty()) {
       QJsonObject watchSnapshot;
       watchSnapshot.insert(QStringLiteral("timestamp"),
@@ -5511,10 +4855,10 @@ private:
       if (lastBreakHit.value(QStringLiteral("conditionId")).toInt(-1) == pendingBreakConditionId_) {
         QJsonArray afterSnapshots = lastBreakHit.value(QStringLiteral("afterSnapshots")).toArray();
         afterSnapshots.append(snapshot);
-        lastBreakHit.insert(QStringLiteral("afterSnapshots"), trimJsonArray(afterSnapshots, 8));
+        lastBreakHit.insert(QStringLiteral("afterSnapshots"), Artifact::trimJsonArray(afterSnapshots, 8));
         state.insert(QStringLiteral("lastBreakHit"), lastBreakHit);
         --afterSamplesRemaining_;
-        debugMcpWriteStateJson(state);
+        Artifact::debugMcpWriteStateJson(state);
         return;
       }
       afterSamplesRemaining_ = 0;
@@ -5522,34 +4866,34 @@ private:
     if (state.value(QStringLiteral("session")).toObject()
             .value(QStringLiteral("paused")).toBool(false)) {
       if (stateChanged) {
-        debugMcpWriteStateJson(state);
+        Artifact::debugMcpWriteStateJson(state);
       }
       return;
     }
 
     for (const QJsonValue& value : conditions) {
       const QJsonObject condition = value.toObject();
-      if (!debugMcpMatchesCondition(condition, snapshot)) {
+      if (!Artifact::debugMcpMatchesCondition(condition, snapshot)) {
         continue;
       }
-      if (debugMcpRecordBreakHit(state, snapshot, condition, recentSnapshots_)) {
+      if (Artifact::debugMcpRecordBreakHit(state, snapshot, condition, recentSnapshots_)) {
         if (playbackService_->state() == PlaybackState::Playing) {
           playbackService_->pause();
         }
         pendingBreakConditionId_ = condition.value(QStringLiteral("id")).toInt(-1);
         afterSamplesRemaining_ = 8;
-        debugMcpWriteStateJson(state);
+        Artifact::debugMcpWriteStateJson(state);
       } else if (stateChanged) {
-        debugMcpWriteStateJson(state);
+        Artifact::debugMcpWriteStateJson(state);
       }
       return;
     }
 
     recentSnapshots_.append(snapshot);
-    recentSnapshots_ = trimJsonArray(recentSnapshots_, 8);
+    recentSnapshots_ = Artifact::trimJsonArray(recentSnapshots_, 8);
 
     if (stateChanged) {
-      debugMcpWriteStateJson(state);
+      Artifact::debugMcpWriteStateJson(state);
     }
   }
 
@@ -5588,7 +4932,7 @@ private:
   {
     QJsonObject snapshot = buildDebugBridgeSnapshotJson();
     snapshot.insert(QStringLiteral("watches"),
-                    debugMcpWatchValues(debugMcpReadStateJson(), snapshot));
+                    Artifact::debugMcpWatchValues(Artifact::debugMcpReadStateJson(), snapshot));
     const QByteArray payload = QJsonDocument(snapshot).toJson(QJsonDocument::Compact);
     if (!force && payload == lastPayload_) {
       return;
@@ -5636,56 +4980,8 @@ void sanitizeLayoutStore(ArtifactCore::FastSettingsStore &layoutStore) {
   layoutStore.sync();
 }
 
-QString buildWindowTitle() {
-  const bool uiTestApplication =
-      QCoreApplication::applicationName() ==
-      QStringLiteral("ArtifactStudioUiTest");
-  QString title = QStringLiteral("%1 %2")
-                      .arg(uiTestApplication ? QStringLiteral("Artifact UI Test")
-                                             : QStringLiteral("Artifact"),
-                           QStringLiteral(ARTIFACT_VERSION_STRING));
-
-  const QString buildHash = QStringLiteral(ARTIFACT_BUILD_GIT_HASH);
-  const QString buildStamp = QStringLiteral(ARTIFACT_BUILD_TIMESTAMP);
-  const QString buildDirty = QStringLiteral(ARTIFACT_BUILD_DIRTY);
-
-  title += QStringLiteral(" | ");
-  title += buildHash;
-  if (buildDirty == QStringLiteral("dirty")) {
-    title += QStringLiteral("*");
-  }
-  title += QStringLiteral(" | ");
-  title += buildStamp;
-  return title;
-}
-
 QIcon buildArtifactAppIcon() {
   return QIcon(QStringLiteral(":/icons/Studio/artifact_app.png"));
-}
-
-char shutdownDiagnosticPathForExit[4096]{};
-
-void recordFinalProcessExitReached() {
-  if (shutdownDiagnosticPathForExit[0] == '\0') {
-    return;
-  }
-  if (FILE *file = std::fopen(shutdownDiagnosticPathForExit, "ab")) {
-    static constexpr char message[] =
-        "FINAL process exit handler reached\n";
-    std::fwrite(message, 1, sizeof(message) - 1, file);
-    std::fflush(file);
-    std::fclose(file);
-  }
-}
-
-void setShutdownDiagnosticPathForExit(const QString &path) {
-  const QByteArray encodedPath = QFile::encodeName(path);
-  const size_t copyLength = std::min(
-      static_cast<size_t>(encodedPath.size()),
-      sizeof(shutdownDiagnosticPathForExit) - 1);
-  std::memcpy(shutdownDiagnosticPathForExit, encodedPath.constData(),
-              copyLength);
-  shutdownDiagnosticPathForExit[copyLength] = '\0';
 }
 
 void showUncleanExitNoticeIfNeeded(bool hadUncleanExit, QWidget *parent) {
@@ -5758,265 +5054,6 @@ bool showRecoveryPrompt(ArtifactAutoSaveManager &autoSave, QWidget *parent) {
 }
 } // namespace
 
-void test() {
-  cv::Mat mat(400, 640, CV_8UC3, cv::Scalar(0, 0, 0));
-  cv::Mat mask(400, 640, CV_8UC3, cv::Scalar(0, 0, 0));
-  cv::Mat dst(400, 640, CV_8UC3, cv::Scalar(0, 0, 0));
-  drawStar5(mat, cv::Scalar(0, 255, 255), // edgeColor（黄）
-            2,                            // edgeThickness
-            cv::Scalar(-1, -1, -1),       // fillColor（無視される）
-            0.8f);
-
-  float threshold = 0.5f;        // この閾値より明るいピクセルがグローの元になる
-  int vertical_blur_radius = 80; // 縦方向ぼかしの半径 (大きいほど縦に伸びる)
-  float intensity = 1.1f;        // グローの強度
-
-  cv::Mat glowed_image =
-      applyVerticalGlow(mat, threshold, vertical_blur_radius, intensity);
-  SetEnvironmentVariableW(L"COREHOST_TRACE", L"1");
-  const std::wstring hostfxrTracePath =
-      QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
-          .filePath(QStringLiteral("hostfxr_trace.log"))
-          .toStdWString();
-  SetEnvironmentVariableW(L"COREHOST_TRACEFILE", hostfxrTracePath.c_str());
-
-  /*
-  DotnetRuntimeHost host;
-
-  // ① .NET SDKのルート or dotnet.exeのルートを指定（例: "C:/Program
-  Files/dotnet"） if (!host.initialize("C:/Program Files/dotnet")) { qWarning()
-  << "hostfxr 初期化失敗"; return;
-  }
-
-  // ② アセンブリパスを指定（.dll）→ ここでは MyApp.dll を仮定
-  QString dllPath = QDir(QCoreApplication::applicationDirPath())
-      .filePath(QStringLiteral("ArtifactScriptRunner.dll"));
-
-  // 呼び出し先の型名とメソッド名（C#側と一致させる）
-  if (!host.loadAssembly(dllPath))
-  {
-   qWarning() << "アセンブリのロード失敗";
-   return;
-  }
-
-  void* method = nullptr;
-  if (!(method =
-  host.getFunctionPointer("ArtifactScriptRunner.ArtifactScriptRunner,ArtifactScriptRunner",
-  "Add"))) {
-   //std::cerr << hostfxr.getError() << std::endl;
-   //return 1;
-  }
-
-
-         */
-  // メソッドを呼び出す。
-  // int result = reinterpret_cast<int(*)(int, int)>(method)(1, 2);
-  // std::cout << result << std::endl;
-
-  /*
-  int test_width = 100;
-  int test_height = 50;
-  cv::Mat input_test_mat(test_height, test_width, CV_32FC4);
-
-  // サンプルデータでMatを埋める (BGRA順)
-  // 例えば、左上は青、右上は赤、左下は緑、右下は白
-  for (int y = 0; y < test_height; ++y) {
-   for (int x = 0; x < test_width; ++x) {
-    // OpenCV Vec4f: [Blue, Green, Red, Alpha]
-    float B = (float)x / test_width;         // xが進むにつれて青が強くなる
-    float G = (float)y / test_height;        // yが進むにつれて緑が強くなる
-    float R = 1.0f - (float)x / test_width;  // xが進むにつれて赤が弱くなる
-    float A = 1.0f;                          // アルファは常に1.0 (不透明)
-
-    input_test_mat.at<cv::Vec4f>(y, x) = cv::Vec4f(B, G, R, A);
-   }
-  }
-
-  cv::Mat output_result_mat = process_bgra_mat_with_halide_gpu(input_test_mat);
-  */
-  cv::Size img_size(800, 600);
-  // 背景色: 0.0-1.0の範囲でグレー (RGBA)
-  /*
-  cv::Scalar bg_color(0.2, 0.2, 0.2, 1.0);
-
-  cv::Point center(400, 300);
-  int size = 200;
-  int radius = 40; // 角の丸め半径
-
-   cv::Mat pentagon_no_fill = drawFilledRoundedPentagon(img_size, bg_color,
-  center, size, radius, cv::Scalar(0.0, 0.0, 0.0, 0.0), // 完全に透明
-   cv::Scalar(0.0, 1.0, 0.0, 1.0), // 不透明な緑
-   2);
-
-  int test_width = 100;
-  int test_height = 50;
-  cv::Mat input_test_mat(test_height, test_width, CV_32FC4);
-
-  // サンプルデータでMatを埋める (BGRA順)
-  // 例えば、左上は青、右上は赤、左下は緑、右下は白
-  for (int y = 0; y < test_height; ++y) {
-   for (int x = 0; x < test_width; ++x) {
-    // OpenCV Vec4f: [Blue, Green, Red, Alpha]
-    float B = (float)x / test_width;         // xが進むにつれて青が強くなる
-    float G = (float)y / test_height;        // yが進むにつれて緑が強くなる
-    float R = 1.0f - (float)x / test_width;  // xが進むにつれて赤が弱くなる
-    float A = 1.0f;                          // アルファは常に1.0 (不透明)
-
-    input_test_mat.at<cv::Vec4f>(y, x) = cv::Vec4f(B, G, R, A);
-   }
-  }
-  */
-  // auto testImage = findAndLoadImageInAppDir("test.jpg", CV_32FC4);
-
-  // auto context=new GpuContext();
-
-  // context->Initialize();
-
-  // auto negateCS = new
-  // NegateCS(context->D3D12RenderDevice(),context->D3D12DeviceContext());
-
-  // negateCS->loadShaderBinaryFromDirectory(QCoreApplication::applicationDirPath(),
-  // "Negate.cso");
-
-  // negateCS->Process(testImage);
-
-  // SpectralGlow glow;
-
-  // glow.ElegantGlow(testImage);
-
-  int width = 600;
-  int height = 400;
-
-  // 作成する単色の色 (例: 青)
-  // QColor::blue() の代わりに QColor(255, 0, 0) (赤), QColor(0, 255, 0) (緑)
-  // なども指定できます。
-  // QColor singleColor = QColor(0, 0, 255); // RGB (赤, 緑, 青)
-  // の値で青色を設定
-
-  // QImageオブジェクトを作成
-  // Format_RGB32 は、各ピクセルが32ビット（RGBA）で表現される形式です。
-  // この形式は、多くのシステムで効率的に扱われます。
-  // QImage image(width, height, QImage::Format_RGB32);
-
-  // 画像を単色で塗りつぶす
-  // fill() メソッドは、指定された色で画像全体を塗りつぶします。
-  // image.fill(singleColor);
-
-  // auto file= findFirstFileByLooseExtensionFromAppDir("mov");
-
-  // FFmpegThumbnailExtractor extractor;
-
-  // auto image=extractor.extractThumbnail(file);
-
-  // QString exePath = QCoreApplication::applicationDirPath();
-
-  // 適当なファイル名（例：thumb_1234.png）
-  // QString fileName = "thumb_" +
-  // QString::number(QDateTime::currentMSecsSinceEpoch()) + ".png";
-
-  // フルパスを作成
-  // QString fullPath = QDir(exePath).filePath(fileName);
-}
-
-static void configureQtPaths() {
-  configureQtPluginPaths();
-}
-
-#if defined(_WIN32)
-static void configureWindowsUtf8Console() {
-  if (GetConsoleWindow() != nullptr) {
-    SetConsoleOutputCP(CP_UTF8);
-    SetConsoleCP(CP_UTF8);
-  }
-
-  std::setlocale(LC_ALL, ".UTF-8");
-
-  const int stdoutFd = _fileno(stdout);
-  if (stdoutFd >= 0 && _isatty(stdoutFd)) {
-    _setmode(stdoutFd, _O_U8TEXT);
-  }
-
-  const int stderrFd = _fileno(stderr);
-  if (stderrFd >= 0 && _isatty(stderrFd)) {
-    _setmode(stderrFd, _O_U8TEXT);
-  }
-
-  const int stdinFd = _fileno(stdin);
-  if (stdinFd >= 0 && _isatty(stdinFd)) {
-    _setmode(stdinFd, _O_U8TEXT);
-  }
-}
-
-static void configureWindowsBinaryConsole() {
-  const int stdinFd = _fileno(stdin);
-  if (stdinFd >= 0) {
-    _setmode(stdinFd, _O_BINARY);
-  }
-  const int stdoutFd = _fileno(stdout);
-  if (stdoutFd >= 0) {
-    _setmode(stdoutFd, _O_BINARY);
-  }
-}
-
-static void bindWindowsStandardHandleToCrt(DWORD standardHandleId,
-                                           int fileDescriptor) {
-  const HANDLE standardHandle = GetStdHandle(standardHandleId);
-  if (standardHandle == nullptr || standardHandle == INVALID_HANDLE_VALUE) {
-    return;
-  }
-  const intptr_t existingHandle = _get_osfhandle(fileDescriptor);
-  if (existingHandle != -1 && existingHandle != -2 &&
-      reinterpret_cast<HANDLE>(existingHandle) == standardHandle) {
-    return;
-  }
-
-  HANDLE duplicateHandle = INVALID_HANDLE_VALUE;
-  if (!DuplicateHandle(GetCurrentProcess(), standardHandle,
-                       GetCurrentProcess(), &duplicateHandle, 0, TRUE,
-                       DUPLICATE_SAME_ACCESS)) {
-    return;
-  }
-  const int duplicateDescriptor =
-      _open_osfhandle(reinterpret_cast<intptr_t>(duplicateHandle), _O_BINARY);
-  if (duplicateDescriptor < 0) {
-    CloseHandle(duplicateHandle);
-    return;
-  }
-  if (_dup2(duplicateDescriptor, fileDescriptor) != 0) {
-    _close(duplicateDescriptor);
-    return;
-  }
-  _close(duplicateDescriptor);
-}
-
-static void configureWindowsCliConsole() {
-  if (GetConsoleWindow() == nullptr) {
-    AttachConsole(ATTACH_PARENT_PROCESS);
-  }
-  bindWindowsStandardHandleToCrt(STD_INPUT_HANDLE, 0);
-  bindWindowsStandardHandleToCrt(STD_OUTPUT_HANDLE, 1);
-  bindWindowsStandardHandleToCrt(STD_ERROR_HANDLE, 2);
-  if (GetConsoleWindow() != nullptr) {
-    SetConsoleOutputCP(CP_UTF8);
-    SetConsoleCP(CP_UTF8);
-  }
-  std::setlocale(LC_ALL, ".UTF-8");
-  const int standardDescriptors[] = {0, 1, 2};
-  for (const int descriptor : standardDescriptors) {
-    if (_get_osfhandle(descriptor) != -1 && _get_osfhandle(descriptor) != -2) {
-      _setmode(descriptor, _O_BINARY);
-    }
-  }
-  std::cin.clear();
-  std::cout.clear();
-  std::cerr.clear();
-}
-#else
-static void configureWindowsUtf8Console() {}
-static void configureWindowsBinaryConsole() {}
-static void configureWindowsCliConsole() {}
-#endif
-
 static int runMcpTcpServerMode(int argc, char *argv[], quint16 port) {
   QCoreApplication app(argc, argv);
   QTcpServer server;
@@ -6061,7 +5098,7 @@ static int runMcpServerMode(int argc, char *argv[], quint16 tcpPort = 0) {
   if (tcpPort > 0) {
     return runMcpTcpServerMode(argc, argv, tcpPort);
   }
-  configureWindowsBinaryConsole();
+  Artifact::configureWindowsBinaryConsole();
 
   QByteArray inputBuffer;
   char chunk[4096];
@@ -6090,310 +5127,8 @@ static int runMcpServerMode(int argc, char *argv[], quint16 tcpPort = 0) {
   return 0;
 }
 
-static int runPythonCli(int argc, char *argv[],
-                        const Artifact::CommandLine& commandLine) {
-  QCoreApplication app(argc, argv);
-  auto* applicationManager = Artifact::ArtifactApplicationManager::instance();
-  (void)applicationManager;
-  (void)Artifact::ArtifactProjectService::instance();
-
-  QString capturedStdout;
-  QString capturedStderr;
-  QString capturedValue;
-  const bool machineOutput = commandLine.gui.jsonOutput ||
-                             commandLine.python.jsonLines;
-  const bool machineRepl = commandLine.python.jsonLines;
-  const bool interactive = commandLine.python.action == QStringLiteral("repl");
-  auto& python = ArtifactCore::PythonEngine::instance();
-  python.setOutputCallback([&](const std::string& text, bool isError) {
-    const QString output = QString::fromUtf8(
-        text.data(), static_cast<qsizetype>(text.size()));
-    if (machineOutput) {
-      (isError ? capturedStderr : capturedStdout).append(output);
-    }
-    if (!machineOutput) {
-      std::ostream& stream = isError ? std::cerr : std::cout;
-      stream.write(text.data(), static_cast<std::streamsize>(text.size()));
-      stream.flush();
-    }
-  });
-  const auto pythonCleanup = qScopeGuard([&python]() {
-    python.setOutputCallback({});
-    if (python.isInitialized()) {
-      python.finalize();
-    }
-  });
-  Q_UNUSED(pythonCleanup);
-
-  const auto writeJsonResponse = [&](bool success, int exitCode,
-                                     const QString& errorCode,
-                                     const QString& errorMessage) {
-    QJsonObject response;
-    response[QStringLiteral("schemaVersion")] = 1;
-    response[QStringLiteral("ok")] = success;
-    response[QStringLiteral("command")] = QStringLiteral("python.%1").arg(
-        commandLine.python.action);
-    QJsonObject result;
-    result[QStringLiteral("stdout")] = capturedStdout;
-    result[QStringLiteral("stderr")] = capturedStderr;
-    if (commandLine.python.action == QStringLiteral("eval") && success) {
-      result[QStringLiteral("value")] = capturedValue;
-    }
-    response[QStringLiteral("result")] = result;
-    QJsonArray warnings;
-    if (python.isExternalRuntime()) {
-      warnings.append(QStringLiteral(
-          "External Python mode cannot call Artifact's in-process C++ API"));
-    }
-    response[QStringLiteral("warnings")] = warnings;
-    if (!success) {
-      QJsonObject error;
-      error[QStringLiteral("code")] = errorCode;
-      error[QStringLiteral("message")] = errorMessage;
-      error[QStringLiteral("details")] = QJsonObject{};
-      response[QStringLiteral("error")] = error;
-    }
-    const QByteArray json = QJsonDocument(response).toJson(QJsonDocument::Compact);
-    std::cout.write(json.constData(), static_cast<std::streamsize>(json.size()));
-    std::cout.put('\n');
-    std::cout.flush();
-    return exitCode;
-  };
-
-  if (!python.initialize()) {
-    const std::string error = python.getLastError();
-    const QString message = QString::fromUtf8(
-        error.data(), static_cast<qsizetype>(error.size()));
-    if (machineOutput) {
-      return writeJsonResponse(false, 3, QStringLiteral("python_unavailable"), message);
-    }
-    if (capturedStderr.isEmpty()) {
-      std::cerr << (message.isEmpty() ? "Python runtime is unavailable" : message.toStdString())
-                << '\n';
-    }
-    return 3;
-  }
-
-  if (python.isExternalRuntime() && interactive) {
-    const QString message = QStringLiteral(
-        "Interactive Python requires the embedded Python runtime");
-    if (machineOutput) {
-      return writeJsonResponse(false, 3, QStringLiteral("persistent_runtime_unavailable"), message);
-    }
-    std::cerr << message.toStdString() << '\n';
-    return 3;
-  }
-  if (python.isExternalRuntime() && !machineOutput) {
-    std::cerr << "Warning: external Python cannot call Artifact's in-process C++ API\n";
-  }
-
-  registerPythonApplicationAPI();
-  python.clearError();
-  if (!commandLine.python.projectPath.isEmpty() &&
-      !Artifact::ArtifactProjectManager::getInstance().loadFromFile(
-          commandLine.python.projectPath)) {
-    const QString message = QStringLiteral("Failed to load project: %1")
-                                .arg(commandLine.python.projectPath);
-    if (machineOutput) {
-      return writeJsonResponse(false, 1, QStringLiteral("project_load_failed"), message);
-    }
-    std::cerr << message.toStdString() << '\n';
-    return 1;
-  }
-
-  bool succeeded = true;
-  if (commandLine.python.action == QStringLiteral("run")) {
-    succeeded = python.executeFile(commandLine.python.target.toStdString());
-  } else if (commandLine.python.action == QStringLiteral("eval")) {
-    const std::string value = python.evaluate(commandLine.python.target.toStdString());
-    succeeded = !python.hasError();
-    if (succeeded && !machineOutput) {
-      std::cout << value << '\n';
-    }
-    if (succeeded && machineOutput) {
-      capturedValue = QString::fromUtf8(value.data(),
-                                        static_cast<qsizetype>(value.size()));
-    }
-  } else {
-    bool continuation = false;
-    bool hadFailure = false;
-    QString pendingRequestId;
-    while (true) {
-      if (!machineRepl) {
-        std::cout << (continuation ? "... " : ">>> ") << std::flush;
-      }
-      std::string line;
-      bool inputReady = false;
-      bool requestOverLimit = false;
-      if (machineRepl) {
-        constexpr size_t maximumRequestBytes = 1024 * 1024;
-        bool consumedInput = false;
-        char character = 0;
-        while (std::cin.get(character)) {
-          consumedInput = true;
-          if (character == '\n') {
-            break;
-          }
-          if (line.size() < maximumRequestBytes) {
-            line.push_back(character);
-          } else {
-            requestOverLimit = true;
-          }
-        }
-        inputReady = consumedInput;
-      } else {
-        inputReady = static_cast<bool>(std::getline(std::cin, line));
-      }
-      if (!inputReady) {
-        if (continuation) {
-          if (machineRepl) {
-            QJsonObject event;
-            event[QStringLiteral("schemaVersion")] = 1;
-            event[QStringLiteral("event")] = QStringLiteral("session_end");
-            event[QStringLiteral("ok")] = false;
-            event[QStringLiteral("status")] = QStringLiteral("incomplete_input");
-            if (!pendingRequestId.isEmpty()) {
-              event[QStringLiteral("requestId")] = pendingRequestId;
-            }
-            event[QStringLiteral("message")] = QStringLiteral(
-                "Input ended while Python was waiting for more lines");
-            const QByteArray json = QJsonDocument(event).toJson(QJsonDocument::Compact);
-            std::cout.write(json.constData(),
-                            static_cast<std::streamsize>(json.size()));
-            std::cout.put('\n');
-            std::cout.flush();
-          } else {
-            std::cerr << "Incomplete Python input at end of stream\n";
-          }
-          hadFailure = true;
-          python.resetConsole();
-        }
-        break;
-      }
-      if (machineRepl) {
-        capturedStdout.clear();
-        capturedStderr.clear();
-        const QByteArray requestBytes(line.data(),
-                                      static_cast<qsizetype>(line.size()));
-        QString requestId;
-        const auto writeJsonLineResponse = [&requestId](QJsonObject response) {
-          response[QStringLiteral("schemaVersion")] = 1;
-          if (!requestId.isEmpty()) {
-            response[QStringLiteral("requestId")] = requestId;
-          }
-          const QByteArray json = QJsonDocument(response).toJson(QJsonDocument::Compact);
-          std::cout.write(json.constData(), static_cast<std::streamsize>(json.size()));
-          std::cout.put('\n');
-          std::cout.flush();
-        };
-        if (requestOverLimit || requestBytes.size() > 1024 * 1024) {
-          QJsonObject response;
-          response[QStringLiteral("ok")] = false;
-          response[QStringLiteral("command")] = QStringLiteral("python.repl");
-          response[QStringLiteral("status")] = QStringLiteral("error");
-          QJsonObject error;
-          error[QStringLiteral("code")] = QStringLiteral("request_too_large");
-          error[QStringLiteral("message")] = QStringLiteral(
-              "JSON Lines request exceeds 1 MiB");
-          error[QStringLiteral("details")] = QJsonObject{};
-          response[QStringLiteral("error")] = error;
-          writeJsonLineResponse(response);
-          hadFailure = true;
-          continue;
-        }
-        QJsonParseError parseError;
-        const QJsonDocument requestDocument =
-            QJsonDocument::fromJson(requestBytes, &parseError);
-        const QJsonObject request = requestDocument.object();
-        const QJsonValue codeValue = request.value(QStringLiteral("code"));
-        const QJsonValue requestIdValue = request.value(QStringLiteral("requestId"));
-        requestId = requestIdValue.toString();
-        if (parseError.error != QJsonParseError::NoError ||
-            !requestDocument.isObject() || !codeValue.isString() ||
-            (!requestIdValue.isUndefined() &&
-             (!requestIdValue.isString() || requestId.size() > 256))) {
-          QJsonObject response;
-          response[QStringLiteral("ok")] = false;
-          response[QStringLiteral("command")] = QStringLiteral("python.repl");
-          response[QStringLiteral("status")] = QStringLiteral("error");
-          QJsonObject error;
-          error[QStringLiteral("code")] = QStringLiteral("invalid_request");
-          error[QStringLiteral("message")] = QStringLiteral(
-              "Each JSON Lines request requires a string code and optional requestId up to 256 characters");
-          error[QStringLiteral("details")] = QJsonObject{};
-          response[QStringLiteral("error")] = error;
-          writeJsonLineResponse(response);
-          hadFailure = true;
-          continue;
-        }
-        python.clearError();
-        continuation = python.pushConsoleLine(
-            codeValue.toString().toUtf8().toStdString());
-        pendingRequestId = continuation ? requestId : QString();
-        const bool lineFailed = !continuation && python.hasError();
-        if (lineFailed) {
-          hadFailure = true;
-          if (capturedStderr.isEmpty()) {
-            const std::string error = python.getLastError();
-            capturedStderr = QString::fromUtf8(
-                error.data(), static_cast<qsizetype>(error.size()));
-          }
-        }
-        QJsonObject response;
-        response[QStringLiteral("ok")] = !lineFailed;
-        response[QStringLiteral("command")] = QStringLiteral("python.repl");
-        response[QStringLiteral("status")] =
-            continuation ? QStringLiteral("needs_more_input")
-                         : (lineFailed ? QStringLiteral("error")
-                                       : QStringLiteral("executed"));
-        QJsonObject result;
-        result[QStringLiteral("stdout")] = capturedStdout;
-        result[QStringLiteral("stderr")] = capturedStderr;
-        response[QStringLiteral("result")] = result;
-        if (lineFailed) {
-          QJsonObject error;
-          error[QStringLiteral("code")] = QStringLiteral("python_execution_failed");
-          error[QStringLiteral("message")] = capturedStderr.trimmed();
-          error[QStringLiteral("details")] = QJsonObject{};
-          response[QStringLiteral("error")] = error;
-        }
-        writeJsonLineResponse(response);
-        continue;
-      }
-      if (!continuation &&
-          (line == "exit()" || line == "quit()" ||
-           line == "exit" || line == "quit")) {
-        break;
-      }
-      python.clearError();
-      continuation = python.pushConsoleLine(line);
-      if (!continuation && python.hasError()) {
-        hadFailure = true;
-      }
-    }
-    succeeded = !hadFailure;
-  }
-
-  if (!succeeded) {
-    const std::string lastError = python.getLastError();
-    if (capturedStderr.isEmpty() && !lastError.empty()) {
-      capturedStderr = QString::fromUtf8(lastError.data(),
-                                         static_cast<qsizetype>(lastError.size()));
-    }
-  }
-
-  int exitCode = succeeded ? 0 : 1;
-  if (machineRepl) {
-    return exitCode;
-  }
-  if (machineOutput) {
-    exitCode = writeJsonResponse(
-        succeeded, exitCode,
-        succeeded ? QString() : QStringLiteral("python_execution_failed"),
-        succeeded ? QString() : capturedStderr.trimmed());
-  }
-
-  return exitCode;
+namespace Artifact {
+int runPythonCli(int argc, char* argv[], const CommandLine& commandLine);
 }
 
 static int runCommandIRCli(int argc, char *argv[],
@@ -6631,8 +5366,8 @@ int Artifact::runApplication(int argc, char *argv[]) {
   // Registered before function-local services are constructed, so this runs
   // after their exit handlers. Its marker distinguishes a completed process
   // exit from a shutdown that stalled during late static destruction.
-  std::atexit(recordFinalProcessExitReached);
-  configureWindowsUtf8Console();
+  std::atexit(Artifact::recordFinalProcessExitReached);
+  Artifact::configureWindowsUtf8Console();
   const QString uiTestCrashDirectory = uiTestExecutable
       ? QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
             .filePath(QStringLiteral("crash_reports"))
@@ -6712,7 +5447,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
   const Artifact::CommandLine parsedCommandLine =
       Artifact::parseCommandLine(commandLineArgs);
   if (parsedCommandLine.type != Artifact::CommandType::Gui) {
-    configureWindowsCliConsole();
+    Artifact::configureWindowsCliConsole();
   }
   const Artifact::CommandLineResult commandLineResult =
       Artifact::validateCommandLine(parsedCommandLine);
@@ -6724,7 +5459,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
   const Artifact::CommandLine& commandLine = commandLineResult.commandLine;
 
   if (commandLine.type == Artifact::CommandType::Help) {
-    printf("ArtifactStudio v%s (%s)\n", ARTIFACT_VERSION_STRING, ARTIFACT_BUILD_GIT_HASH);
+    Artifact::printBuildVersion();
     printf("Usage: Artifact.exe [options] [project.artifact]\n");
     printf("       Artifact.exe render <project.artifact> [render options]\n\n");
     printf("Options:\n");
@@ -6768,7 +5503,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
   }
 
   if (commandLine.type == Artifact::CommandType::Version) {
-    printf("ArtifactStudio v%s (%s)\n", ARTIFACT_VERSION_STRING, ARTIFACT_BUILD_GIT_HASH);
+    Artifact::printBuildVersion();
     return 0;
   }
 
@@ -6801,7 +5536,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
   }
 
   if (commandLine.type == Artifact::CommandType::Python) {
-    return runPythonCli(argc, argv, commandLine);
+    return Artifact::runPythonCli(argc, argv, commandLine);
   }
 
   if (commandLine.type == Artifact::CommandType::Render) {
@@ -6881,7 +5616,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
   }
   DialogLatencyEventFilter dialogLatencyFilter;
   a.installEventFilter(&dialogLatencyFilter);
-  configureQtPaths();
+  Artifact::configureQtPluginPaths();
 
   // Load boot switches (including RenderQueue/Xpu*) after QApplication exists
   // and before the first ArtifactAppSettings access.
@@ -7251,7 +5986,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
     }
   }
 
-  bootstrapPythonScripts();
+  Artifact::bootstrapPythonScripts();
   ArtifactPythonHookManager::runHook(QStringLiteral("on_startup"));
   const bool hadUncleanExit = Artifact::markSessionStartAndDetectUncleanExit();
   const QIcon appIcon = buildArtifactAppIcon();
@@ -7274,7 +6009,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
   initializeProjectBundleIpc(mw);
   ArtifactWorkspaceManager workspaceManager;
   mw->setObjectName("ArtifactMainWindow");
-  mw->setWindowTitle(buildWindowTitle());
+  mw->setWindowTitle(Artifact::buildWindowTitle());
   mw->setWindowIcon(appIcon);
   auto *status = new ArtifactStatusBar(mw);
   mw->setStatusBar(status);
@@ -8972,7 +7707,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
                        << shutdownDiagnosticFile.fileName();
             return;
           }
-          setShutdownDiagnosticPathForExit(shutdownDiagnosticFile.fileName());
+          Artifact::setShutdownDiagnosticPathForExit(shutdownDiagnosticFile.fileName());
           shutdownDiagnosticTimer.start();
           shutdownDiagnosticFile.write(
               QByteArrayLiteral("Artifact shutdown diagnostic session\n"));

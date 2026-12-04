@@ -46,6 +46,7 @@ import Artifact.Layers.Selection.Manager;
 import Application.AppSettings;
 import Artifact.Service.Playback;
 import Time.Rational;
+import Translation.Manager;
 import Settings.Accessibility;
 import Undo.UndoManager;
 import Core.ArtifactArray;
@@ -1315,7 +1316,30 @@ ArtifactPropertyEditorRowWidget *createPropertyRow(
   const QString labelText = meta.displayLabel.isEmpty()
                                 ? humanizePropertyLabel(property.getName())
                                 : meta.displayLabel;
-  const QString rowLabel = labelText;
+  const QString propertyPath = property.getName();
+  QString rowLabel = labelText;
+  if (propertyPath.startsWith(QStringLiteral("orbit."))) {
+    rowLabel = TranslationManager::instance().tr(
+        QStringLiteral("celestial_orbit.") + propertyPath.mid(6), labelText);
+  } else if (propertyPath == QStringLiteral("image.depthMeshEnabled")) {
+    rowLabel = TranslationManager::instance().tr(
+        QStringLiteral("depth_displacement.enabled"), labelText);
+  } else if (propertyPath == QStringLiteral("image.depthMapPath")) {
+    rowLabel = TranslationManager::instance().tr(
+        QStringLiteral("depth_displacement.depth_map"), labelText);
+  } else if (propertyPath == QStringLiteral("image.depthMeshDepthScale")) {
+    rowLabel = TranslationManager::instance().tr(
+        QStringLiteral("depth_displacement.depth_amount"), labelText);
+  } else if (propertyPath == QStringLiteral("image.depthMeshColumns")) {
+    rowLabel = TranslationManager::instance().tr(
+        QStringLiteral("depth_displacement.mesh_columns"), labelText);
+  } else if (propertyPath == QStringLiteral("image.depthMeshRows")) {
+    rowLabel = TranslationManager::instance().tr(
+        QStringLiteral("depth_displacement.mesh_rows"), labelText);
+  } else if (propertyPath == QStringLiteral("image.depthMeshInvert")) {
+    rowLabel = TranslationManager::instance().tr(
+        QStringLiteral("depth_displacement.invert_depth"), labelText);
+  }
   auto *row = new ArtifactPropertyEditorRowWidget(rowLabel, editor,
                                                   property.getName(), parent);
   QString activeStateOverrideName;
@@ -2116,8 +2140,18 @@ void addRowsFromProperties(
       // Static help channels from property metadata. Runs before decorateRow
       // so dynamic state text (e.g. "Mixed") and per-case tooltips win.
       const auto meta = ptr->metadata();
-      if (!meta.tooltip.isEmpty()) {
-        row->setEditorToolTip(meta.tooltip);
+      QString editorTooltip = meta.tooltip;
+      if (ptr->getName() == QStringLiteral("image.depthMeshEnabled")) {
+        editorTooltip = TranslationManager::instance().tr(
+            QStringLiteral("depth_displacement.enabled_tooltip"),
+            editorTooltip);
+      } else if (ptr->getName() == QStringLiteral("image.depthMapPath")) {
+        editorTooltip = TranslationManager::instance().tr(
+            QStringLiteral("depth_displacement.depth_map_tooltip"),
+            editorTooltip);
+      }
+      if (!editorTooltip.isEmpty()) {
+        row->setEditorToolTip(editorTooltip);
       }
       if (!meta.inlineHelp.isEmpty()) {
         row->setSupplementaryText(meta.inlineHelp);
