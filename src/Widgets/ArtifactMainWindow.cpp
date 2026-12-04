@@ -79,6 +79,7 @@ import Artifact.Tool.PuppetTool;
 import Artifact.Widgets.CompositionTextPuppetUndoCommands;
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
+import Artifact.Service.Playback;
 import Artifact.Tool.Manager;
 import Artifact.Composition.Abstract;
 import Artifact.Event.Types;
@@ -1211,6 +1212,7 @@ public:
   bool focusShowGuides_ = false;
   bool focusShowSafeMargins_ = false;
   bool focusShowGizmo_ = false;
+  bool focusShowGrid_ = false;
   QHash<QWidget *, bool> focusChromeVisibility_;
 #if defined(ARTIFACT_QADS_COMPAT_BACKEND)
   QHash<CDockWidget *, bool> focusDockVisibility_;
@@ -2450,6 +2452,9 @@ void ArtifactMainWindow::setCentralWorkspace(const QString &title,
   if (impl_->centralWorkspaceWidget == widget) {
     return;
   }
+  if (impl_->focusMode_) {
+    exitFocusMode();
+  }
   if (impl_->centralWorkspaceWidget) {
     impl_->centralWorkspaceLayout->removeWidget(impl_->centralWorkspaceWidget);
     impl_->centralWorkspaceWidget->hide();
@@ -3333,9 +3338,11 @@ void ArtifactMainWindow::enterFocusMode() {
       impl_->focusShowGuides_ = controller->isShowGuides();
       impl_->focusShowSafeMargins_ = controller->isShowSafeMargins();
       impl_->focusShowGizmo_ = controller->isShowGizmoOverlay();
+      impl_->focusShowGrid_ = controller->isShowGrid();
       controller->setShowGuides(false);
       controller->setShowSafeMargins(false);
       controller->setShowGizmoOverlay(false);
+      controller->setShowGrid(false);
     }
   }
   showFullScreen();
@@ -3407,6 +3414,7 @@ void ArtifactMainWindow::exitFocusMode() {
       controller->setShowGuides(impl_->focusShowGuides_);
       controller->setShowSafeMargins(impl_->focusShowSafeMargins_);
       controller->setShowGizmoOverlay(impl_->focusShowGizmo_);
+      controller->setShowGrid(impl_->focusShowGrid_);
     }
     impl_->focusReviewEditor_.clear();
   }
@@ -5323,13 +5331,26 @@ bool ArtifactMainWindow::eventFilter(QObject *watched, QEvent *event) {
     if (impl_ && impl_->focusMode_ &&
         keyEvent->modifiers() == Qt::NoModifier &&
         (keyEvent->key() == Qt::Key_Escape ||
-         keyEvent->key() == Qt::Key_Space)) {
+         keyEvent->key() == Qt::Key_Space ||
+         keyEvent->key() == Qt::Key_Left ||
+         keyEvent->key() == Qt::Key_Right)) {
       auto *target = qobject_cast<QWidget *>(watched);
       if (target && (target == this || isAncestorOf(target))) {
         if (keyEvent->key() == Qt::Key_Escape) {
           exitFocusMode();
-        } else if (!keyEvent->isAutoRepeat() && impl_->focusReviewEditor_) {
-          impl_->focusReviewEditor_->togglePlayPause();
+        } else if (impl_->focusReviewEditor_) {
+          if (keyEvent->key() == Qt::Key_Space) {
+            if (!keyEvent->isAutoRepeat()) {
+              impl_->focusReviewEditor_->togglePlayPause();
+            }
+          } else if (auto *playback = ArtifactPlaybackService::instance()) {
+            impl_->focusReviewEditor_->pause();
+            if (keyEvent->key() == Qt::Key_Left) {
+              playback->goToPreviousFrame();
+            } else {
+              playback->goToNextFrame();
+            }
+          }
         }
         keyEvent->accept();
         return true;
