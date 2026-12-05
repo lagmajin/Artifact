@@ -560,6 +560,7 @@ void Artifact3DLayer::loadFromFile(const QString &filePath) {
     const bool importedMaterialSlots =
         (importer->lastBackend() == ArtifactCore::MeshImporter::Backend::Ufbx ||
          importer->lastBackend() == ArtifactCore::MeshImporter::Backend::UfbxGltf ||
+         importer->lastBackend() == ArtifactCore::MeshImporter::Backend::Gltf ||
          importer->lastBackend() == ArtifactCore::MeshImporter::Backend::TinyObj) &&
         !importedMaterials.empty() && impl_->mesh_.materialSlotCount() > 0;
     if (importedMaterialSlots && importedMaterials.size() > 1) {
@@ -570,8 +571,10 @@ void Artifact3DLayer::loadFromFile(const QString &filePath) {
       }
       impl_->meshLocalTransforms_.clear();
       impl_->meshUsesSingleInstanceForMaterialSlots_ = true;
-    } else if (importer->lastBackend() ==
-                   ArtifactCore::MeshImporter::Backend::TinyObj &&
+    } else if ((importer->lastBackend() ==
+                    ArtifactCore::MeshImporter::Backend::TinyObj ||
+                importer->lastBackend() ==
+                    ArtifactCore::MeshImporter::Backend::Gltf) &&
                importedMaterials.size() == 1 &&
                impl_->mesh_.materialSlotCount() > 0) {
       impl_->material_ = makeImportedMaterial(importedMaterials.front());
@@ -638,7 +641,8 @@ void Artifact3DLayer::loadFromFile(const QString &filePath) {
     // user-edited), mirroring the texture isEmpty guards above.
     const bool factorsFromUfbx =
         importer->lastBackend() == ArtifactCore::MeshImporter::Backend::Ufbx ||
-        importer->lastBackend() == ArtifactCore::MeshImporter::Backend::UfbxGltf;
+        importer->lastBackend() == ArtifactCore::MeshImporter::Backend::UfbxGltf ||
+        importer->lastBackend() == ArtifactCore::MeshImporter::Backend::Gltf;
     if (factorsFromUfbx && importer->hasLastMetallicFactor() &&
         impl_->material_.metallic() == 0.0f) {
       impl_->material_.setMetallic(importer->lastMetallicFactor());
@@ -1171,6 +1175,17 @@ void Artifact3DLayer::fromJsonProperties(const QJsonObject& obj)
   const QString sourcePath = obj.contains("model.sourcePath")
                                  ? obj.value("model.sourcePath").toString()
                                  : obj.value("sourcePath").toString();
+  const bool reloadsGltfSource =
+      sourcePath.endsWith(QStringLiteral(".gltf"), Qt::CaseInsensitive) ||
+      sourcePath.endsWith(QStringLiteral(".glb"), Qt::CaseInsensitive);
+  const auto restoredTexturePath = [reloadsGltfSource](
+      const QString& savedPath, const QString& importedPath) {
+    if (reloadsGltfSource && !savedPath.isEmpty() &&
+        !QFileInfo(savedPath).isFile() && QFileInfo(importedPath).isFile()) {
+      return importedPath;
+    }
+    return savedPath;
+  };
   if (!sourcePath.isEmpty()) {
     const QFileInfo sourceInfo(sourcePath);
     if (sourceInfo.exists() && sourceInfo.isFile()) {
@@ -1530,7 +1545,9 @@ void Artifact3DLayer::fromJsonProperties(const QJsonObject& obj)
   const QString baseColorTexture = obj.contains("material.baseColorTexture")
                                        ? obj.value("material.baseColorTexture").toString()
                                        : QString();
-  impl_->material_.setBaseColorTexture(ArtifactCore::UniString::fromQString(baseColorTexture));
+  impl_->material_.setBaseColorTexture(ArtifactCore::UniString::fromQString(
+      restoredTexturePath(baseColorTexture,
+          impl_->material_.baseColorTexture().toQString())));
   impl_->material_.setBaseColorUvScale(finiteClamped(
       static_cast<float>(obj.value("material.baseColorUvScale").toDouble(
           impl_->material_.baseColorUvScale())),
@@ -1553,7 +1570,9 @@ void Artifact3DLayer::fromJsonProperties(const QJsonObject& obj)
   const QString metallicRoughnessTexture =
       obj.value("material.metallicRoughnessTexture").toString();
   impl_->material_.setMetallicRoughnessTexture(
-      ArtifactCore::UniString::fromQString(metallicRoughnessTexture));
+      ArtifactCore::UniString::fromQString(restoredTexturePath(
+          metallicRoughnessTexture,
+          impl_->material_.metallicRoughnessTexture().toQString())));
   impl_->material_.setMetallicTexture(ArtifactCore::UniString::fromQString(
       obj.value("material.metallicTexture").toString()));
   impl_->material_.setRoughnessTexture(ArtifactCore::UniString::fromQString(
@@ -1608,7 +1627,9 @@ void Artifact3DLayer::fromJsonProperties(const QJsonObject& obj)
       obj.value("material.metallicRoughnessUvSet").toInt(0));
 
   const QString normalTexture = obj.value("material.normalTexture").toString();
-  impl_->material_.setNormalTexture(ArtifactCore::UniString::fromQString(normalTexture));
+  impl_->material_.setNormalTexture(ArtifactCore::UniString::fromQString(
+      restoredTexturePath(normalTexture,
+          impl_->material_.normalTexture().toQString())));
   impl_->material_.setClearcoatNormalTexture(
       ArtifactCore::UniString::fromQString(
           obj.value("material.clearcoatNormalTexture").toString()));
@@ -1681,7 +1702,9 @@ void Artifact3DLayer::fromJsonProperties(const QJsonObject& obj)
   }
 
   const QString emissionTexture = obj.value("material.emissionTexture").toString();
-  impl_->material_.setEmissionTexture(ArtifactCore::UniString::fromQString(emissionTexture));
+  impl_->material_.setEmissionTexture(ArtifactCore::UniString::fromQString(
+      restoredTexturePath(emissionTexture,
+          impl_->material_.emissionTexture().toQString())));
   impl_->material_.setEmissionTextureUvScale(finiteClamped(
       static_cast<float>(obj.value("material.emissionTextureUvScale")
           .toDouble(impl_->material_.emissionTextureUvScale())),
@@ -1702,7 +1725,9 @@ void Artifact3DLayer::fromJsonProperties(const QJsonObject& obj)
       obj.value("material.emissionTextureUvSet").toInt(0));
 
   const QString occlusionTexture = obj.value("material.occlusionTexture").toString();
-  impl_->material_.setOcclusionTexture(ArtifactCore::UniString::fromQString(occlusionTexture));
+  impl_->material_.setOcclusionTexture(ArtifactCore::UniString::fromQString(
+      restoredTexturePath(occlusionTexture,
+          impl_->material_.occlusionTexture().toQString())));
 
   const QString opacityTexture = obj.value("material.opacityTexture").toString();
   impl_->material_.setOpacityTexture(ArtifactCore::UniString::fromQString(opacityTexture));
@@ -2026,37 +2051,52 @@ void Artifact3DLayer::fromJsonProperties(const QJsonObject& obj)
     restoreIndependentUv("anisotropyTextureUv",
         &ArtifactCore::Material::setAnisotropyTextureUvTransform,
         &ArtifactCore::Material::anisotropyTextureUvTransform);
-    const auto restoreTexture = [&](const char* key,
-                                    void (ArtifactCore::Material::*setter)(
-                                        const ArtifactCore::UniString&)) {
-      const QString path = slot.value(QString::fromLatin1(key)).toString();
+    const auto restoreTexture = [&](const char* key, auto setter, auto getter) {
+      const QString savedPath =
+          slot.value(QString::fromLatin1(key)).toString();
       if (slot.contains(QString::fromLatin1(key))) {
+        const QString path = restoredTexturePath(
+            savedPath, (material.*getter)().toQString());
         (material.*setter)(ArtifactCore::UniString::fromQString(path));
       }
     };
-    restoreTexture("baseColorTexture", &ArtifactCore::Material::setBaseColorTexture);
+    restoreTexture("baseColorTexture", &ArtifactCore::Material::setBaseColorTexture,
+        &ArtifactCore::Material::baseColorTexture);
     restoreTexture("metallicRoughnessTexture",
-        &ArtifactCore::Material::setMetallicRoughnessTexture);
+        &ArtifactCore::Material::setMetallicRoughnessTexture,
+        &ArtifactCore::Material::metallicRoughnessTexture);
     restoreTexture("metallicTexture",
-        &ArtifactCore::Material::setMetallicTexture);
+        &ArtifactCore::Material::setMetallicTexture,
+        &ArtifactCore::Material::metallicTexture);
     restoreTexture("roughnessTexture",
-        &ArtifactCore::Material::setRoughnessTexture);
-    restoreTexture("normalTexture", &ArtifactCore::Material::setNormalTexture);
+        &ArtifactCore::Material::setRoughnessTexture,
+        &ArtifactCore::Material::roughnessTexture);
+    restoreTexture("normalTexture", &ArtifactCore::Material::setNormalTexture,
+        &ArtifactCore::Material::normalTexture);
     restoreTexture("clearcoatNormalTexture",
-        &ArtifactCore::Material::setClearcoatNormalTexture);
+        &ArtifactCore::Material::setClearcoatNormalTexture,
+        &ArtifactCore::Material::clearcoatNormalTexture);
     restoreTexture("clearcoatTexture",
-        &ArtifactCore::Material::setClearcoatTexture);
+        &ArtifactCore::Material::setClearcoatTexture,
+        &ArtifactCore::Material::clearcoatTexture);
     restoreTexture("clearcoatRoughnessTexture",
-        &ArtifactCore::Material::setClearcoatRoughnessTexture);
-    restoreTexture("emissionTexture", &ArtifactCore::Material::setEmissionTexture);
-    restoreTexture("occlusionTexture", &ArtifactCore::Material::setOcclusionTexture);
-    restoreTexture("opacityTexture", &ArtifactCore::Material::setOpacityTexture);
+        &ArtifactCore::Material::setClearcoatRoughnessTexture,
+        &ArtifactCore::Material::clearcoatRoughnessTexture);
+    restoreTexture("emissionTexture", &ArtifactCore::Material::setEmissionTexture,
+        &ArtifactCore::Material::emissionTexture);
+    restoreTexture("occlusionTexture", &ArtifactCore::Material::setOcclusionTexture,
+        &ArtifactCore::Material::occlusionTexture);
+    restoreTexture("opacityTexture", &ArtifactCore::Material::setOpacityTexture,
+        &ArtifactCore::Material::opacityTexture);
     restoreTexture("sheenColorTexture",
-        &ArtifactCore::Material::setSheenColorTexture);
+        &ArtifactCore::Material::setSheenColorTexture,
+        &ArtifactCore::Material::sheenColorTexture);
     restoreTexture("sheenRoughnessTexture",
-        &ArtifactCore::Material::setSheenRoughnessTexture);
+        &ArtifactCore::Material::setSheenRoughnessTexture,
+        &ArtifactCore::Material::sheenRoughnessTexture);
     restoreTexture("anisotropyTexture",
-        &ArtifactCore::Material::setAnisotropyTexture);
+        &ArtifactCore::Material::setAnisotropyTexture,
+        &ArtifactCore::Material::anisotropyTexture);
   }
 }
 
