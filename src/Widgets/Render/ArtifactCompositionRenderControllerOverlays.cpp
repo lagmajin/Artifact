@@ -1638,7 +1638,10 @@ void CompositionRenderController::Impl::drawViewportOverlayPass(
 
       ::Artifact::drawSelectionOverlay(
           renderer_.get(), selectedLayer, overlayViewMatrix,
-          overlayProjMatrix);
+          overlayProjMatrix,
+          shapeContourVisibilityMode_ !=
+              CompositionShapeContourVisibilityMode::Never,
+          false);
 
       // F1 (Phase D-1): shape vertex/tangent/segment emphasis on top of
       // the selection overlay. DTO only; no layer mutation here.
@@ -1679,7 +1682,10 @@ void CompositionRenderController::Impl::drawViewportOverlayPass(
           }
           ::Artifact::drawSelectionOverlay(
               renderer_.get(), additionalLayer, overlayViewMatrix,
-              overlayProjMatrix);
+              overlayProjMatrix,
+              shapeContourVisibilityMode_ !=
+                  CompositionShapeContourVisibilityMode::Never,
+              false);
         }
       }
 
@@ -1705,6 +1711,34 @@ void CompositionRenderController::Impl::drawViewportOverlayPass(
 
     }
 
+  }
+
+  // P1-7: Always mode draws shape contours for every visible shape
+  // layer through the contour-only selection overlay path, independent
+  // of selection. The primary selected layer is skipped here because
+  // its contour was already drawn with the selection overlay above;
+  // other selected layers may draw twice, which is visually idempotent
+  // (identical color and width).
+  if (shapeContourVisibilityMode_ ==
+          CompositionShapeContourVisibilityMode::Always &&
+      renderer_) {
+    for (const auto &layer : layers) {
+      if (!layer ||
+          (layer->id() == selectedLayerId_ && !showGizmoOverlay_) ||
+          !isLayerEffectivelyVisible(layer) ||
+          !layer->isActiveAt(currentFrame) ||
+          !passesLayerRenderFilter(layerRenderFilter_, selectedIds,
+                                   selectedLayerId_, layer) ||
+          !passesLayerCategoryMask(viewportLayerCategoryMask_, layer,
+                                   CompositionViewportLayerCategory::Shape)) {
+        continue;
+      }
+      if (!dynamic_cast<ArtifactShapeLayer *>(layer.get())) {
+        continue;
+      }
+      ::Artifact::drawSelectionOverlay(renderer_.get(), layer, nullptr,
+                                       nullptr, true, true);
+    }
   }
 
   const bool anchorOverlayToolActive =

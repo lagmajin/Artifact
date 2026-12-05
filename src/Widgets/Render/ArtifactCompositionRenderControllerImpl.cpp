@@ -1888,6 +1888,16 @@ public:
   // Default keeps the previous hardcoded 0.35 behavior.
   float xRayOverlayOpacity_ = 0.35f;
 
+  // P1-2: Ghosted context display, independent from X-Ray. While on,
+  // non-selected layers get an extra viewport-only opacity multiplier.
+  bool showGhostedContext_ = false;
+  float ghostedContextOpacity_ = 0.35f;
+
+  // P1-7: shape contour visibility mode. Default preserves the existing
+  // selected-layers-only contour behavior.
+  CompositionShapeContourVisibilityMode shapeContourVisibilityMode_ =
+      CompositionShapeContourVisibilityMode::SelectedLayers;
+
   // P1-4: viewport-wide shading mode for 3D mesh layers. Viewport-only
   // override; never persisted and never applied to Render Queue instances.
   CompositionViewportShadingMode viewportShadingMode_ =

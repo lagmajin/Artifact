@@ -15309,6 +15309,17 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
   QAction *shadeXRayAct = shadingMenu->addAction(QStringLiteral("X-Ray"));
   QAction *shadeIsolationAct =
       shadingMenu->addAction(QStringLiteral("Isolate Selected"));
+  // P1-2: Ghosted context toggle. Applied from the shading menu hide
+  // handler (no new signal/slot connection), like Backface Culling.
+  QAction *shadeGhostedContextAct =
+      shadingMenu->addAction(QStringLiteral("Ghosted Context"));
+  // P1-7: mask path overlay kind toggles. The kinds themselves already
+  // exist as LineDebugKind visibility state; these actions only expose
+  // them in the shading menu and apply on menu hide.
+  QAction *shadeMaskPathAct =
+      shadingMenu->addAction(QStringLiteral("Mask Path"));
+  QAction *shadeMaskHandleAct =
+      shadingMenu->addAction(QStringLiteral("Mask Handle"));
   // P1-4: viewport-only backface culling. No ShortcutId yet (would require an
   // ArtifactCore interface change); the menu is the sole toggle for now.
   QAction *shadeBackfaceCullingAct =
@@ -15317,7 +15328,9 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
                           shadeMotionPathAct, shadeEffectHitboxAct,
                           shadeAnchorCenterAct, shadeCameraFrustumAct,
                           shadeDensityHeatmapAct, shadeGizmoAct, shadeXRayAct,
-                          shadeIsolationAct, shadeBackfaceCullingAct}) {
+                          shadeIsolationAct, shadeGhostedContextAct,
+                          shadeMaskPathAct, shadeMaskHandleAct,
+                          shadeBackfaceCullingAct}) {
     action->setCheckable(true);
   }
   impl_->xRayAction_ = shadeXRayAct;
@@ -15414,6 +15427,47 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
     shadingMenu->addAction(xRayOpacityAction);
     impl_->xRayOpacitySlider_ = slider;
   }
+  // P1-2: Ghosted context attenuation slider. Mirrors the X-Ray panel
+  // layout, but the value is applied from the shading menu hide handler
+  // (see below) instead of a new valueChanged connection, following
+  // the aspect-mask / backface-culling precedent in this menu.
+  QSlider *ghostOpacitySlider = nullptr;
+  {
+    QWidget *ghostOpacityPanel = new QWidget(shadingMenu);
+    ghostOpacityPanel->setObjectName(QStringLiteral("ghostOpacityPanel"));
+    auto *row = new QHBoxLayout(ghostOpacityPanel);
+    row->setContentsMargins(8, 2, 8, 2);
+    auto *label = new QLabel(QStringLiteral("Ghost Opacity"), ghostOpacityPanel);
+    label->setMinimumWidth(88);
+    row->addWidget(label);
+    auto *slider = new QSlider(Qt::Horizontal, ghostOpacityPanel);
+    slider->setRange(5, 100);
+    slider->setSingleStep(1);
+    slider->setPageStep(10);
+    slider->setAccessibleName(QStringLiteral("Ghosted context opacity"));
+    slider->setAccessibleDescription(
+        QStringLiteral("Opacity of non-selected layers while Ghosted Context is enabled"));
+    slider->setToolTip(slider->accessibleDescription());
+    auto *valueLabel = new QLabel(ghostOpacityPanel);
+    valueLabel->setMinimumWidth(44);
+    valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    row->addWidget(slider, 1);
+    row->addWidget(valueLabel);
+    if (impl_->renderController_) {
+      const float initialOpacity =
+          impl_->renderController_->ghostedContextOpacity();
+      const int initialPercent =
+          static_cast<int>(initialOpacity * 100.0f + 0.5f);
+      slider->setValue(std::clamp(initialPercent, 5, 100));
+    } else {
+      slider->setValue(35);
+    }
+    valueLabel->setText(QStringLiteral("%1%").arg(slider->value()));
+    QWidgetAction *ghostOpacityAction = new QWidgetAction(shadingMenu);
+    ghostOpacityAction->setDefaultWidget(ghostOpacityPanel);
+    shadingMenu->addAction(ghostOpacityAction);
+    ghostOpacitySlider = slider;
+  }
   QObject::connect(shadeIsolationAct, &QAction::toggled, this,
                    [this](bool checked) {
                      if (!impl_) {
@@ -15438,6 +15492,66 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
               ArtifactCore::ShortcutId::ViewToggleIsolation)));
   shadeBackfaceCullingAct->setToolTip(
       QStringLiteral("Cull back faces of 3D meshes in this viewport only"));
+  shadeGhostedContextAct->setToolTip(
+      QStringLiteral("Dim layers other than the selected layer in this viewport only"));
+  shadeMaskPathAct->setToolTip(
+      QStringLiteral("Show mask path lines in this viewport"));
+  shadeMaskHandleAct->setToolTip(
+      QStringLiteral("Show mask handle lines in this viewport"));
+  // P1-7: shape contour visibility mode submenu. Applied from its own
+  // hide handler (aspect-mask pattern); Selected Layers preserves the
+  // previous behavior.
+  auto *shapeContourMenu = new ViewportStateMenu(QStringLiteral("Shape Contour"), shadingMenu);
+  auto *shapeContourGroup = new QActionGroup(shapeContourMenu);
+  shapeContourGroup->setExclusive(true);
+  const CompositionShapeContourVisibilityMode initialContourMode =
+      impl_->renderController_
+          ? impl_->renderController_->shapeContourVisibilityMode()
+          : CompositionShapeContourVisibilityMode::SelectedLayers;
+  QAction *shapeContourSelectedAct = shapeContourMenu->addAction(
+      QStringLiteral("Selected Layers"));
+  shapeContourSelectedAct->setCheckable(true);
+  shapeContourSelectedAct->setData(
+      static_cast<int>(CompositionShapeContourVisibilityMode::SelectedLayers));
+  shapeContourSelectedAct->setChecked(
+      initialContourMode == CompositionShapeContourVisibilityMode::SelectedLayers);
+  shapeContourGroup->addAction(shapeContourSelectedAct);
+  QAction *shapeContourAlwaysAct =
+      shapeContourMenu->addAction(QStringLiteral("Always"));
+  shapeContourAlwaysAct->setCheckable(true);
+  shapeContourAlwaysAct->setData(
+      static_cast<int>(CompositionShapeContourVisibilityMode::Always));
+  shapeContourAlwaysAct->setChecked(
+      initialContourMode == CompositionShapeContourVisibilityMode::Always);
+  shapeContourGroup->addAction(shapeContourAlwaysAct);
+  QAction *shapeContourNeverAct =
+      shapeContourMenu->addAction(QStringLiteral("Never"));
+  shapeContourNeverAct->setCheckable(true);
+  shapeContourNeverAct->setData(
+      static_cast<int>(CompositionShapeContourVisibilityMode::Never));
+  shapeContourNeverAct->setChecked(
+      initialContourMode == CompositionShapeContourVisibilityMode::Never);
+  shapeContourGroup->addAction(shapeContourNeverAct);
+  shadingMenu->addMenu(shapeContourMenu);
+  shapeContourMenu->setHideHandler([this, shapeContourGroup]() {
+    if (!impl_) {
+      return;
+    }
+    QAction *action = shapeContourGroup->checkedAction();
+    if (!action) {
+      return;
+    }
+    const auto mode = static_cast<CompositionShapeContourVisibilityMode>(
+        action->data().toInt());
+    if (auto *controller = impl_->renderController_) {
+      controller->setShapeContourVisibilityMode(mode);
+    }
+    impl_->forEachActiveSecondaryController(
+        [mode](CompositionRenderController *controller) {
+          controller->setShapeContourVisibilityMode(mode);
+        });
+    impl_->refreshViewportStateLabels();
+  });
   aspectMaskMenu->setHideHandler([this, aspectMaskGroup]() {
     if (!impl_) {
       return;
@@ -15458,7 +15572,8 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
     impl_->refreshViewportStateLabels();
   });
   shadingMenu->setHideHandler(
-      [this, meshShadingGroup, shadeBackfaceCullingAct]() {
+      [this, meshShadingGroup, shadeBackfaceCullingAct, shadeGhostedContextAct,
+       ghostOpacitySlider, shadeMaskPathAct, shadeMaskHandleAct]() {
         if (!impl_) {
           return;
         }
@@ -15480,6 +15595,44 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
         impl_->forEachActiveSecondaryController(
             [cullingEnabled](CompositionRenderController *controller) {
               controller->setViewportBackfaceCulling(cullingEnabled);
+            });
+        // P1-2: Ghosted context toggle + attenuation, applied on hide
+        // like the items above (no new signal/slot connection).
+        const bool ghostedEnabled = shadeGhostedContextAct->isChecked();
+        if (auto *controller = impl_->renderController_) {
+          controller->setShowGhostedContext(ghostedEnabled);
+          if (ghostOpacitySlider) {
+            controller->setGhostedContextOpacity(
+                static_cast<float>(ghostOpacitySlider->value()) / 100.0f);
+          }
+        }
+        impl_->forEachActiveSecondaryController(
+            [ghostedEnabled, ghostOpacitySlider](
+                CompositionRenderController *controller) {
+              controller->setShowGhostedContext(ghostedEnabled);
+              if (ghostOpacitySlider) {
+                controller->setGhostedContextOpacity(
+                    static_cast<float>(ghostOpacitySlider->value()) / 100.0f);
+              }
+            });
+        // P1-7: mask path/handle kind toggles ride the existing
+        // LineDebugKind visibility state (already persisted by the
+        // setter); this menu only drives it.
+        const bool maskPathVisible = shadeMaskPathAct->isChecked();
+        const bool maskHandleVisible = shadeMaskHandleAct->isChecked();
+        if (auto *controller = impl_->renderController_) {
+          controller->setLineDebugKindVisible(LineDebugKind::MaskPath,
+                                              maskPathVisible);
+          controller->setLineDebugKindVisible(LineDebugKind::MaskHandle,
+                                              maskHandleVisible);
+        }
+        impl_->forEachActiveSecondaryController(
+            [maskPathVisible, maskHandleVisible](
+                CompositionRenderController *controller) {
+              controller->setLineDebugKindVisible(LineDebugKind::MaskPath,
+                                                  maskPathVisible);
+              controller->setLineDebugKindVisible(LineDebugKind::MaskHandle,
+                                                  maskHandleVisible);
             });
         impl_->refreshViewportStateLabels();
       });
@@ -15633,6 +15786,24 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
         impl_->renderController_->isShowIsolationOverlay());
     shadeBackfaceCullingAct->setChecked(
         impl_->renderController_->isViewportBackfaceCulling());
+    shadeGhostedContextAct->setChecked(
+        impl_->renderController_->isShowGhostedContext());
+    shadeMaskPathAct->setChecked(
+        impl_->renderController_->isLineDebugKindVisible(
+            LineDebugKind::MaskPath));
+    shadeMaskHandleAct->setChecked(
+        impl_->renderController_->isLineDebugKindVisible(
+            LineDebugKind::MaskHandle));
+    {
+      const auto contourMode =
+          impl_->renderController_->shapeContourVisibilityMode();
+      shapeContourSelectedAct->setChecked(
+          contourMode == CompositionShapeContourVisibilityMode::SelectedLayers);
+      shapeContourAlwaysAct->setChecked(
+          contourMode == CompositionShapeContourVisibilityMode::Always);
+      shapeContourNeverAct->setChecked(
+          contourMode == CompositionShapeContourVisibilityMode::Never);
+    }
     {
       const auto mask = impl_->renderController_->viewportAspectMask();
       aspectMaskOffAct->setChecked(mask == CompositionViewportAspectMask::Off);

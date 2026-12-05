@@ -1083,6 +1083,58 @@ float CompositionRenderController::xRayOverlayOpacity() const {
 
 }
 
+void CompositionRenderController::setShowGhostedContext(bool show) {
+
+  if (!impl_ || impl_->showGhostedContext_ == show) return;
+  impl_->showGhostedContext_ = show;
+  ArtifactCore::LayeredConfigStore::instance().setValue(
+      QStringLiteral("Viewport/GhostedContext/Enabled"), show);
+  markRenderDirty();
+
+}
+
+bool CompositionRenderController::isShowGhostedContext() const {
+
+  return impl_ ? impl_->showGhostedContext_ : false;
+
+}
+
+void CompositionRenderController::setGhostedContextOpacity(float opacity) {
+
+  if (!impl_) return;
+  const float clamped = std::clamp(opacity, 0.0f, 1.0f);
+  if (impl_->ghostedContextOpacity_ == clamped) return;
+  impl_->ghostedContextOpacity_ = clamped;
+  ArtifactCore::LayeredConfigStore::instance().setValue(
+      QStringLiteral("Viewport/GhostedContext/Opacity"), clamped);
+  markRenderDirty();
+
+}
+
+float CompositionRenderController::ghostedContextOpacity() const {
+
+  return impl_ ? impl_->ghostedContextOpacity_ : 0.35f;
+
+}
+
+void CompositionRenderController::setShapeContourVisibilityMode(
+    CompositionShapeContourVisibilityMode mode) {
+
+  if (!impl_ || impl_->shapeContourVisibilityMode_ == mode) return;
+  impl_->shapeContourVisibilityMode_ = mode;
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+
+}
+
+CompositionShapeContourVisibilityMode
+CompositionRenderController::shapeContourVisibilityMode() const {
+
+  return impl_ ? impl_->shapeContourVisibilityMode_
+               : CompositionShapeContourVisibilityMode::SelectedLayers;
+
+}
+
 void CompositionRenderController::setViewportShadingMode(
     CompositionViewportShadingMode mode) {
 

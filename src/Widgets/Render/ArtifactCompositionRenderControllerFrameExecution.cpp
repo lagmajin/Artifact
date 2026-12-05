@@ -2221,6 +2221,8 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
 
       static_cast<uint8_t>(showIsolationOverlay_ ? 1 : 0),
 
+      static_cast<uint8_t>(showGhostedContext_ ? 1 : 0),
+
       static_cast<uint8_t>(hostSnapshot.viewportInteracting ? 1 : 0),
 
       static_cast<int32_t>(viewportChannelDisplayMode_),
@@ -2720,7 +2722,7 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
         compositionSpaceGpuCachePresentationReady_ && !pipelineEnabled &&
         !frameOutOfRange && !has3DCamera && isFrontOrthographicViewport() &&
         !showIsolationOverlay_ &&
-        !showXRayOverlay_ &&
+        !showXRayOverlay_ && !showGhostedContext_ &&
         std::all_of(layers.cbegin(), layers.cend(),
                     isCompositionSpaceCacheLayer);
     float compositionCacheScale = 1.0f;
@@ -3673,7 +3675,8 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
           layerRenderFilter_ == CompositionLayerRenderFilter::All &&
           viewportChannelDisplayMode_ == ViewportChannelDisplayMode::Color &&
           isFrontOrthographicViewport() && !showIsolationOverlay_ &&
-          !showXRayOverlay_ && !showCompositionRegionOverlay_ &&
+          !showXRayOverlay_ && !showGhostedContext_ &&
+          !showCompositionRegionOverlay_ &&
           !previewOrbitActive_ && !auxiliary3DChannelRequested &&
           !postPassMask.screenSpaceGi && !postPassMask.motionBlurVelocity &&
           !postPassMask.cameraMotionBlur && !postPassMask.timelineMotionBlur &&
@@ -4168,9 +4171,15 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
           const bool xRayDimThisLayer =
               showXRayOverlay_ && !selectedLayerId_.isNil() &&
               layer->id() != selectedLayerId_;
+          // P1-2: Ghosted context dims the same non-selected set through
+          // its own multiplier; composes with X-Ray when both are on.
+          const bool ghostedDimThisLayer =
+              showGhostedContext_ && !selectedLayerId_.isNil() &&
+              layer->id() != selectedLayerId_;
           float opacity =
               layer->opacity() *
-              (xRayDimThisLayer ? xRayOverlayOpacity_ : 1.0f);
+              (xRayDimThisLayer ? xRayOverlayOpacity_ : 1.0f) *
+              (ghostedDimThisLayer ? ghostedContextOpacity_ : 1.0f);
 
           // Opacity-only transitions share the same immutable frame
           // evaluation as the offline CPU/GPU render queue paths.
@@ -5287,9 +5296,15 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
           const bool xRayDimThisLayer =
               showXRayOverlay_ && !selectedLayerId_.isNil() &&
               layer->id() != selectedLayerId_;
+          // P1-2: mirror of the main composite loop's Ghosted dim so
+          // both viewport paths attenuate non-selected layers equally.
+          const bool ghostedDimThisLayer =
+              showGhostedContext_ && !selectedLayerId_.isNil() &&
+              layer->id() != selectedLayerId_;
           const float opacity =
               layer->opacity() *
-              (xRayDimThisLayer ? xRayOverlayOpacity_ : 1.0f);
+              (xRayDimThisLayer ? xRayOverlayOpacity_ : 1.0f) *
+              (ghostedDimThisLayer ? ghostedContextOpacity_ : 1.0f);
 
           if (opacity <= 0.0f) {
 

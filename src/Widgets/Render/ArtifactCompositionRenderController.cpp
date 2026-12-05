@@ -444,6 +444,17 @@ CompositionRenderController::CompositionRenderController(QObject *parent)
         ? std::clamp(xRayOpacity, 0.0f, 1.0f)
         : 0.35f;
   }
+  // P1-2: Ghosted context toggle and its attenuation. Mirrors the X-Ray
+  // keys so both features share the same persistence treatment.
+  impl_->showGhostedContext_ = config.valueBool(
+      QStringLiteral("Viewport/GhostedContext/Enabled"), false);
+  {
+    const float ghostedOpacity = static_cast<float>(config.valueDouble(
+        std::string_view("Viewport/GhostedContext/Opacity"), 0.35));
+    impl_->ghostedContextOpacity_ = std::isfinite(ghostedOpacity)
+        ? std::clamp(ghostedOpacity, 0.0f, 1.0f)
+        : 0.35f;
+  }
   impl_->rigWeightRadius_ = static_cast<float>(config.valueDouble(
       std::string_view("Viewport/RigWeight/Radius"), 36.0));
   impl_->rigWeightOpacity_ = static_cast<float>(config.valueDouble(

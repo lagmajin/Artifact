@@ -119,6 +119,19 @@ enum class CompositionViewportPresentationLayout {
   Cinemascope, // 2.39:1
  };
 
+ // P1-7: viewport-only visibility mode for shape-layer contour lines
+ // (the polygon/path outline drawn with the selection overlay).
+ // SelectedLayers preserves the existing behavior (contour only for
+ // selected shape layers); Always draws contours for every visible
+ // shape layer; Never suppresses contour lines while keeping the
+ // selection bounds rect. Display-only; never persisted to composition
+ // data or the Render Queue.
+ enum class CompositionShapeContourVisibilityMode {
+  SelectedLayers,
+  Always,
+  Never,
+ };
+
  // P0-4: per-viewport visibility mask for layer categories. Independent
  // from CompositionLayerRenderFilter (which is render-queue-scoped) so
  // changing the mask never affects queued output. Categories are encoded
@@ -452,6 +465,21 @@ bool isShowXRayOverlay() const;
 // 0.0-1.0; the default keeps the previous hardcoded 0.35 behavior.
 void setXRayOverlayOpacity(float opacity);
 float xRayOverlayOpacity() const;
+// P1-2: Ghosted context display. Independent from X-Ray: while enabled,
+// layers other than the selected layer are composited with an additional
+// opacity multiplier in the viewport only. When both X-Ray and Ghosted
+// are on, the multipliers compose. Viewport-only; Render Queue output
+// and saved layer opacity are never modified.
+void setShowGhostedContext(bool show);
+bool isShowGhostedContext() const;
+// P1-2: attenuation applied to non-selected layers while Ghosted context
+// is enabled. 0.0-1.0; default matches the X-Ray attenuation (0.35).
+void setGhostedContextOpacity(float opacity);
+float ghostedContextOpacity() const;
+// P1-7: shape contour visibility mode. Viewport-only override; not
+// persisted (follows the aspect-mask precedent).
+void setShapeContourVisibilityMode(CompositionShapeContourVisibilityMode mode);
+CompositionShapeContourVisibilityMode shapeContourVisibilityMode() const;
 // P1-4: viewport-wide shading mode for 3D mesh layers. Viewport-only
 // override; the layer's serialized render mode and the Render Queue output
 // are never modified.

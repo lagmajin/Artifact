@@ -44,7 +44,9 @@ void drawAnchorCenterOverlay(ArtifactIRenderer *renderer,
 void drawSelectionOverlay(ArtifactIRenderer *renderer,
                           const ArtifactAbstractLayerPtr &layer,
                           const QMatrix4x4 *cameraView = nullptr,
-                          const QMatrix4x4 *cameraProj = nullptr);
+                          const QMatrix4x4 *cameraProj = nullptr,
+                          bool includeShapeContour = true,
+                          bool contourOnly = false);
 
 // F1 (Phase D-1): shape vertex/tangent/segment emphasis drawn on top of
 // drawSelectionOverlay for the selected shape layer. Thin DTO; the caller

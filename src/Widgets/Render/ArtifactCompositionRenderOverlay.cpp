@@ -1023,7 +1023,9 @@ void drawTrackerPinOverlay(ArtifactIRenderer *renderer,
 void drawSelectionOverlay(ArtifactIRenderer *renderer,
                           const ArtifactAbstractLayerPtr &layer,
                           const QMatrix4x4 *cameraView,
-                          const QMatrix4x4 *cameraProj)
+                          const QMatrix4x4 *cameraProj,
+                          bool includeShapeContour,
+                          bool contourOnly)
 {
   if (!renderer || !layer) {
     return;
@@ -1043,6 +1045,7 @@ void drawSelectionOverlay(ArtifactIRenderer *renderer,
 
   const FloatColor outerColor{0.15f, 0.95f, 1.0f, 0.92f};
   const FloatColor innerColor{0.02f, 0.08f, 0.10f, 0.72f};
+  if (!contourOnly) {
   renderer->drawSolidLine({static_cast<float>(tl.x()), static_cast<float>(tl.y())},
                           {static_cast<float>(tr.x()), static_cast<float>(tr.y())},
                           outerColor, 1.8f);
@@ -1067,11 +1070,13 @@ void drawSelectionOverlay(ArtifactIRenderer *renderer,
   renderer->drawSolidLine({static_cast<float>(bl.x()), static_cast<float>(bl.y())},
                           {static_cast<float>(tl.x()), static_cast<float>(tl.y())},
                           innerColor, 0.8f);
+  }
 
   const float zoom = std::max(0.001f, renderer->getZoom());
   const float nodeSize = std::max(4.5f, 7.5f / zoom);
   const FloatColor nodeColor{1.0f, 0.94f, 0.32f, 0.98f};
 
+  if (includeShapeContour) {
   if (const auto shape = ArtifactCore::dynamicPointerCast<ArtifactShapeLayer>(layer)) {
     const auto type = shape->shapeType();
     if (type == ShapeType::Polygon) {
@@ -1153,6 +1158,11 @@ void drawSelectionOverlay(ArtifactIRenderer *renderer,
         drawBezierOrLine(vertices.back(), vertices.front());
       }
     }
+  }
+  }
+
+  if (contourOnly) {
+    return;
   }
 
   const auto cloneInstances =
