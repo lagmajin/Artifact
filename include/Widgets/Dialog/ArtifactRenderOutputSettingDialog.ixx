@@ -59,6 +59,7 @@ export namespace Artifact
   [[nodiscard]] double compositionFrameRate() const;
   void setFrameRate(double fps);
   [[nodiscard]] double frameRate() const;
+  void setEstimatedFrameCount(int frameCount);
   void setBitrateKbps(int bitrateKbps);
   [[nodiscard]] int bitrateKbps() const;
   void setIncludeAudio(bool include);

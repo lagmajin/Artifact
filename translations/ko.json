@@ -1,4 +1,14 @@
 {
+  "dialog": {
+    "render_output": {
+      "size_estimate_video": "예상 크기: 약 %1 (목표 비트레이트 + 20% 여유, 실제 크기는 달라질 수 있음)",
+      "size_estimate_sequence": "이미지 시퀀스 크기는 콘텐츠와 압축에 따라 달라 렌더 전에 신뢰할 수 있게 예측할 수 없습니다.",
+      "size_estimate_unavailable": "프레임 범위가 확인되고 H.264/H.265 목표 비트레이트 인코더를 사용할 때만 신뢰할 수 있게 예측할 수 있습니다.",
+      "size_estimate_free_space": "사용 가능 공간: %1",
+      "size_estimate_insufficient": "20% 여유를 포함한 예상 크기가 사용 가능 공간을 초과합니다.",
+      "size_estimate_space_unavailable": "이 폴더의 사용 가능 공간을 확인할 수 없습니다."
+    }
+  },
   "depth_displacement": {
     "group": "깊이 변위",
     "enabled": "사용",

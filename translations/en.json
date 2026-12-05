@@ -1673,7 +1673,13 @@
       "detail_text": "Each row corresponds to an existing output preset. Here you choose the output intent, and\\nfinal adjustments to resolution, frame range, and destination are made in the Render Queue.\\n\\nFor transparent material, select ProRes 4444 or WebM/VP9.\\nMP4/H.264 is the standard for general distribution.",
       "preset_intent_detail": "Each row corresponds to an existing output preset. Here, choose the intent of the output; final adjustments to resolution, frame range, and destination are made in the Render Queue.\n\nFor transparent assets, choose ProRes 4444 or WebM/VP9. MP4/H.264 is standard for general distribution.",
       "image_seq_no_audio": "Output package: image sequence only. Image sequences cannot contain audio. If you need audio, add an audio format (WAV PCM) as a separate job in the Render Queue.",
-      "deep_exr_single_sample": "Writes a Deep EXR with 1 sample per pixel from Beauty and Depth AOV. This is not native multi-sample output."
+      "deep_exr_single_sample": "Writes a Deep EXR with 1 sample per pixel from Beauty and Depth AOV. This is not native multi-sample output.",
+      "size_estimate_video": "Estimated size: ~%1 (target bitrate + 20% margin; actual may vary)",
+      "size_estimate_sequence": "Image sequence size depends on content and compression; no reliable pre-render estimate.",
+      "size_estimate_unavailable": "A reliable estimate needs a known frame range and a bitrate-based H.264/H.265 encoder.",
+      "size_estimate_free_space": "Free space: %1",
+      "size_estimate_insufficient": "The estimate with its 20% margin exceeds available space.",
+      "size_estimate_space_unavailable": "Free space is unavailable for this folder."
     },
     "app_data": {
       "title": "App Data",

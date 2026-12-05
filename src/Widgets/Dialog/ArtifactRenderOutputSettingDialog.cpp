@@ -3,6 +3,7 @@ module;
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <wobjectimpl.h>
 #include <QDialog>
 #include <QFormLayout>
@@ -32,6 +33,7 @@ module;
 #include <QProcessEnvironment>
 #include <QDir>
 #include <QFileInfo>
+#include <QStorageInfo>
 #include <QPalette>
 #include <QColor>
 #include <QFont>
@@ -307,11 +309,99 @@ bool resolveRenderMatrixComposition(
   QVector<Variant> variants_;
  };
 
+ struct RenderSizeEstimateInputs
+ {
+  QString format;
+  QString codec;
+  QString encoderBackend;
+  int bitrateKbps = 0;
+  bool includeAudio = false;
+  QString audioCodec;
+  int audioBitrateKbps = 0;
+  QString audioChannelMode;
+  int audioSampleRate = 0;
+  int frameCount = 0;
+  double frameRate = 0.0;
+ };
+
+ static QString formatEstimatedBytes(const qint64 bytes)
+ {
+  static const char* const units[] = {"B", "KB", "MB", "GB", "TB"};
+  double value = static_cast<double>(bytes);
+  int unit = 0;
+  while (value >= 1000.0 && unit < 4) {
+   value /= 1000.0;
+   ++unit;
+  }
+  const int precision = value < 10.0 && unit > 0 ? 1 : 0;
+  return QStringLiteral("%1 %2").arg(QString::number(value, 'f', precision),
+                                      QString::fromLatin1(units[unit]));
+ }
+
+ static int estimateAudioChannelCount(const QString& mode)
+ {
+  const QString normalized = mode.trimmed().toLower();
+  if (normalized == QStringLiteral("mono")) return 1;
+  if (normalized == QStringLiteral("stereo")) return 2;
+  if (normalized == QStringLiteral("5.1")) return 6;
+  if (normalized == QStringLiteral("7.1")) return 8;
+  if (normalized == QStringLiteral("7.1.4")) return 12;
+  // Source-compliant audio can have any supported channel layout; use the
+  // largest selectable layout so a PCM estimate does not understate it.
+  return 12;
+ }
+
+ static bool estimateRenderBytes(const RenderSizeEstimateInputs& inputs,
+                                 qint64* estimatedBytes)
+ {
+  if (!estimatedBytes || inputs.frameCount <= 0 || inputs.frameRate <= 0.0
+      || inputs.format.contains(QStringLiteral("Sequence"), Qt::CaseInsensitive)
+      || inputs.format.compare(QStringLiteral("HTML"), Qt::CaseInsensitive) == 0
+      || (inputs.encoderBackend.compare(QStringLiteral("pipe-vulkan"), Qt::CaseInsensitive) != 0
+          && !inputs.encoderBackend.contains(QStringLiteral("pipe-hw"), Qt::CaseInsensitive))
+      || inputs.bitrateKbps <= 0) {
+   return false;
+  }
+
+  const QString codec = inputs.codec.trimmed().toLower();
+  if (codec != QStringLiteral("h.264") && codec != QStringLiteral("h264")
+      && codec != QStringLiteral("h.265") && codec != QStringLiteral("h265")
+      && codec != QStringLiteral("hevc")) {
+   return false;
+  }
+
+  const long double durationSeconds =
+      static_cast<long double>(inputs.frameCount) / inputs.frameRate;
+  long double bitsPerSecond = static_cast<long double>(inputs.bitrateKbps) * 1000.0L;
+  if (inputs.includeAudio) {
+   if (inputs.audioCodec.compare(QStringLiteral("pcm_s24le"), Qt::CaseInsensitive) == 0
+       || inputs.audioCodec.compare(QStringLiteral("pcm"), Qt::CaseInsensitive) == 0) {
+    const int sampleRate = inputs.audioSampleRate > 0 ? inputs.audioSampleRate : 48000;
+    const int channels = estimateAudioChannelCount(inputs.audioChannelMode);
+    bitsPerSecond += static_cast<long double>(sampleRate) * channels * 24.0L;
+   } else if (inputs.audioBitrateKbps > 0) {
+    bitsPerSecond += static_cast<long double>(inputs.audioBitrateKbps) * 1000.0L;
+   }
+  }
+
+  // Add 20% planning margin for bitrate variation and container overhead.
+  const long double bytes = std::ceil(bitsPerSecond * durationSeconds / 8.0L * 1.2L);
+  const long double maximum = static_cast<long double>(std::numeric_limits<qint64>::max());
+  if (!std::isfinite(bytes) || bytes <= 0.0L || bytes > maximum) {
+   return false;
+  }
+  *estimatedBytes = static_cast<qint64>(bytes);
+  return true;
+ }
+
  class RenderDestinationPickerDialog final : public QDialog
  {
  public:
-  explicit RenderDestinationPickerDialog(const QString& initialPath, QWidget* parent = nullptr)
+  explicit RenderDestinationPickerDialog(const QString& initialPath,
+                                         const RenderSizeEstimateInputs& estimateInputs,
+                                         QWidget* parent = nullptr)
       : QDialog(parent)
+      , estimateInputs_(estimateInputs)
   {
    setWindowTitle(QStringLiteral("Render Destination"));
    setAccessibleName(QStringLiteral("Render destination picker"));
@@ -398,10 +488,22 @@ bool resolveRenderMatrixComposition(
    previewPath_ = new QLabel(preview);
    previewPath_->setObjectName(QStringLiteral("renderDestinationPreview"));
    previewPath_->setWordWrap(true);
+   sizeEstimateLabel_ = new QLabel(preview);
+   sizeEstimateLabel_->setObjectName(QStringLiteral("renderDestinationSizeEstimate"));
+   sizeEstimateLabel_->setWordWrap(true);
+   freeSpaceLabel_ = new QLabel(preview);
+   freeSpaceLabel_->setObjectName(QStringLiteral("renderDestinationFreeSpace"));
+   freeSpaceLabel_->setWordWrap(true);
+   capacityWarningLabel_ = new QLabel(preview);
+   capacityWarningLabel_->setObjectName(QStringLiteral("renderDestinationCapacityWarning"));
+   capacityWarningLabel_->setWordWrap(true);
    conflictLabel_ = new QLabel(preview);
    conflictLabel_->setWordWrap(true);
    previewLayout->addWidget(previewTitle);
    previewLayout->addWidget(previewPath_);
+   previewLayout->addWidget(sizeEstimateLabel_);
+   previewLayout->addWidget(freeSpaceLabel_);
+   previewLayout->addWidget(capacityWarningLabel_);
    previewLayout->addStretch();
    previewLayout->addWidget(conflictLabel_);
    content->addWidget(preview);
@@ -466,12 +568,58 @@ bool resolveRenderMatrixComposition(
    if (!previewPath_ || !conflictLabel_) return;
    const QString candidate = outputPath();
    previewPath_->setText(QDir::toNativeSeparators(candidate));
+   updateCapacityPreview(candidate);
    const QString requested = pathForVersion(versionSpin_->value());
    if (candidate == requested) {
     conflictLabel_->setText(QStringLiteral("Available. The current version does not overwrite an existing file."));
     return;
    }
    conflictLabel_->setText(QStringLiteral("A matching output already exists. Preview advanced to the next available version; existing files are never overwritten."));
+  }
+
+  void updateCapacityPreview(const QString& candidate)
+  {
+   const auto tr = [](const QString& key, const QString& fallback) {
+    return TranslationManager::instance().tr(key, fallback);
+   };
+   qint64 estimatedBytes = 0;
+   const bool hasEstimate = estimateRenderBytes(estimateInputs_, &estimatedBytes);
+   if (hasEstimate) {
+    sizeEstimateLabel_->setText(tr(QStringLiteral("dialog.render_output.size_estimate_video"),
+        QStringLiteral("Estimated size: ~%1 (target bitrate + 20% margin; actual may vary)"))
+        .arg(formatEstimatedBytes(estimatedBytes)));
+   } else if (estimateInputs_.format.contains(QStringLiteral("Sequence"), Qt::CaseInsensitive)) {
+    sizeEstimateLabel_->setText(tr(QStringLiteral("dialog.render_output.size_estimate_sequence"),
+        QStringLiteral("Image sequence size depends on content and compression; no reliable pre-render estimate.")));
+   } else {
+    sizeEstimateLabel_->setText(tr(QStringLiteral("dialog.render_output.size_estimate_unavailable"),
+        QStringLiteral("A reliable estimate needs a known frame range and a bitrate-based H.264/H.265 encoder.")));
+   }
+
+   QString folder = QFileInfo(candidate).absolutePath();
+   QDir existingDirectory(folder);
+   while (!existingDirectory.exists()) {
+    const QString parentPath = QFileInfo(existingDirectory.absolutePath()).absolutePath();
+    if (parentPath == existingDirectory.absolutePath()) break;
+    existingDirectory.setPath(parentPath);
+   }
+   const QStorageInfo storage(existingDirectory.absolutePath());
+   if (storage.isValid() && storage.isReady() && storage.bytesAvailable() >= 0) {
+    const qint64 freeBytes = storage.bytesAvailable();
+    freeSpaceLabel_->setText(tr(QStringLiteral("dialog.render_output.size_estimate_free_space"),
+        QStringLiteral("Free space: %1"))
+        .arg(formatEstimatedBytes(freeBytes)));
+    const bool insufficient = hasEstimate && estimatedBytes > freeBytes;
+    capacityWarningLabel_->setVisible(insufficient);
+    if (insufficient) {
+     capacityWarningLabel_->setText(tr(QStringLiteral("dialog.render_output.size_estimate_insufficient"),
+         QStringLiteral("The estimate with its 20% margin exceeds available space.")));
+    }
+   } else {
+    freeSpaceLabel_->setText(tr(QStringLiteral("dialog.render_output.size_estimate_space_unavailable"),
+        QStringLiteral("Free space is unavailable for this folder.")));
+    capacityWarningLabel_->setVisible(false);
+   }
   }
 
   QLineEdit* folderEdit_ = nullptr;
@@ -481,6 +629,10 @@ bool resolveRenderMatrixComposition(
   QCheckBox* tokenCheck_ = nullptr;
   QLabel* previewPath_ = nullptr;
   QLabel* conflictLabel_ = nullptr;
+  QLabel* sizeEstimateLabel_ = nullptr;
+  QLabel* freeSpaceLabel_ = nullptr;
+  QLabel* capacityWarningLabel_ = nullptr;
+  RenderSizeEstimateInputs estimateInputs_;
  };
 
  } // namespace
@@ -528,6 +680,7 @@ bool resolveRenderMatrixComposition(
   QLabel* recommendationLabel = nullptr;
   QLabel* outputPackageLabel = nullptr;
   double compositionFrameRate = 30.0;
+  int estimatedFrameCount = 0;
     QComboBox* renderBackendCombo = nullptr;
   // Alpha contract selection shown next to the backends.
   QComboBox* alphaStateCombo = nullptr;
@@ -596,7 +749,20 @@ bool resolveRenderMatrixComposition(
 
  void ArtifactRenderOutputSettingDialog::Impl::handleBrowseClicked(ArtifactRenderOutputSettingDialog* dialog)
  {
-      RenderDestinationPickerDialog picker(outputPathEdit ? outputPathEdit->text() : QString(), dialog);
+      const RenderSizeEstimateInputs estimateInputs{
+          .format = dialog->outputFormat(),
+          .codec = dialog->codec(),
+          .encoderBackend = dialog->encoderBackend(),
+          .bitrateKbps = dialog->bitrateKbps(),
+          .includeAudio = dialog->includeAudio(),
+          .audioCodec = dialog->audioCodec(),
+          .audioBitrateKbps = dialog->audioBitrateKbps(),
+          .audioChannelMode = dialog->audioChannelMode(),
+          .audioSampleRate = dialog->audioSampleRate(),
+          .frameCount = estimatedFrameCount,
+          .frameRate = dialog->frameRate()};
+      RenderDestinationPickerDialog picker(
+          outputPathEdit ? outputPathEdit->text() : QString(), estimateInputs, dialog);
       if (picker.exec() != QDialog::Accepted) return;
       const QString filePath = picker.outputPath();
      if (!filePath.isEmpty()) {
@@ -2325,6 +2491,13 @@ double ArtifactRenderOutputSettingDialog::compositionFrameRate() const
  double ArtifactRenderOutputSettingDialog::frameRate() const
  {
    return impl_->fpsSpin ? impl_->fpsSpin->value() : 30.0;
+ }
+
+ void ArtifactRenderOutputSettingDialog::setEstimatedFrameCount(int frameCount)
+ {
+   if (impl_) {
+     impl_->estimatedFrameCount = std::max(0, frameCount);
+   }
  }
 
  void ArtifactRenderOutputSettingDialog::setBitrateKbps(int bitrateKbps)

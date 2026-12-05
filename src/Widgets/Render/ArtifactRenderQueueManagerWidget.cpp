@@ -2350,6 +2350,11 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     dialog.setAlphaState(impl_->service->jobAlphaStateAt(index));
     dialog.setResolution(width, height);
     dialog.setFrameRate(fps);
+    int startFrame = 0;
+    int endFrame = 0;
+    if (impl_->service->jobFrameRangeAt(index, &startFrame, &endFrame)) {
+      dialog.setEstimatedFrameCount(endFrame > startFrame ? endFrame - startFrame : 0);
+    }
     dialog.setBitrateKbps(bitrateKbps);
     dialog.setIncludeAudio(impl_->service->jobIntegratedRenderEnabledAt(index));
     dialog.setMultiChannelEnabled(impl_->service->jobMultiChannelEnabledAt(index));

@@ -270,6 +270,14 @@
     "added_to_queue": "已加入佇列 ({0}):"
   },
   "dialog": {
+    "render_output": {
+      "size_estimate_video": "預估大小：約 %1（目標位元率 + 20% 餘裕；實際大小可能不同）",
+      "size_estimate_sequence": "影像序列大小取決於畫面內容與壓縮方式，渲染前無法可靠估算。",
+      "size_estimate_unavailable": "只有在影格範圍明確且使用 H.264/H.265 目標位元率編碼器時才能可靠估算。",
+      "size_estimate_free_space": "可用空間：%1",
+      "size_estimate_insufficient": "包含 20% 餘裕的估算值超過可用空間。",
+      "size_estimate_space_unavailable": "無法讀取此資料夾的可用空間。"
+    },
     "grid": {
       "major_interval": "網格主間距",
       "interval_unit": "網格間距單位：",

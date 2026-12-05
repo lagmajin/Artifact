@@ -270,6 +270,14 @@
     "added_to_queue": "已添加到队列 ({0}):"
   },
   "dialog": {
+    "render_output": {
+      "size_estimate_video": "预计大小：约 %1（目标码率 + 20% 余量；实际大小可能不同）",
+      "size_estimate_sequence": "图像序列大小取决于画面内容和压缩方式，渲染前无法可靠估算。",
+      "size_estimate_unavailable": "只有在帧范围明确且使用 H.264/H.265 目标码率编码器时才能可靠估算。",
+      "size_estimate_free_space": "可用空间：%1",
+      "size_estimate_insufficient": "包含 20% 余量的估算值超过了可用空间。",
+      "size_estimate_space_unavailable": "无法读取此文件夹的可用空间。"
+    },
     "grid": {
       "major_interval": "网格主间距",
       "interval_unit": "网格间距单位：",

@@ -1673,7 +1673,13 @@
       "detail_text": "各行は既存の出力プリセットに対応します。ここでは出力の意図を選び、\\n解像度・フレーム範囲・保存先の最終調整は Render Queue で行います。\\n\\n透過素材は ProRes 4444 または WebM/VP9 を選択してください。\\n一般配布用は MP4/H.264 が基本です。",
       "preset_intent_detail": "各行は既存の出力プリセットに対応します。ここでは出力の意図を選び、\n解像度・フレーム範囲・保存先の最終調整は Render Queue で行います。\n\n透過素材は ProRes 4444 または WebM/VP9 を選択してください。\n一般配布用は MP4/H.264 が基本です。",
       "image_seq_no_audio": "出力パッケージ: 画像連番のみ。連番には音声を格納できません。音声が必要な場合はレンダーキューで音声形式（WAV PCM）を別ジョブとして追加してください。",
-      "deep_exr_single_sample": "Beauty と Depth AOV から1ピクセルあたり1サンプルの Deep EXR を書き出します。ネイティブな複数可視サンプル出力ではありません。"
+      "deep_exr_single_sample": "Beauty と Depth AOV から1ピクセルあたり1サンプルの Deep EXR を書き出します。ネイティブな複数可視サンプル出力ではありません。",
+      "size_estimate_video": "予想サイズ: 約%1（目標ビットレート＋20%の余裕。実際のサイズは変動します）",
+      "size_estimate_sequence": "画像連番は内容や圧縮により変わるため、レンダー前に信頼できるサイズは予測できません。",
+      "size_estimate_unavailable": "フレーム範囲が確認でき、H.264/H.265 のビットレート指定エンコーダーを使う場合に見積もれます。",
+      "size_estimate_free_space": "空き容量: %1",
+      "size_estimate_insufficient": "20%の余裕を含む見積もりが空き容量を超えています。",
+      "size_estimate_space_unavailable": "このフォルダーの空き容量を取得できません。"
     },
     "app_data": {
       "title": "アプリデータ",
