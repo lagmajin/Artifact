@@ -171,6 +171,7 @@ import Artifact.Layer.Video;
 import Artifact.Layer.Clone;
 import Artifact.Layer.Camera;
 import Artifact.Layer.Light;
+import Artifact.Layer.EnvironmentMapInitParams;
 import Artifact.Layer.ParametricComposition;
 import Artifact.Tool.Manager;
 import Artifact.Tool.PuppetTool;
@@ -5041,6 +5042,25 @@ public:
           dialog.applyTo(*light);
         }
       });
+      add(QStringLiteral("New Environment Map Layer..."), [this]() {
+        auto *service = ArtifactProjectService::instance();
+        if (!service) {
+          return;
+        }
+        const QString hdriPath = QFileDialog::getOpenFileName(
+            this, QStringLiteral("Choose HDR Environment"), QString(),
+            QStringLiteral("HDR Environment Maps (*.hdr *.exr);;Radiance HDR (*.hdr);;OpenEXR (*.exr);;All Files (*.*)"));
+        if (hdriPath.isEmpty()) {
+          return;
+        }
+        ArtifactEnvironmentMapLayerInitParams params(
+            QStringLiteral("Environment Map 1"));
+        params.setHdriPath(hdriPath);
+        service->addLayerToCurrentComposition(params);
+        if (controller_) {
+          controller_->markRenderDirty();
+        }
+      }, svc && comp);
       add(QStringLiteral("New 3D Plane Layer"), [this]() {
         auto *service = ArtifactProjectService::instance();
         if (!service) {
@@ -15264,6 +15284,12 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
   meshShadingBoundsAct->setData(
       static_cast<int>(CompositionViewportShadingMode::BoundingBox));
   meshShadingGroup->addAction(meshShadingBoundsAct);
+  QAction *meshShadingRayTracedAct = shadingMenu->addAction(
+      QStringLiteral("Ray Traced"));
+  meshShadingRayTracedAct->setCheckable(true);
+  meshShadingRayTracedAct->setData(
+      static_cast<int>(CompositionViewportShadingMode::RayTraced));
+  meshShadingGroup->addAction(meshShadingRayTracedAct);
   shadingMenu->addSeparator();
   // P1-14: display-only aspect mask presets. The menu applies its checked
   // preset from ViewportStateMenu::hideEvent without a signal connection.
@@ -15781,6 +15807,8 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
           viewportShadingMode == CompositionViewportShadingMode::WireframeOnShaded);
       meshShadingBoundsAct->setChecked(
           viewportShadingMode == CompositionViewportShadingMode::BoundingBox);
+      meshShadingRayTracedAct->setChecked(
+          viewportShadingMode == CompositionViewportShadingMode::RayTraced);
     }
     shadeIsolationAct->setChecked(
         impl_->renderController_->isShowIsolationOverlay());

@@ -107,6 +107,7 @@ enum class CompositionViewportPresentationLayout {
   Wireframe,
   WireframeOnShaded,
   BoundingBox,
+  RayTraced,
  };
 
  // P1-14: display-only aspect mask drawn over the canvas. Never changes

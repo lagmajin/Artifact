@@ -3410,6 +3410,9 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
 
 
     Diligent::ITextureView* ramPreviewReadbackSRV = nullptr;
+    Diligent::ITextureView* rayTracedViewportOutputSRV = nullptr;
+    bool rayTracingSceneCollectionStarted = false;
+    Diligent::Uint32 rayTracedViewportModelCount = 0;
     bool shadowMapRenderedBeforeFinalize = false;
 
     lastPresentedReadbackSRV_ = nullptr;
@@ -3964,6 +3967,71 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
         comp->buildTimelineTransitionDrawPlan(
             currentFrame.framePosition(), transitionEvaluationWorkspace_,
             transitionDrawStepWorkspace_);
+
+        if (viewportShadingMode_ ==
+                CompositionViewportShadingMode::RayTraced &&
+            !useRamPreviewFallback && !frameOutOfRange &&
+            !compositionSpaceCacheHit && !localFog.enabled &&
+            layerRenderFilter_ == CompositionLayerRenderFilter::All &&
+            !hasSoloLayer && !showIsolationOverlay_ && !showXRayOverlay_ &&
+            !showGhostedContext_ &&
+            compareMode_ == CompositionCompareMode::Off &&
+            viewportLayerCategoryMask_ == static_cast<CompositionViewportLayerCategoryMask>(
+                CompositionViewportLayerCategory::All) &&
+            viewportChannelDisplayMode_ == ViewportChannelDisplayMode::Color &&
+            !viewportMultiChannelRequested &&
+            !postPassMask.screenSpaceGi && !postPassMask.motionBlurVelocity &&
+            !postPassMask.cameraMotionBlur && !postPassMask.timelineMotionBlur &&
+            !postPassMask.depthOfField) {
+          auto* rayTracingManager = renderer_->rayTracingManager();
+          bool sceneEligible = rayTracingManager &&
+              rayTracingManager->isSupported() &&
+              std::none_of(
+                  transitionDrawStepWorkspace_.begin(),
+                  transitionDrawStepWorkspace_.end(),
+                  [](const auto& step) {
+                    return step.kind !=
+                        CompositionTimelineTransitionDrawStep::Kind::Layer;
+                  });
+          if (sceneEligible) {
+            for (const auto& layer : layers) {
+              if (!layer || !isLayerEffectivelyVisible(layer) ||
+                  !layer->isActiveAt(currentFrame) ||
+                  !layer->shouldIncludeInFinalRender()) {
+                continue;
+              }
+              if (auto* model =
+                      dynamic_cast<Artifact3DLayer*>(layer.get())) {
+                if (layer->parentLayer() || layer->opacity() < 0.9999f ||
+                    layer->maskCount() != 0 || layer->hasModifiers() ||
+                    layer->effectCount() != 0 || layer->revealEnabled() ||
+                    layer->layerBlendType() !=
+                        ArtifactCore::LAYER_BLEND_TYPE::BLEND_NORMAL ||
+                    model->hasTransparentMaterial()) {
+                  sceneEligible = false;
+                  break;
+                }
+                ++rayTracedViewportModelCount;
+                continue;
+              }
+              if (dynamic_cast<ArtifactLightLayer*>(layer.get()) ||
+                  dynamic_cast<ArtifactCameraLayer*>(layer.get()) ||
+                  dynamic_cast<ArtifactEnvironmentMapLayer*>(layer.get())) {
+                continue;
+              }
+              sceneEligible = false;
+              break;
+            }
+          }
+          sceneEligible = sceneEligible && rayTracedViewportModelCount > 0;
+          if (sceneEligible) {
+            rayTracingSceneCollectionStarted =
+                rayTracingManager->beginSceneCollection();
+            if (!rayTracingSceneCollectionStarted) {
+              rayTracedViewportModelCount = 0;
+            }
+          }
+        }
 
         bool shared3DSceneDepthOpen = false;
 
@@ -4888,9 +4956,66 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
             const qint64 finalizeStartedNs = profileThisVideoPreviewSetup
                 ? frameTimer.nsecsElapsed()
                 : 0;
+            if (rayTracingSceneCollectionStarted) {
+              auto* rayTracingManager = renderer_->rayTracingManager();
+              const bool sceneReady = rayTracingManager &&
+                  rayTracingManager->finishSceneCollection(
+                      renderer_->immediateContext().RawPtr());
+              rayTracingSceneCollectionStarted = false;
+              if (sceneReady && rayTracingManager->capabilities().activeInstanceCount ==
+                                    rayTracedViewportModelCount) {
+                bool inverseSucceeded = false;
+                const QMatrix4x4 worldFromView =
+                    cameraViewMatrix.inverted(&inverseSucceeded);
+                const float projectionYScale =
+                    std::abs(cameraProjMatrix(1, 1));
+                if (inverseSucceeded && std::isfinite(projectionYScale) &&
+                    projectionYScale > 1.0e-6f) {
+                  const QVector3D origin =
+                      worldFromView.map(QVector3D(0.0f, 0.0f, 0.0f));
+                  const QVector3D forward = worldFromView.mapVector(
+                      QVector3D(0.0f, 0.0f, -1.0f)).normalized();
+                  const QVector3D up = worldFromView.mapVector(
+                      QVector3D(0.0f, 1.0f, 0.0f)).normalized();
+                  ArtifactCore::RTRayCamera rayCamera;
+                  rayCamera.origin[0] = origin.x();
+                  rayCamera.origin[1] = origin.y();
+                  rayCamera.origin[2] = origin.z();
+                  rayCamera.target[0] = origin.x() + forward.x();
+                  rayCamera.target[1] = origin.y() + forward.y();
+                  rayCamera.target[2] = origin.z() + forward.z();
+                  rayCamera.up[0] = up.x();
+                  rayCamera.up[1] = up.y();
+                  rayCamera.up[2] = up.z();
+                  rayCamera.orthographic =
+                      std::abs(cameraProjMatrix(3, 2)) < 0.5f;
+                  constexpr float radiansToDegrees =
+                      180.0f / 3.14159265358979323846f;
+                  if (rayCamera.orthographic) {
+                    rayCamera.orthographicHeight = 2.0f / projectionYScale;
+                  } else {
+                    rayCamera.verticalFovDegrees =
+                        2.0f * std::atan(1.0f / projectionYScale) *
+                        radiansToDegrees;
+                  }
+                  if (rayTracingManager->traceCamera(
+                          renderer_->immediateContext().RawPtr(),
+                          static_cast<Diligent::Uint32>(
+                              resources.pipeline->width()),
+                          static_cast<Diligent::Uint32>(
+                              resources.pipeline->height()),
+                          rayCamera)) {
+                    rayTracedViewportOutputSRV =
+                        rayTracingManager->traceOutputSRV();
+                  }
+                }
+              }
+            }
             ramPreviewReadbackSRV = finalizeGpuRenderToViewport(
 
                 *resources.pipeline, resources.accumSRV,
+
+                rayTracedViewportOutputSRV,
 
                 resources.layerFloatSRV, resources.layerFloatUAV,
                 passResolution.renderWidthF(), passResolution.renderHeightF(),

@@ -68,6 +68,8 @@ Diligent::ITextureView* CompositionRenderController::Impl::finalizeGpuRenderToVi
 
     RenderPipeline& renderPipeline, Diligent::ITextureView* accumSRV,
 
+    Diligent::ITextureView* rayTracedOutputSRV,
+
     Diligent::ITextureView* layerFloatSRV,
 
     Diligent::ITextureView* layerFloatUAV, float rcw, float rch, float cw,
@@ -149,30 +151,30 @@ Diligent::ITextureView* CompositionRenderController::Impl::finalizeGpuRenderToVi
 
   Diligent::ITextureView* finalPresentSRV = accumSRV;
 
-  ++layerToFloatConvertCount;
-
-  const bool convertedAccumToStraight = blendPipeline_ && renderer_ &&
-      renderer_->convertBgraAccumulatorToStraightRgba(
-          blendPipeline_.get(), accumSRV, layerFloatUAV,
-          static_cast<Diligent::Uint32>(renderPipeline.width()),
-          static_cast<Diligent::Uint32>(renderPipeline.height()));
-
-  if (convertedAccumToStraight) {
-
-    finalPresentSRV = layerFloatSRV;
-
+  bool convertedAccumToStraight = false;
+  if (rayTracedOutputSRV) {
+    finalPresentSRV = rayTracedOutputSRV;
   } else {
+    ++layerToFloatConvertCount;
+    convertedAccumToStraight = blendPipeline_ && renderer_ &&
+        renderer_->convertBgraAccumulatorToStraightRgba(
+            blendPipeline_.get(), accumSRV, layerFloatUAV,
+            static_cast<Diligent::Uint32>(renderPipeline.width()),
+            static_cast<Diligent::Uint32>(renderPipeline.height()));
 
-    qWarning() << "[CompositionView] accum-to-straight conversion failed; "
-
-                  "presenting premultiplied accum directly";
-
+    if (convertedAccumToStraight) {
+      finalPresentSRV = layerFloatSRV;
+    } else {
+      qWarning() << "[CompositionView] accum-to-straight conversion failed; "
+                    "presenting premultiplied accum directly";
+    }
   }
 
 
 
   lastPresentedReadbackSRV_ = finalPresentSRV;
-  lastPresentedReadbackChannelOrder_ = convertedAccumToStraight
+  lastPresentedReadbackChannelOrder_ =
+      (rayTracedOutputSRV || convertedAccumToStraight)
       ? ArtifactCore::SurfaceChannelOrder::RGBA
       : ArtifactCore::SurfaceChannelOrder::BGRA;
   compositeFinalizedThisFrame_ = true;

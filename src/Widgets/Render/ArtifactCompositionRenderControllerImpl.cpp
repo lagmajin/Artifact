@@ -1327,6 +1327,8 @@ public:
 
       RenderPipeline& renderPipeline, Diligent::ITextureView* accumSRV,
 
+      Diligent::ITextureView* rayTracedOutputSRV,
+
       Diligent::ITextureView* layerFloatSRV,
 
       Diligent::ITextureView* layerFloatUAV, float rcw, float rch, float cw,
