@@ -2079,6 +2079,7 @@ import EnvironmentVariable;
 import Core.TaskSystem;
 import Core.Localization;
 import Artifact.Widgets.RecoveryWorkspace;
+import Artifact.Widgets.DeliveryReadinessWidget;
 import Artifact.Widgets.PythonHookManagerWidget;
 import Artifact.Widgets.ProjectManagerWidget;
 import Artifact.Widgets.CompositionGraphWidget;
@@ -6852,6 +6853,14 @@ int Artifact::runApplication(int argc, char *argv[]) {
         QString());
     mw->setDockVisible(QStringLiteral("AI Cloud"), false);
   mw->setDockVisible(QStringLiteral("Audio Mixer"), false);
+  const QString deliveryReadinessTitle = TranslationManager::instance().tr(
+      QStringLiteral("delivery_readiness.title"), QStringLiteral("納品準備"));
+  mw->addLazyDockedWidgetTabbedWithId(
+      deliveryReadinessTitle, QStringLiteral("DeliveryReadiness"),
+      DockArea::Bottom,
+      [mw]() -> QWidget* { return new ArtifactDeliveryReadinessWidget(mw); },
+      QStringLiteral("timeline::"));
+  mw->setDockVisible(deliveryReadinessTitle, false);
   mw->addLazyDockedWidgetTabbedWithId(
       QStringLiteral("Recovery Workspace"), QStringLiteral("RecoveryWorkspace"),
       DockArea::Right,
