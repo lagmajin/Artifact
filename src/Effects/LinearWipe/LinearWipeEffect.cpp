@@ -78,48 +78,30 @@ public:
     float feather_ = 0.0f;
 
     void applyCPU(const ImageF32x4RGBAWithCache& src, ImageF32x4RGBAWithCache& dst) override {
-        auto& srcImage = src.image();
-        const float* pixels = srcImage.rgba32fData();
-        if (!pixels) {
-            dst = src;
-            return;
-        }
-        dst = src;
-        cv::Mat mat(dst.image().height(), dst.image().width(), CV_32FC4, dst.image().rgba32fData());
-        const int w = mat.cols;
-        const int h = mat.rows;
-
+        const int w = src.image().width();
+        const int h = src.image().height();
         const float rad = angle_ * 3.14159265f / 180.0f;
         const float ca = std::cos(rad);
         const float sa = std::sin(rad);
-
-        Parallel::ForPixels(0, h, w, h, [&](int y) {
-            cv::Vec4f* row = mat.ptr<cv::Vec4f>(y);
-            for (int x = 0; x < w; ++x) {
-                float proj = x * ca + y * sa;
-                // Normalize to 0..1 across image extent
-                const float minProj = std::min(0.0f, std::min(w * ca, h * sa));
-                const float maxProj = std::max(0.0f, std::max(w * ca, h * sa));
-                float t = (proj - minProj) / std::max(1e-5f, maxProj - minProj);
-                t = std::clamp(t, 0.0f, 1.0f);
-
-                const float halfSoftness = std::max(0.00001f, softness_ * 0.5f);
-                const float edgeStart = 0.5f - halfSoftness;
-                const float edgeEnd = 0.5f + halfSoftness;
-                const float edge = std::clamp(
-                    (t - edgeStart) / std::max(0.00001f, edgeEnd - edgeStart),
-                    0.0f, 1.0f);
-                const float smoothEdge = edge * edge * (3.0f - 2.0f * edge);
-                float alpha = 1.0f - smoothEdge;
-                if (feather_ > 0.0f) {
-                    if (alpha < 0.0f) alpha = 0.0f;
-                    else alpha = std::clamp(alpha / std::max(1e-5f, feather_), 0.0f, 1.0f);
-                }
-
-                cv::Vec4f p = row[x];
-                p[3] *= alpha;
-                row[x] = p;
+        // Normalize to 0..1 across image extent (hoisted out of the
+        // pixel loop; values are identical per pixel).
+        const float minProj = std::min(0.0f, std::min(w * ca, h * sa));
+        const float maxProj = std::max(0.0f, std::max(w * ca, h * sa));
+        const float range = std::max(1e-5f, maxProj - minProj);
+        const float halfSoftness = std::max(0.00001f, softness_ * 0.5f);
+        const float edgeStart = 0.5f - halfSoftness;
+        const float edgeRange = std::max(0.00001f, 2.0f * halfSoftness);
+        (void)applyCpuPointwise(src, dst, [&](int x, int y, auto pixel) {
+            float t = ((x * ca + y * sa) - minProj) / range;
+            t = std::clamp(t, 0.0f, 1.0f);
+            const float edge = std::clamp((t - edgeStart) / edgeRange, 0.0f, 1.0f);
+            const float smoothEdge = edge * edge * (3.0f - 2.0f * edge);
+            float alpha = 1.0f - smoothEdge;
+            if (feather_ > 0.0f) {
+                if (alpha < 0.0f) alpha = 0.0f;
+                else alpha = std::clamp(alpha / std::max(1e-5f, feather_), 0.0f, 1.0f);
             }
+            pixel.a *= alpha;
         });
     }
 };

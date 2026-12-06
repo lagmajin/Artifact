@@ -89,6 +89,7 @@ public /*slots*/:
   void showStatusMessage(const QString &message, int timeoutMs = 2000);
   void togglePanelsVisible(bool visible);
   void setWorkspaceMode(WorkspaceMode mode);
+  void setWorkspaceModeFromText(const QString& text);
   WorkspaceMode workspaceMode() const;
   void applyUiFontSettings();
   void applyApplicationSettings();

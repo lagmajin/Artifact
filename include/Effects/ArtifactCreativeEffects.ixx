@@ -401,4 +401,20 @@ public:
     EffectROIHint roiHint() const override;
 };
 
+class ArtifactHalationEffect : public ArtifactAbstractEffect {
+private:
+    class Impl;
+    Impl* impl_;
+protected:
+    void apply(const ImageF32x4RGBAWithCache& src,
+               ImageF32x4RGBAWithCache& dst) override;
+public:
+    ArtifactHalationEffect();
+    ~ArtifactHalationEffect() override;
+    std::vector<ArtifactCore::AbstractProperty> getProperties() const override;
+    void setPropertyValue(const ArtifactCore::UniString& name,
+                          const QVariant& value) override;
+    EffectROIHint roiHint() const override;
+};
+
 } // namespace Artifact

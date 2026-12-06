@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactStartupWidgetFactories.hpp"
 
 #include <QAbstractItemView>
 #include <QColor>
@@ -15,13 +16,13 @@ module;
 
 module Artifact.Widgets.DopeSheetWidget;
 
-import Artifact.Application.Manager;
+import Utils.Id;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Service.Project;
 import Artifact.Timeline.KeyframeModel;
-import Widgets.Utils.CSS;
+import Artifact.Widgets.DccThemeAccess;
 
 namespace Artifact {
 namespace {
@@ -37,13 +38,17 @@ QString compactPropertyLabel(const QString& propertyPath) {
 }
 
 void applyDopeSheetPalette(QTableWidget* table) {
-  const auto& theme = ArtifactCore::currentDCCTheme();
   QPalette palette = table->palette();
-  palette.setColor(QPalette::Base, QColor(theme.secondaryBackgroundColor));
-  palette.setColor(QPalette::AlternateBase, QColor(theme.backgroundColor));
-  palette.setColor(QPalette::Text, QColor(theme.textColor));
-  palette.setColor(QPalette::Highlight, QColor(theme.accentColor));
-  palette.setColor(QPalette::Mid, QColor(theme.borderColor));
+  palette.setColor(QPalette::Base,
+                   artifactDccThemeColor(ArtifactDccThemeColorRole::SecondaryBackground));
+  palette.setColor(QPalette::AlternateBase,
+                   artifactDccThemeColor(ArtifactDccThemeColorRole::Background));
+  palette.setColor(QPalette::Text,
+                   artifactDccThemeColor(ArtifactDccThemeColorRole::Text));
+  palette.setColor(QPalette::Highlight,
+                   artifactDccThemeColor(ArtifactDccThemeColorRole::Accent));
+  palette.setColor(QPalette::Mid,
+                   artifactDccThemeColor(ArtifactDccThemeColorRole::Border));
   table->setPalette(palette);
 }
 } // namespace
@@ -117,8 +122,7 @@ void ArtifactDopeSheetWidget::refreshFromCurrentContext() {
   QString layerName = QStringLiteral("No layer selected");
   std::vector<DopeSheetKeyframeEntry> entries;
   auto* projectService = ArtifactProjectService::instance();
-  auto* app = ArtifactApplicationManager::instance();
-  auto* selectionManager = app ? app->layerSelectionManager() : nullptr;
+  auto* selectionManager = ArtifactLayerSelectionManager::instance();
   const auto currentLayer = selectionManager
                                 ? selectionManager->currentLayer()
                                 : ArtifactAbstractLayerPtr{};
@@ -189,7 +193,7 @@ void ArtifactDopeSheetWidget::refreshFromCurrentContext() {
     }
   }
 
-  const QColor accent(ArtifactCore::currentDCCTheme().accentColor);
+  const QColor accent = artifactDccThemeColor(ArtifactDccThemeColorRole::Accent);
   const QColor keyColor(154, 160, 166);
   const QColor playheadTint(accent.red(), accent.green(), accent.blue(), 38);
   const int currentColumn =
@@ -242,3 +246,10 @@ void ArtifactDopeSheetWidget::refreshFromCurrentContext() {
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createDopeSheetWidget(QWidget* parent, const void* compositionId)
+{
+  auto* widget = new Artifact::ArtifactDopeSheetWidget(parent);
+  widget->setComposition(*static_cast<const ArtifactCore::CompositionID*>(compositionId));
+  return widget;
+}

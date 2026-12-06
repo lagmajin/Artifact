@@ -1,4 +1,5 @@
 module;
+#include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
 #include <memory>
 #include <algorithm>
@@ -47,6 +48,8 @@ import Memory.SharedPtr;
 import Time.Rational;
 import Property.Abstract;
 import Utils.Id;
+import Utils.String.UniString;
+import Artifact.Project.Items;
 
 namespace Artifact {
 
@@ -1093,3 +1096,13 @@ export int runEditSequenceFuzzTests()
 }
 
 } // namespace Artifact
+
+extern "C++" int Artifact::TestRenderContracts::runPreComposeTests()
+{
+    return Artifact::runPreComposeTests();
+}
+
+extern "C++" int Artifact::TestRenderContracts::runEditSequenceFuzzTests()
+{
+    return Artifact::runEditSequenceFuzzTests();
+}

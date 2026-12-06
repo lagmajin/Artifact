@@ -20,8 +20,11 @@ import Artifact.Composition.Abstract;
 import Artifact.Composition.PlaybackController;
 import Frame.Position;
 import Frame.Rate;
+import Math.Interpolation.Types;
 import Property.Abstract;
 import Animation.Value;
+import Time.Rational;
+import Utils.Id;
 
 namespace Artifact {
 

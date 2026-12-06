@@ -207,7 +207,6 @@ import Artifact.Layer.Video;
 
 import Video.VideoFrame;
 
-import Artifact.Layer.Solid2D;
 
 import Artifact.Layers.SolidImage;
 
@@ -2699,8 +2698,7 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
                   dynamic_cast<ArtifactImageLayer*>(layer.get())) {
             return !imageLayer->isImageSequence();
           }
-          return dynamic_cast<ArtifactSolid2DLayer*>(layer.get()) ||
-                 dynamic_cast<ArtifactSolidImageLayer*>(layer.get());
+          return dynamic_cast<ArtifactSolidImageLayer*>(layer.get()) != nullptr;
         };
     const auto isPartialRecomposeLayer =
         [&](const ArtifactAbstractLayerPtr& layer) {
@@ -7631,6 +7629,14 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
                   QString(), presentedRenderSlot.damageTileCursor);
         }
 
+        // Refining status: accumulate tiles consumed by presented
+        // frames so the viewer chrome can show an approximate percent.
+        // The total is re-estimated each frame from done + deferred,
+        // which self-corrects if new damage arrives mid-refinement.
+        refiningTracker_.accumulate(
+            lastConsumedDamageTilePlan_.scheduledCount,
+            lastConsumedDamageTilePlan_.deferredCount);
+
       } else {
 
         lastConsumedDamageTileCount_ = 0;
@@ -7670,6 +7676,11 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
             });
         if (!anySlotDamagePending) {
           damageTracker_.clearAll();
+          // Refining status: all damage drained, switch to the timed
+          // completion flash (expired by expireRefiningFlashIfNeeded).
+          refiningTracker_.complete(refiningElapsedTimer_.isValid()
+                                        ? refiningElapsedTimer_.elapsed()
+                                        : 0);
         } else if (tgfxPartialRecomposeEnabled_ && owner) {
           const TileGrid remainingDamageGrid(
               std::max(1, static_cast<int>(std::ceil(cw))),
@@ -8069,8 +8080,7 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
                             .arg(image->hasCurrentFrameBuffer() ? 1 : 0)
                             .arg(image->sourcePath().isEmpty() ? 0 : 1)
                             .arg(image->isImageSequence() ? 1 : 0);
-        } else if (dynamic_cast<const ArtifactSolid2DLayer *>(layer.get()) ||
-                   dynamic_cast<const ArtifactSolidImageLayer *>(layer.get())) {
+        } else if (dynamic_cast<const ArtifactSolidImageLayer *>(layer.get())) {
           sourceState = QStringLiteral("source=direct-solid");
         }
 

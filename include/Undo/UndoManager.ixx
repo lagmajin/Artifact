@@ -24,7 +24,7 @@ export module Undo.UndoManager;
 
 
 
-export import Artifact.Composition.Abstract;
+import Artifact.Composition.Abstract;
 import Artifact.Composition.InOutPoints;
 import Utils.Id;
 import Utils.String.UniString;

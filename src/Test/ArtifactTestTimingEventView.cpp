@@ -1,4 +1,5 @@
 module;
+#include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
 #include <QDebug>
 
@@ -63,3 +64,9 @@ void ArtifactTestTimingEventView::runAllTests()
 }
 
 } // namespace Artifact
+
+extern "C++" void Artifact::TestRenderContracts::runTimingEventViewTests()
+{
+    Artifact::ArtifactTestTimingEventView tests;
+    tests.runAllTests();
+}

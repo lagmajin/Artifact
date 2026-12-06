@@ -9,20 +9,26 @@ module;
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QList>
 #include <QPushButton>
 #include <QFileDialog>
 #include <QDialogButtonBox>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QFrame>
+#include <QSize>
+#include <numeric>
 #include <QLabel>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QVariant>
+#include <QVariantMap>
 #include <QCheckBox>
 #include <QGroupBox>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTime>
@@ -37,8 +43,6 @@ module;
 #include <QPalette>
 #include <QColor>
 #include <QFont>
-#include <QKeyEvent>
-#include <QMouseEvent>
 #include <QMessageBox>
 module Artifact.Widget.Dialog.RenderOutputSetting;
 
@@ -46,6 +50,7 @@ import Artifact.Widgets.DialogButtons;
 import Encoder.FFmpegEncoder;
 import Artifact.Render.Queue.Presets;
 import Artifact.Render.Queue.Service;
+import Artifact.Render.Queue.Encoder;
 import Artifact.Widgets.RelativeSpinBox;
 import Translation.Manager;
 import Time.Code;
@@ -57,7 +62,9 @@ namespace Artifact
 bool resolveRenderMatrixComposition(
     ArtifactCore::CompositionID& compositionId,
     QString& compositionName,
-    bool& projectServiceAvailable);
+    bool& projectServiceAvailable,
+    QSize* compositionSize = nullptr,
+    double* durationSeconds = nullptr);
 
  namespace {
 
@@ -78,24 +85,13 @@ bool resolveRenderMatrixComposition(
   }
 
  protected:
-  void mouseReleaseEvent(QMouseEvent* event) override
+  void nextCheckState() override
   {
-   const bool invokeHandler = event && event->button() == Qt::LeftButton
-       && isEnabled() && rect().contains(event->pos());
-   QPushButton::mouseReleaseEvent(event);
-   if (invokeHandler && handler_) {
-    handler_();
-   }
-  }
-
-  void keyReleaseEvent(QKeyEvent* event) override
-  {
-   const bool invokeHandler = event && isEnabled()
-       && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter
-           || event->key() == Qt::Key_Space);
-   QPushButton::keyReleaseEvent(event);
-   if (invokeHandler && handler_) {
-    handler_();
+   // Qt routes pointer, keyboard, and programmatic activation through here.
+   QPushButton::nextCheckState();
+   const auto handler = handler_;
+   if (handler) {
+    handler();
    }
   }
 
@@ -103,12 +99,57 @@ bool resolveRenderMatrixComposition(
   std::function<void()> handler_;
  };
 
+ static void applyRenderDialogPalette(QWidget& dialog)
+ {
+  QPalette palette = dialog.palette();
+  palette.setColor(QPalette::Window, QColor(QStringLiteral("#181B20")));
+  palette.setColor(QPalette::WindowText, QColor(QStringLiteral("#E9EDF3")));
+  palette.setColor(QPalette::Base, QColor(QStringLiteral("#20242B")));
+  palette.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#252930")));
+  palette.setColor(QPalette::Text, QColor(QStringLiteral("#E9EDF3")));
+  palette.setColor(QPalette::Button, QColor(QStringLiteral("#292E37")));
+  palette.setColor(QPalette::ButtonText, QColor(QStringLiteral("#E9EDF3")));
+  palette.setColor(QPalette::Highlight, QColor(QStringLiteral("#3E6392")));
+  palette.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#FFFFFF")));
+  palette.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#B2BBC8")));
+  for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) {
+   palette.setColor(QPalette::Disabled, role, QColor(QStringLiteral("#8993A1")));
+  }
+  dialog.setPalette(palette);
+ }
+
+ static void applyPrimaryRenderButtonPalette(QPushButton& button)
+ {
+  QPalette palette = button.palette();
+  palette.setColor(QPalette::Active, QPalette::Button, palette.color(QPalette::Active, QPalette::Highlight));
+  palette.setColor(QPalette::Inactive, QPalette::Button, palette.color(QPalette::Inactive, QPalette::Highlight));
+  palette.setColor(QPalette::Active, QPalette::ButtonText, palette.color(QPalette::Active, QPalette::HighlightedText));
+  palette.setColor(QPalette::Inactive, QPalette::ButtonText, palette.color(QPalette::Inactive, QPalette::HighlightedText));
+  button.setPalette(palette);
+ }
+
+ static QString formatEstimatedBytes(qint64 bytes);
+
+ static qint64 planningSizeBytes(long double bitsPerSecond, long double durationSeconds)
+ {
+  if (bitsPerSecond <= 0.0L || durationSeconds <= 0.0L) {
+   return 0;
+  }
+  // Allow for bitrate variation and container overhead.
+  const long double bytes = std::ceil(bitsPerSecond * durationSeconds / 8.0L * 1.2L);
+  if (!std::isfinite(bytes) || bytes >= static_cast<long double>(std::numeric_limits<qint64>::max())) {
+   return 0;
+  }
+  return static_cast<qint64>(bytes);
+ }
+
  class RenderMatrixDialog final : public QDialog
  {
  public:
   explicit RenderMatrixDialog(QWidget* parent = nullptr)
       : QDialog(parent)
   {
+   applyRenderDialogPalette(*this);
    setWindowTitle(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.render_matrix"), QStringLiteral("レンダーマトリックス")));
    setAccessibleName(QStringLiteral("Render matrix"));
    setAccessibleDescription(QStringLiteral(
@@ -123,7 +164,7 @@ bool resolveRenderMatrixComposition(
    header->setFrameShape(QFrame::StyledPanel);
    header->setFrameShadow(QFrame::Raised);
    QPalette headerPalette = header->palette();
-   headerPalette.setColor(QPalette::Window, QColor(QStringLiteral("#233244")));
+   headerPalette.setColor(QPalette::Window, QColor(QStringLiteral("#20242B")));
    header->setPalette(headerPalette);
    header->setAutoFillBackground(true);
    auto* headerLayout = new QVBoxLayout(header);
@@ -144,6 +185,12 @@ bool resolveRenderMatrixComposition(
    auto* variantsGroup = new QGroupBox(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.output_variations"), QStringLiteral("出力バリエーション")), this);
    auto* variantsLayout = new QVBoxLayout(variantsGroup);
    variantsLayout->setSpacing(8);
+   variantDetails_ = new QStackedWidget(this);
+   ArtifactCore::CompositionID compositionId;
+   QString compositionName;
+   bool projectServiceAvailable = false;
+   resolveRenderMatrixComposition(compositionId, compositionName,
+                                  projectServiceAvailable, &compositionSize_);
    addVariant(variantsLayout, TranslationManager::instance().tr(QStringLiteral("dialog.render_output.variant_pc"), QStringLiteral("PC 配布版")),
               TranslationManager::instance().tr(QStringLiteral("dialog.render_output.variant_high_quality"), QStringLiteral("高画質配布(H.264 MP4)")),
               TranslationManager::instance().tr(QStringLiteral("dialog.render_output.recommended_summary"), QStringLiteral("16:9  •  MP4 / H.264  •  透過なし")),
@@ -162,42 +209,26 @@ bool resolveRenderMatrixComposition(
               QStringLiteral("webm_vp9"), 1920, 1080, false);
    variantsLayout->addStretch(1);
 
-   auto* detailGroup = new QGroupBox(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.matrix_usage"), QStringLiteral("マトリックスの使い方")), this);
-   auto* detailLayout = new QVBoxLayout(detailGroup);
-   auto* detailTitle = new QLabel(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.matrix_add_note"), QStringLiteral("用途を並べて、同時にキューへ追加")), detailGroup);
-   QFont detailTitleFont = detailTitle->font();
-   detailTitleFont.setBold(true);
-   detailTitle->setFont(detailTitleFont);
-   auto* detailText = new QLabel(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.detail_text"),
-       TranslationManager::instance().tr(QStringLiteral("dialog.render_output.preset_intent_detail"), QStringLiteral("各行は既存の出力プリセットに対応します。ここでは出力の意図を選び、\n解像度・フレーム範囲・保存先の最終調整は Render Queue で行います。\n\n透過素材は ProRes 4444 または WebM/VP9 を選択してください。\n一般配布用は MP4/H.264 が基本です。"))),
-       detailGroup);
-   detailText->setWordWrap(true);
-   detailLayout->addWidget(detailTitle);
-   detailLayout->addWidget(detailText);
-   detailLayout->addStretch(1);
-
-   auto* queueHint = new QLabel(
-       TranslationManager::instance().tr(QStringLiteral("dialog.render_output.selected_as_preset"), QStringLiteral("選択した出力: 既存の Render Queue プリセットとして追加")), detailGroup);
-   queueHint->setWordWrap(true);
-   QPalette hintPalette = queueHint->palette();
-   hintPalette.setColor(QPalette::WindowText, QColor(QStringLiteral("#78AFFF")));
-   queueHint->setPalette(hintPalette);
-   detailLayout->addWidget(queueHint);
-
    contentLayout->addWidget(variantsGroup, 3);
-   contentLayout->addWidget(detailGroup, 2);
+   contentLayout->addWidget(variantDetails_, 4);
 
    const DialogButtonRow buttons = createDialogButtonRow(
        this, TranslationManager::instance().tr(QStringLiteral("dialog.render_output.add_selected_to_queue"), QStringLiteral("選択した出力をキューに追加")), TranslationManager::instance().tr(QStringLiteral("dialog.render_output.cancel"), QStringLiteral("キャンセル")));
    auto* queueButton = new CallbackButton(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.add_selected_to_queue"), QStringLiteral("選択した出力をキューに追加")), buttons.widget);
    queueButton->setDefault(true);
    queueButton->setAccessibleName(QStringLiteral("Add selected render matrix outputs to queue"));
-   queueButton->setClickHandler([this]() { queueSelected(); });
+   queueButton->setClickHandler([this]() { queueSelected(false); });
+   auto* renderButton = new CallbackButton(TranslationManager::instance().tr(
+       QStringLiteral("dialog.render_output.matrix_render_selected"), QStringLiteral("Render selected outputs")), buttons.widget);
+   renderButton->setAutoDefault(false);
+   applyPrimaryRenderButtonPalette(*renderButton);
+   renderButton->setClickHandler([this]() { queueSelected(true); });
    auto* buttonLayout = static_cast<QHBoxLayout*>(buttons.widget->layout());
    if (buttonLayout) {
     buttonLayout->removeWidget(buttons.okButton);
     buttons.okButton->deleteLater();
     buttonLayout->insertWidget(std::max(0, buttonLayout->count() - 1), queueButton);
+    buttonLayout->addWidget(renderButton);
    }
    if (buttonLayout && buttons.cancelButton) {
     auto* cancelButton = new CallbackButton(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.cancel"), QStringLiteral("キャンセル")), buttons.widget);
@@ -208,6 +239,70 @@ bool resolveRenderMatrixComposition(
 
    mainLayout->addWidget(header);
    mainLayout->addLayout(contentLayout, 1);
+   const QString folderLabel = TranslationManager::instance().tr(
+       QStringLiteral("dialog.render_output.matrix_output_folder"), QStringLiteral("Output folder"));
+   auto* folderRow = new QHBoxLayout();
+   auto* folderCaption = new QLabel(folderLabel, this);
+   outputFolder_ = new QLineEdit(this);
+   outputFolder_->setReadOnly(true);
+   outputFolder_->setAccessibleName(folderLabel);
+   auto* chooseFolder = new CallbackButton(folderLabel + QStringLiteral("…"), this);
+   chooseFolder->setAutoDefault(false);
+   chooseFolder->setClickHandler([this, folderLabel]() {
+    const QString selected = QFileDialog::getExistingDirectory(this, folderLabel, outputFolder_->text());
+    if (!selected.isEmpty()) {
+     outputFolder_->setText(QDir::toNativeSeparators(selected));
+    }
+   });
+   folderRow->addWidget(folderCaption);
+   folderRow->addWidget(outputFolder_, 1);
+   folderRow->addWidget(chooseFolder);
+   mainLayout->addLayout(folderRow);
+   auto* sizeNote = new QLabel(TranslationManager::instance().tr(
+       QStringLiteral("dialog.render_output.matrix_size_note"),
+       QStringLiteral("Total size is unavailable for these presets. Check the estimate in the render queue after choosing bitrate settings.")), this);
+   sizeNote->setWordWrap(true);
+   auto* estimateRow = new QHBoxLayout();
+   auto* refreshEstimate = new CallbackButton(TranslationManager::instance().tr(
+       QStringLiteral("dialog.render_output.matrix_calculate_estimate"),
+       QStringLiteral("Calculate size estimate")), this);
+   refreshEstimate->setAutoDefault(false);
+   refreshEstimate->setClickHandler([this, sizeNote]() {
+    int estimatedCount = 0;
+    int selectedCount = 0;
+    qint64 totalKbps = 0;
+    for (const auto& variant : variants_) {
+     if (!variant.enabled->isChecked()) {
+      continue;
+     }
+     ++selectedCount;
+     const int bitrate = variant.requestedBitrate();
+     if (bitrate > 0) {
+      totalKbps += bitrate;
+      ++estimatedCount;
+     }
+    }
+    double durationSeconds = 0.0;
+    ArtifactCore::CompositionID compositionId;
+    QString compositionName;
+    bool projectServiceAvailable = false;
+    resolveRenderMatrixComposition(compositionId, compositionName, projectServiceAvailable,
+                                   nullptr, &durationSeconds);
+    const qint64 bytes = planningSizeBytes(totalKbps * 1000.0L, durationSeconds);
+    if (bytes == 0) {
+     sizeNote->setText(TranslationManager::instance().tr(
+         QStringLiteral("dialog.render_output.matrix_size_note"),
+         QStringLiteral("Choose a bitrate and an active composition to estimate video size.")));
+     return;
+    }
+    sizeNote->setText(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.matrix_estimate_result"),
+        QStringLiteral("Video estimate for %1 of %2 selected outputs: ~%3 (includes 20% margin; audio excluded)."))
+        .arg(estimatedCount).arg(selectedCount).arg(formatEstimatedBytes(bytes)));
+   });
+   estimateRow->addWidget(sizeNote, 1);
+   estimateRow->addWidget(refreshEstimate);
+   mainLayout->addLayout(estimateRow);
    mainLayout->addWidget(buttons.widget);
   }
 
@@ -215,9 +310,29 @@ bool resolveRenderMatrixComposition(
   struct Variant {
    QCheckBox* enabled = nullptr;
    QString presetId;
-   int width = 1920;
-   int height = 1080;
+   QSpinBox* width = nullptr;
+   QSpinBox* height = nullptr;
+   bool preserveAlpha = false;
+   QSpinBox* bitrate = nullptr;
+   QCheckBox* useBitrate = nullptr;
+
+   int requestedBitrate() const
+   {
+    return useBitrate && useBitrate->isChecked() ? bitrate->value() : 0;
+   }
+   QFrame* row = nullptr;
+   QWidget* page = nullptr;
   };
+
+  void selectVariantPage(QWidget* page)
+  {
+   variantDetails_->setCurrentWidget(page);
+   for (const auto& variant : variants_) {
+    const bool selected = variant.page == page;
+    variant.row->setAutoFillBackground(selected);
+    variant.row->setFrameShadow(selected ? QFrame::Raised : QFrame::Plain);
+   }
+  }
 
   void addVariant(QVBoxLayout* layout, const QString& label,
                   const QString& presetName, const QString& detail,
@@ -237,16 +352,115 @@ bool resolveRenderMatrixComposition(
    auto* description = new QLabel(detail, row);
    description->setWordWrap(true);
    QPalette presetPalette = preset->palette();
-   presetPalette.setColor(QPalette::WindowText, QColor(QStringLiteral("#78AFFF")));
+   presetPalette.setColor(QPalette::WindowText, QColor(QStringLiteral("#A7BBD2")));
    preset->setPalette(presetPalette);
    rowLayout->addWidget(check);
    rowLayout->addWidget(preset);
    rowLayout->addWidget(description);
    layout->addWidget(row);
-   variants_.push_back({check, presetId, width, height});
+   auto* page = new QGroupBox(label, variantDetails_);
+   auto* settings = new QFormLayout(page);
+   auto* summary = new QLabel(detail, page);
+   summary->setWordWrap(true);
+   settings->addRow(summary);
+   auto* presetSummary = new QLabel(presetName, page);
+   presetSummary->setWordWrap(true);
+   settings->addRow(presetSummary);
+   const bool preserveAlpha = presetId == QStringLiteral("prores_4444_mov")
+       || presetId == QStringLiteral("webm_vp9");
+   auto* alphaSummary = new QLabel(preserveAlpha
+       ? TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_straight"),
+           QStringLiteral("Straight alpha"))
+       : TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_no_short"),
+           QStringLiteral("No alpha")), page);
+   settings->addRow(TranslationManager::instance().tr(
+       QStringLiteral("dialog.render_output.matrix_transparency"), QStringLiteral("Transparency")), alphaSummary);
+   auto* widthEditor = new QSpinBox(page);
+   auto* heightEditor = new QSpinBox(page);
+   for (auto* editor : {widthEditor, heightEditor}) {
+    editor->setRange(16, 16384);
+    editor->setSuffix(QStringLiteral(" px"));
+   }
+   widthEditor->setValue(width);
+   heightEditor->setValue(height);
+   QSpinBox* bitrateEditor = nullptr;
+   QCheckBox* useBitrate = nullptr;
+   if (presetId == QStringLiteral("h264_mp4_standard") || presetId == QStringLiteral("h264_mp4_high")) {
+    bitrateEditor = new QSpinBox(page);
+    bitrateEditor->setRange(128, 200000);
+    bitrateEditor->setSingleStep(100);
+    bitrateEditor->setValue(presetId == QStringLiteral("h264_mp4_high") ? 12000 : 8000);
+    bitrateEditor->setSuffix(QStringLiteral(" kbps"));
+    useBitrate = new QCheckBox(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.rate_control_bitrate"), QStringLiteral("Target bitrate")), page);
+    auto* rateControls = new QHBoxLayout();
+    rateControls->addWidget(useBitrate);
+    rateControls->addWidget(bitrateEditor);
+    settings->addRow(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.rate_control"), QStringLiteral("Rate control")), rateControls);
+   }
+   settings->addRow(TranslationManager::instance().tr(
+       QStringLiteral("dialog.render_output.width"), QStringLiteral("Width")), widthEditor);
+   settings->addRow(TranslationManager::instance().tr(
+       QStringLiteral("dialog.render_output.height"), QStringLiteral("Height")), heightEditor);
+   auto* preview = new QWidget(page);
+   auto* previewLayout = new QHBoxLayout(preview);
+   previewLayout->setContentsMargins(0, 0, 0, 0);
+   auto* sourceFrame = new QFrame(preview);
+   auto* outputFrame = new QFrame(preview);
+   for (auto* frame : {sourceFrame, outputFrame}) {
+    frame->setFrameShape(QFrame::Box);
+    frame->setAutoFillBackground(true);
+    previewLayout->addWidget(frame, 0, Qt::AlignCenter);
+   }
+   auto* dimensions = new QLabel(page);
+   dimensions->setWordWrap(true);
+   const auto refreshPreview = [this, widthEditor, heightEditor, sourceFrame, outputFrame, dimensions]() {
+    const QSize outputSize(widthEditor->value(), heightEditor->value());
+    const auto ratio = [](QSize size) {
+     const int divisor = std::gcd(size.width(), size.height());
+     return QStringLiteral("%1:%2").arg(size.width() / divisor).arg(size.height() / divisor);
+    };
+    const auto setOutlineSize = [](QFrame* frame, QSize size) {
+     const QSize scaled = size.scaled(128, 80, Qt::KeepAspectRatio);
+     frame->setFixedSize(std::max(2, scaled.width()), std::max(2, scaled.height()));
+    };
+    const bool hasSource = compositionSize_.width() > 0 && compositionSize_.height() > 0;
+    sourceFrame->setVisible(hasSource);
+    if (hasSource) {
+     setOutlineSize(sourceFrame, compositionSize_);
+    }
+    setOutlineSize(outputFrame, outputSize);
+    dimensions->setText(hasSource ? QStringLiteral("%1 → %2").arg(ratio(compositionSize_), ratio(outputSize))
+                                  : ratio(outputSize));
+   };
+   auto* refresh = new CallbackButton(TranslationManager::instance().tr(
+       QStringLiteral("dialog.render_output.refresh_aspect_preview"),
+       QStringLiteral("Update aspect ratio preview")), page);
+   refresh->setClickHandler(refreshPreview);
+   settings->addRow(preview);
+   settings->addRow(dimensions);
+   settings->addRow(refresh);
+   refreshPreview();
+   variantDetails_->addWidget(page);
+   QPalette rowPalette = row->palette();
+   rowPalette.setColor(QPalette::Window, QColor(QStringLiteral("#252F40")));
+   row->setPalette(rowPalette);
+   auto* showSettings = new CallbackButton(TranslationManager::instance().tr(
+       QStringLiteral("dialog.render_output.output_details"), QStringLiteral("出力の詳細")), row);
+   showSettings->setAccessibleDescription(label);
+   showSettings->setClickHandler([this, page, refreshPreview]() {
+    refreshPreview();
+    selectVariantPage(page);
+   });
+   rowLayout->addWidget(showSettings);
+   variants_.push_back({check, presetId, widthEditor, heightEditor, preserveAlpha, bitrateEditor, useBitrate, row, page});
+   if (variantDetails_->currentWidget() == page) {
+    selectVariantPage(page);
+   }
   }
 
-  void queueSelected()
+  void queueSelected(bool startNow)
   {
    QVector<const Variant*> selectedVariants;
    QVector<QString> presetIds;
@@ -260,6 +474,18 @@ bool resolveRenderMatrixComposition(
     QMessageBox::information(this, TranslationManager::instance().tr(QStringLiteral("dialog.render_output.render_matrix"), QStringLiteral("レンダーマトリックス")),
                              TranslationManager::instance().tr(QStringLiteral("dialog.render_output.select_at_least_one"), QStringLiteral("少なくとも1つの出力を選択してください。")));
     return;
+   }
+   for (const Variant* variant : selectedVariants) {
+    const auto* preset = ArtifactRenderFormatPresetManager::instance().findPresetById(variant->presetId);
+    if (preset && preset->codec.compare(QStringLiteral("h264"), Qt::CaseInsensitive) == 0
+        && (variant->width->value() % 2 != 0 || variant->height->value() % 2 != 0)) {
+     selectVariantPage(variant->page);
+     QMessageBox::warning(this, windowTitle(), TranslationManager::instance().tr(
+         QStringLiteral("dialog.render_output.matrix_even_dimensions"),
+         QStringLiteral("%1: H.264 requires even width and height.")).arg(variant->enabled->text()));
+     (variant->width->value() % 2 != 0 ? variant->width : variant->height)->setFocus();
+     return;
+    }
    }
    ArtifactCore::CompositionID compositionId;
    QString compositionName;
@@ -282,6 +508,14 @@ bool resolveRenderMatrixComposition(
                          TranslationManager::instance().tr(QStringLiteral("dialog.render_output.render_queue_unavailable"), QStringLiteral("Render Queue を利用できません。")));
     return;
    }
+   const QString outputFolder = outputFolder_->text();
+   if (!outputFolder.isEmpty() && !QFileInfo(outputFolder).isDir()) {
+    QMessageBox::warning(this, windowTitle(), TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.matrix_folder_missing"),
+        QStringLiteral("The output folder no longer exists. Choose another folder.")));
+    return;
+   }
+   QList<int> configuredIndices;
    const int firstAddedJobIndex = queueService->jobCount();
    queueService->addMultipleRenderQueuesForComposition(
        compositionId, compositionName, presetIds);
@@ -299,13 +533,72 @@ bool resolveRenderMatrixComposition(
             jobIndex, &format, &codec, &codecProfile, &width, &height, &frameRate, &bitrate)) {
      continue;
     }
+    const int requestedBitrate = variant->requestedBitrate();
     queueService->setJobOutputSettingsAt(
-        jobIndex, format, codec, codecProfile, variant->width, variant->height,
-        frameRate, bitrate);
+        jobIndex, format, codec, codecProfile, variant->width->value(), variant->height->value(),
+        frameRate, requestedBitrate > 0 ? requestedBitrate : bitrate);
+    if (requestedBitrate > 0) {
+     queueService->setJobRateControlModeAt(jobIndex, ArtifactRenderJob::RateControlMode::Bitrate);
+    }
+    queueService->setJobSelectiveSettingsAt(jobIndex, {
+        {QStringLiteral("resolutionPreset"), static_cast<int>(ArtifactRenderJob::ResolutionPreset::Custom)},
+    });
+    if (variant->preserveAlpha) {
+     queueService->setJobAlphaStateAt(jobIndex, QStringLiteral("straight"));
+    }
+    const QString defaultPath = queueService->jobOutputPathAt(jobIndex);
+    if (defaultPath.isEmpty()) {
+     continue;
+    }
+    const QString path = outputFolder.isEmpty() ? defaultPath
+        : QDir(outputFolder).filePath(QFileInfo(defaultPath).fileName());
+    const QFileInfo info(path);
+    const auto isTaken = [queueService, jobIndex](const QString& candidate) {
+     if (QFileInfo::exists(candidate)) {
+      return true;
+     }
+     const QString normalized = QDir::cleanPath(QFileInfo(candidate).absoluteFilePath());
+     for (int other = 0; other < jobIndex; ++other) {
+      const QString otherPath = queueService->jobOutputPathAt(other);
+      if (!otherPath.isEmpty()
+          && normalized.compare(QDir::cleanPath(QFileInfo(otherPath).absoluteFilePath()),
+                                Qt::CaseInsensitive) == 0) {
+       return true;
+      }
+     }
+     return false;
+    };
+    if (isTaken(path)) {
+     QString candidate;
+     for (int suffix = 2; ; ++suffix) {
+      const QString stem = QStringLiteral("%1_%2").arg(info.completeBaseName()).arg(suffix);
+      candidate = info.dir().filePath(info.suffix().isEmpty()
+          ? stem : stem + QStringLiteral(".") + info.suffix());
+      if (!isTaken(candidate)) {
+       break;
+      }
+     }
+     queueService->setJobOutputPathAt(jobIndex, candidate);
+    } else if (path != defaultPath) {
+     queueService->setJobOutputPathAt(jobIndex, path);
+    }
+    configuredIndices.append(jobIndex);
+   }
+   if (startNow) {
+    const int started = queueService->startRenderQueuesAt(configuredIndices);
+    if (started < selectedVariants.size()) {
+     QMessageBox::information(this, windowTitle(), TranslationManager::instance().tr(
+         QStringLiteral("dialog.render_output.matrix_render_partial"),
+         QStringLiteral("Started %1 of %2 outputs. Check the render queue for the remaining jobs."))
+         .arg(started).arg(selectedVariants.size()));
+    }
    }
    accept();
   }
 
+  QLineEdit* outputFolder_ = nullptr;
+  QSize compositionSize_;
+  QStackedWidget* variantDetails_ = nullptr;
   QVector<Variant> variants_;
  };
 
@@ -315,6 +608,9 @@ bool resolveRenderMatrixComposition(
   QString codec;
   QString encoderBackend;
   int bitrateKbps = 0;
+  // Bitrate mode makes bitrateKbps authoritative on every backend, so the
+  // estimate is no longer limited to the hardware pipe backends.
+  bool bitrateMode = false;
   bool includeAudio = false;
   QString audioCodec;
   int audioBitrateKbps = 0;
@@ -357,7 +653,8 @@ bool resolveRenderMatrixComposition(
   if (!estimatedBytes || inputs.frameCount <= 0 || inputs.frameRate <= 0.0
       || inputs.format.contains(QStringLiteral("Sequence"), Qt::CaseInsensitive)
       || inputs.format.compare(QStringLiteral("HTML"), Qt::CaseInsensitive) == 0
-      || (inputs.encoderBackend.compare(QStringLiteral("pipe-vulkan"), Qt::CaseInsensitive) != 0
+      || (!inputs.bitrateMode
+          && inputs.encoderBackend.compare(QStringLiteral("pipe-vulkan"), Qt::CaseInsensitive) != 0
           && !inputs.encoderBackend.contains(QStringLiteral("pipe-hw"), Qt::CaseInsensitive))
       || inputs.bitrateKbps <= 0) {
    return false;
@@ -384,14 +681,8 @@ bool resolveRenderMatrixComposition(
    }
   }
 
-  // Add 20% planning margin for bitrate variation and container overhead.
-  const long double bytes = std::ceil(bitsPerSecond * durationSeconds / 8.0L * 1.2L);
-  const long double maximum = static_cast<long double>(std::numeric_limits<qint64>::max());
-  if (!std::isfinite(bytes) || bytes <= 0.0L || bytes > maximum) {
-   return false;
-  }
-  *estimatedBytes = static_cast<qint64>(bytes);
-  return true;
+  *estimatedBytes = planningSizeBytes(bitsPerSecond, durationSeconds);
+  return *estimatedBytes > 0;
  }
 
  class RenderDestinationPickerDialog final : public QDialog
@@ -512,7 +803,7 @@ bool resolveRenderMatrixComposition(
    auto* footer = new QHBoxLayout();
    auto* policy = new QLabel(QStringLiteral("Conflict policy: Create next version (no overwrite)"), this);
    QPalette policyPalette = policy->palette();
-   policyPalette.setColor(QPalette::WindowText, QColor(QStringLiteral("#78AFFF")));
+   policyPalette.setColor(QPalette::WindowText, QColor(QStringLiteral("#A7BBD2")));
    policy->setPalette(policyPalette);
    auto* cancel = new CallbackButton(QStringLiteral("Cancel"), this);
    cancel->setClickHandler([this]() { reject(); });
@@ -593,7 +884,7 @@ bool resolveRenderMatrixComposition(
         QStringLiteral("Image sequence size depends on content and compression; no reliable pre-render estimate.")));
    } else {
     sizeEstimateLabel_->setText(tr(QStringLiteral("dialog.render_output.size_estimate_unavailable"),
-        QStringLiteral("A reliable estimate needs a known frame range and a bitrate-based H.264/H.265 encoder.")));
+        QStringLiteral("A reliable estimate needs a known frame range, H.264/H.265, and the Bitrate rate control mode.")));
    }
 
    QString folder = QFileInfo(candidate).absolutePath();
@@ -678,6 +969,7 @@ bool resolveRenderMatrixComposition(
   QFrame* straightGuideFrame = nullptr;
   QFrame* premultipliedGuideFrame = nullptr;
   QLabel* recommendationLabel = nullptr;
+  QLabel* transparencyWarningLabel = nullptr;
   QLabel* outputPackageLabel = nullptr;
   double compositionFrameRate = 30.0;
   int estimatedFrameCount = 0;
@@ -689,6 +981,10 @@ bool resolveRenderMatrixComposition(
   QSpinBox* heightSpin = nullptr;
   QDoubleSpinBox* fpsSpin = nullptr;
   QSpinBox* bitrateSpin = nullptr;
+  // Bit allocation for h264/h265/vp9. Crf keeps the historical constant-quality
+  // encode; Bitrate makes bitrateSpin authoritative.
+  QComboBox* rateControlCombo = nullptr;
+  QSpinBox* crfSpin = nullptr;
   QCheckBox* includeAudioCheck = nullptr;
   QCheckBox* multiChannelCheck = nullptr;
   QCheckBox* deepExportCheck = nullptr;
@@ -727,8 +1023,11 @@ bool resolveRenderMatrixComposition(
   void updateAdvancedSummary();
   void updateActionLabels();
   void updateFrameRatePreflight();
+  void updateRateControlUi();
   void updateMultiChannelUi();
+  QString recommendedGuidePresetId() const;
   void updateBeginnerGuide();
+  bool hasIncompatibleTransparency(const QString& outputPath = {}) const;
   void updateOutputPackageGuide();
   void updateContainerCompatibility();
   QStringList selectedMultiChannelChannels() const;
@@ -754,6 +1053,7 @@ bool resolveRenderMatrixComposition(
           .codec = dialog->codec(),
           .encoderBackend = dialog->encoderBackend(),
           .bitrateKbps = dialog->bitrateKbps(),
+          .bitrateMode = dialog->rateControlMode() == QStringLiteral("bitrate"),
           .includeAudio = dialog->includeAudio(),
           .audioCodec = dialog->audioCodec(),
           .audioBitrateKbps = dialog->audioBitrateKbps(),
@@ -991,6 +1291,12 @@ bool resolveRenderMatrixComposition(
   QString guide;
   if (format == QStringLiteral("HTML") || codec == QStringLiteral("CSS")) {
     guide = TranslationManager::instance().tr(QStringLiteral("dialog.render_output.purpose_web_player"), QStringLiteral("Web向け。ブラウザで直接開ける self-contained player。"));
+  } else if (format == QStringLiteral("WAV") || format == QStringLiteral("MP3")
+             || format == QStringLiteral("FLAC") || format == QStringLiteral("OGG")
+             || format == QStringLiteral("M4A")) {
+    guide = TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.purpose_audio_only"),
+        QStringLiteral("音声のみを書き出します。コンポジションの音声をミックスして保存します。"));
   } else if (format == QStringLiteral("WebM") || codec == QStringLiteral("VP9")) {
     guide = TranslationManager::instance().tr(QStringLiteral("dialog.render_output.purpose_web_alpha"), QStringLiteral("Web向け。透過を扱いやすい。"));
    } else if (format == QStringLiteral("MOV") && codec == QStringLiteral("ProRes")) {
@@ -1007,6 +1313,7 @@ bool resolveRenderMatrixComposition(
   }
   formatGuideLabel->setText(guide);
   updateBeginnerGuide();
+  updateRateControlUi();
  }
 
  void setGuideFrameState(QFrame* frame, bool selected, bool warning = false)
@@ -1015,15 +1322,43 @@ bool resolveRenderMatrixComposition(
      return;
    }
    QPalette palette = frame->palette();
-   const QColor base = palette.color(QPalette::Window);
-   palette.setColor(QPalette::Window, selected ? QColor(QStringLiteral("#263A53")) : base);
+   const QPalette base = frame->parentWidget()->palette();
+   palette.setColor(QPalette::Window, selected ? QColor(QStringLiteral("#252F40"))
+                                               : base.color(QPalette::Window));
    palette.setColor(QPalette::WindowText,
-                    warning ? QColor(QStringLiteral("#F09A3E"))
-                            : (selected ? QColor(QStringLiteral("#78AFFF"))
-                                        : palette.color(QPalette::WindowText)));
+                    warning ? QColor(QStringLiteral("#E8B970"))
+                            : (selected ? QColor(QStringLiteral("#A7BBD2"))
+                                        : base.color(QPalette::WindowText)));
    frame->setPalette(palette);
    frame->setAutoFillBackground(selected);
    frame->setFrameShadow(selected ? QFrame::Raised : QFrame::Plain);
+ }
+
+ QString ArtifactRenderOutputSettingDialog::Impl::recommendedGuidePresetId() const
+ {
+   if (alphaEnabledCheck && alphaEnabledCheck->isChecked()) {
+     return QStringLiteral("guide.alpha");
+   }
+   const QString codec = codecCombo ? codecCombo->currentText() : QString();
+   if (formatCombo && formatCombo->currentText() == QStringLiteral("MOV")
+       && (codec == QStringLiteral("ProRes") || codec == QStringLiteral("DNxHD"))) {
+     return QStringLiteral("guide.intermediate");
+   }
+   return QStringLiteral("guide.playback");
+ }
+
+ bool ArtifactRenderOutputSettingDialog::Impl::hasIncompatibleTransparency(const QString& outputPath) const
+ {
+   if (!alphaEnabledCheck || !alphaEnabledCheck->isChecked() || !formatCombo || !codecCombo) {
+     return false;
+   }
+   ArtifactRenderJob output;
+   output.outputFormat = formatCombo->currentText();
+   output.codec = codecCombo->currentText();
+   output.codecProfile = codecProfile;
+   output.outputPath = outputPath;
+   return deriveContainerFromJob(output) == QStringLiteral("mp4")
+       || !outputFormatCarriesAlpha(output);
  }
 
  void ArtifactRenderOutputSettingDialog::Impl::updateBeginnerGuide()
@@ -1038,16 +1373,31 @@ bool resolveRenderMatrixComposition(
    setGuideFrameState(intermediateGuideFrame, intermediate);
    setGuideFrameState(noAlphaGuideFrame, !alphaEnabled);
    setGuideFrameState(alphaGuideFrame, alphaEnabled);
-   setGuideFrameState(straightGuideFrame, alphaEnabled);
+   setGuideFrameState(straightGuideFrame, false);
    setGuideFrameState(premultipliedGuideFrame, false, true);
+   if (alphaStateCombo) {
+     alphaStateCombo->setEnabled(alphaEnabled);
+   }
+
+   const bool incompatibleTransparency = hasIncompatibleTransparency();
+   if (transparencyWarningLabel) {
+     transparencyWarningLabel->setVisible(incompatibleTransparency);
+   }
+   if (okButton) {
+     okButton->setEnabled(!incompatibleTransparency);
+     okButton->setAccessibleDescription(incompatibleTransparency && transparencyWarningLabel
+         ? transparencyWarningLabel->text()
+         : QStringLiteral("Apply these render output settings and export"));
+   }
 
    if (recommendationLabel) {
-     if (!intermediate) {
-       recommendationLabel->setText(
-           TranslationManager::instance().tr(QStringLiteral("dialog.render_output.recommend_playback"), QStringLiteral("おすすめ: 再生・配布用 / MP4 / H.264 / 透過なし")));
-     } else if (alphaEnabled) {
+     const QString presetId = recommendedGuidePresetId();
+     if (presetId == QStringLiteral("guide.alpha")) {
        recommendationLabel->setText(
            TranslationManager::instance().tr(QStringLiteral("dialog.render_output.recommend_intermediate_4444"), QStringLiteral("おすすめ: 編集用中間素材 / ProRes 4444 / Straight")));
+     } else if (presetId == QStringLiteral("guide.playback")) {
+       recommendationLabel->setText(
+           TranslationManager::instance().tr(QStringLiteral("dialog.render_output.recommend_playback"), QStringLiteral("おすすめ: 再生・配布用 / MP4 / H.264 / 透過なし")));
      } else {
        recommendationLabel->setText(
            TranslationManager::instance().tr(QStringLiteral("dialog.render_output.recommend_intermediate_422"), QStringLiteral("おすすめ: 編集用中間素材 / ProRes 422 / 透過なし")));
@@ -1063,10 +1413,17 @@ bool resolveRenderMatrixComposition(
 
    const QString format = formatCombo->currentText();
    const bool imageSequence = format.endsWith(QStringLiteral(" Sequence"));
+   // Audio-only containers carry the audio stream itself, so "include audio"
+   // would be a second, unrelated stream. Treat them as not-integrated.
+   const bool audioOnly =
+       format == QStringLiteral("WAV") || format == QStringLiteral("MP3")
+       || format == QStringLiteral("FLAC") || format == QStringLiteral("OGG")
+       || format == QStringLiteral("M4A");
    const bool supportsIntegratedAudio =
-       format == QStringLiteral("MP4") || format == QStringLiteral("MOV")
-       || format == QStringLiteral("WebM") || format == QStringLiteral("MKV")
-       || format == QStringLiteral("AVI");
+       !audioOnly &&
+       (format == QStringLiteral("MP4") || format == QStringLiteral("MOV")
+        || format == QStringLiteral("WebM") || format == QStringLiteral("MKV")
+        || format == QStringLiteral("AVI"));
    if (!supportsIntegratedAudio && includeAudioCheck->isChecked()) {
      const QSignalBlocker blocker(includeAudioCheck);
      includeAudioCheck->setChecked(false);
@@ -1077,28 +1434,38 @@ bool resolveRenderMatrixComposition(
    if (imageSequence) {
      outputPackageLabel->setText(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.package_image_sequence_full"),
          TranslationManager::instance().tr(QStringLiteral("dialog.render_output.image_seq_no_audio"), QStringLiteral("出力パッケージ: 画像連番のみ。連番には音声を格納できません。音声が必要な場合はレンダーキューで音声形式（WAV PCM）を別ジョブとして追加してください。"))));
-     palette.setColor(QPalette::WindowText, QColor(QStringLiteral("#F09A3E")));
+     palette.setColor(QPalette::WindowText, QColor(QStringLiteral("#E8B970")));
+   } else if (audioOnly) {
+     outputPackageLabel->setText(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.package_audio_only"), QStringLiteral("出力パッケージ: 音声ファイル1つ（映像なし）")));
+     palette.setColor(QPalette::WindowText, QColor(QStringLiteral("#A7BBD2")));
    } else if (!supportsIntegratedAudio) {
      outputPackageLabel->setText(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.package_audio_unavailable"), QStringLiteral("出力パッケージ: この形式では音声同梱を利用できません。")));
-     palette.setColor(QPalette::WindowText, QColor(QStringLiteral("#F09A3E")));
+     palette.setColor(QPalette::WindowText, QColor(QStringLiteral("#E8B970")));
    } else if (includeAudioCheck->isChecked()) {
      outputPackageLabel->setText(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.package_video_audio"), QStringLiteral("出力パッケージ: 動画1ファイル（映像＋音声を同梱）")));
-     palette.setColor(QPalette::WindowText, QColor(QStringLiteral("#78AFFF")));
+     palette.setColor(QPalette::WindowText, QColor(QStringLiteral("#A7BBD2")));
    } else {
      outputPackageLabel->setText(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.package_video_only"), QStringLiteral("出力パッケージ: 動画1ファイル（映像のみ）")));
      palette.setColor(QPalette::WindowText, palette.color(QPalette::Text));
    }
    outputPackageLabel->setPalette(palette);
 
-   if (audioCodecCombo) audioCodecCombo->setEnabled(supportsIntegratedAudio && includeAudioCheck->isChecked());
-   if (audioChannelCombo) audioChannelCombo->setEnabled(supportsIntegratedAudio && includeAudioCheck->isChecked());
-   if (audioSampleRateCombo) audioSampleRateCombo->setEnabled(supportsIntegratedAudio && includeAudioCheck->isChecked());
+   // Audio-only containers: the audio codec/sample-rate come from the container
+   // itself, but the bitrate field drives the transcode, so keep it usable.
+   const bool audioEditable =
+       supportsIntegratedAudio && includeAudioCheck->isChecked();
+   if (audioCodecCombo) audioCodecCombo->setEnabled(audioEditable);
+   if (audioChannelCombo) audioChannelCombo->setEnabled(audioEditable);
+   if (audioSampleRateCombo) {
+     audioSampleRateCombo->setEnabled(audioEditable || audioOnly);
+   }
    if (audioBitrateSpin) {
      const bool losslessPcm = audioCodecCombo
          && audioCodecCombo->currentText() == QStringLiteral("PCM 24-bit");
+     const bool losslessAudioOnly = audioOnly && format == QStringLiteral("FLAC");
      audioBitrateSpin->setEnabled(
-         supportsIntegratedAudio && includeAudioCheck->isChecked() && !losslessPcm);
-     audioBitrateSpin->setToolTip(losslessPcm
+         (audioEditable || audioOnly) && !losslessPcm && !losslessAudioOnly);
+     audioBitrateSpin->setToolTip(losslessPcm || losslessAudioOnly
          ? TranslationManager::instance().tr(QStringLiteral("dialog.render_output.pcm_note"), QStringLiteral("PCMは非圧縮のためビットレート指定を使用しません。"))
          : QString());
    }
@@ -1157,6 +1524,22 @@ bool resolveRenderMatrixComposition(
    } else if (format == QStringLiteral("HTML")) {
      videoCodecs = {QStringLiteral("CSS / HTML player")};
      preferredVideo = videoCodecs.front();
+   } else if (format == QStringLiteral("WAV")) {
+     // Audio-only: the "codec" combo carries the PCM flavour.
+     videoCodecs = {QStringLiteral("PCM 16-bit"), QStringLiteral("PCM 24-bit")};
+     preferredVideo = QStringLiteral("PCM 24-bit");
+   } else if (format == QStringLiteral("MP3")) {
+     videoCodecs = {QStringLiteral("MP3")};
+     preferredVideo = QStringLiteral("MP3");
+   } else if (format == QStringLiteral("FLAC")) {
+     videoCodecs = {QStringLiteral("FLAC")};
+     preferredVideo = QStringLiteral("FLAC");
+   } else if (format == QStringLiteral("OGG")) {
+     videoCodecs = {QStringLiteral("Vorbis")};
+     preferredVideo = QStringLiteral("Vorbis");
+   } else if (format == QStringLiteral("M4A")) {
+     videoCodecs = {QStringLiteral("AAC")};
+     preferredVideo = QStringLiteral("AAC");
    } else {
      QString imageCodec = format;
      imageCodec.remove(QStringLiteral(" Sequence"));
@@ -1267,6 +1650,36 @@ void ArtifactRenderOutputSettingDialog::Impl::updateFrameRatePreflight()
   } else {
     preflightSummaryLabel->setText(QStringLiteral("Preflight: frame rate matches composition"));
     preflightDetailsLabel->setText(QStringLiteral("Output frame rate matches the active composition."));
+  }
+}
+
+void ArtifactRenderOutputSettingDialog::Impl::updateRateControlUi()
+{
+  if (!rateControlCombo) {
+    return;
+  }
+  // Only the codecs the encoder rate-controls actually respond to these rows.
+  // ProRes/DNxHD/PNG/JPEG/TIFF/BMP/EXR use fixed profiles or their own quality
+  // knobs, so leaving them enabled would promise something the writer ignores.
+  const QString codec = codecCombo ? codecCombo->currentText().toLower() : QString();
+  const bool rateControlled =
+      codec == QStringLiteral("h.264") || codec == QStringLiteral("h265")
+      || codec == QStringLiteral("h.265") || codec == QStringLiteral("vp9");
+  rateControlCombo->setEnabled(rateControlled);
+  const bool bitrateMode = rateControlled
+      && rateControlCombo->currentData().toString() == QStringLiteral("bitrate");
+  if (bitrateSpin) {
+    bitrateSpin->setEnabled(bitrateMode);
+    bitrateSpin->setToolTip(bitrateMode
+        ? TranslationManager::instance().tr(
+              QStringLiteral("dialog.render_output.bitrate_tip"),
+              QStringLiteral("Target video bitrate. Used by the Bitrate rate control mode."))
+        : TranslationManager::instance().tr(
+              QStringLiteral("dialog.render_output.bitrate_ignored_tip"),
+              QStringLiteral("Ignored unless Rate control is set to Bitrate.")));
+  }
+  if (crfSpin) {
+    crfSpin->setEnabled(rateControlled && !bitrateMode);
   }
 }
 
@@ -1488,6 +1901,12 @@ void ArtifactRenderOutputSettingDialog::Impl::setSelectedMultiChannelChannels(co
     else if (presetCodec == "prores") codecText = "ProRes";
     else if (presetCodec == "css") codecText = "CSS / HTML player";
     else if (presetCodec == "mjpeg" || presetCodec == "jpeg") codecText = "JPEG";
+    else if (presetCodec == "pcm_s16le") codecText = "PCM 16-bit";
+    else if (presetCodec == "pcm_s24le") codecText = "PCM 24-bit";
+    else if (presetCodec == "mp3") codecText = "MP3";
+    else if (presetCodec == "flac") codecText = "FLAC";
+    else if (presetCodec == "vorbis") codecText = "Vorbis";
+    else if (presetCodec == "aac") codecText = "AAC";
     else codecText = preset->codec;
     codecProfile = preset->codecProfile;
 
@@ -1569,6 +1988,7 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
 	
  ArtifactRenderOutputSettingDialog::ArtifactRenderOutputSettingDialog(QWidget* parent /*= nullptr*/):QDialog(parent),impl_(new Impl())
  {
+  applyRenderDialogPalette(*this);
     setAccessibleName(QStringLiteral("Render output settings"));
     setAccessibleDescription(QStringLiteral("Configure render format, resolution, audio, channels, and sequence output"));
     setWindowTitle(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.title"), QStringLiteral("レンダー出力の設定")));
@@ -1582,7 +2002,7 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     headerFrame->setFrameShadow(QFrame::Raised);
     headerFrame->setAutoFillBackground(true);
     QPalette headerPalette = headerFrame->palette();
-    headerPalette.setColor(QPalette::Window, QColor(QStringLiteral("#233244")));
+    headerPalette.setColor(QPalette::Window, QColor(QStringLiteral("#20242B")));
     headerFrame->setPalette(headerPalette);
     auto* headerLayout = new QHBoxLayout(headerFrame);
     headerLayout->setContentsMargins(14, 10, 14, 10);
@@ -1636,7 +2056,9 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     beginnerLayout->setSpacing(10);
 
     auto* purposeGroup = new QGroupBox(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.step1_title"), QStringLiteral("1  何に使いますか？")), beginnerGuide);
-    auto* purposeLayout = new QHBoxLayout(purposeGroup);
+    auto* purposeStep = new QVBoxLayout(purposeGroup);
+    auto* purposeLayout = new QHBoxLayout();
+    purposeStep->addLayout(purposeLayout, 1);
     impl_->playbackGuideFrame = createGuideFrame(
         TranslationManager::instance().tr(QStringLiteral("dialog.render_output.purpose_playback"), QStringLiteral("再生・配布用")), TranslationManager::instance().tr(QStringLiteral("dialog.render_output.preset_mp4"), QStringLiteral("MP4 / H.264\n軽い・すぐ見られる")));
     impl_->intermediateGuideFrame = createGuideFrame(
@@ -1645,20 +2067,66 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     purposeLayout->addWidget(impl_->intermediateGuideFrame);
 
     auto* alphaGroup = new QGroupBox(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.step2_title"), QStringLiteral("2  透明を残しますか？")), beginnerGuide);
-    auto* guideAlphaLayout = new QHBoxLayout(alphaGroup);
+    auto* alphaStep = new QVBoxLayout(alphaGroup);
+    auto* guideAlphaLayout = new QHBoxLayout();
+    alphaStep->addLayout(guideAlphaLayout, 1);
     impl_->noAlphaGuideFrame = createGuideFrame(
         TranslationManager::instance().tr(QStringLiteral("dialog.render_output.not_needed"), QStringLiteral("不要")), TranslationManager::instance().tr(QStringLiteral("dialog.render_output.purpose_general"), QStringLiteral("通常の動画・配布向け")));
     impl_->alphaGuideFrame = createGuideFrame(
         TranslationManager::instance().tr(QStringLiteral("dialog.render_output.needed"), QStringLiteral("必要")), TranslationManager::instance().tr(QStringLiteral("dialog.render_output.container_prores4444_png"), QStringLiteral("ProRes 4444 / PNG連番")));
+    enum class AlphaSample { Opaque, Transparent, CleanEdge, IncorrectEdge };
+    const auto insertTransparencySample = [](QFrame* card, AlphaSample kind) {
+      auto* sample = new QWidget(card);
+      sample->setFixedSize(64, 40);
+      auto* tiles = new QGridLayout(sample);
+      tiles->setContentsMargins(0, 0, 0, 0);
+      tiles->setSpacing(0);
+      QPalette lightTile = sample->palette();
+      QPalette darkTile = lightTile;
+      lightTile.setColor(QPalette::Window, QColor(QStringLiteral("#A7BBD2")));
+      darkTile.setColor(QPalette::Window, QColor(QStringLiteral("#64758A")));
+      if (kind != AlphaSample::Opaque) {
+        QPalette subject = lightTile;
+        QPalette fringe = lightTile;
+        subject.setColor(QPalette::Window, QColor(QStringLiteral("#C74949")));
+        fringe.setColor(QPalette::Window, QColor(QStringLiteral("#181B20")));
+        for (int row = 0; row < 5; ++row) {
+          for (int column = 0; column < 8; ++column) {
+            auto* tile = new QWidget(sample);
+            tile->setAutoFillBackground(true);
+            const bool showEdge = kind == AlphaSample::CleanEdge || kind == AlphaSample::IncorrectEdge;
+            const int offsetFromEdge = column - row - 1;
+            if (showEdge && offsetFromEdge < 0) {
+              tile->setPalette(subject);
+            } else if (kind == AlphaSample::IncorrectEdge && offsetFromEdge == 0) {
+              tile->setPalette(fringe);
+            } else {
+              tile->setPalette((row + column) % 2 == 0 ? lightTile : darkTile);
+            }
+            tiles->addWidget(tile, row, column);
+          }
+        }
+      } else {
+        sample->setPalette(darkTile);
+        sample->setAutoFillBackground(true);
+      }
+      static_cast<QVBoxLayout*>(card->layout())->insertWidget(0, sample, 0, Qt::AlignHCenter);
+    };
+    insertTransparencySample(impl_->noAlphaGuideFrame, AlphaSample::Opaque);
+    insertTransparencySample(impl_->alphaGuideFrame, AlphaSample::Transparent);
     guideAlphaLayout->addWidget(impl_->noAlphaGuideFrame);
     guideAlphaLayout->addWidget(impl_->alphaGuideFrame);
 
     auto* alphaModeGroup = new QGroupBox(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.step3_title"), QStringLiteral("3  透明の計算方法")), beginnerGuide);
-    auto* alphaModeLayout = new QHBoxLayout(alphaModeGroup);
+    auto* alphaModeStep = new QVBoxLayout(alphaModeGroup);
+    auto* alphaModeLayout = new QHBoxLayout();
+    alphaModeStep->addLayout(alphaModeLayout, 1);
     impl_->straightGuideFrame = createGuideFrame(
         QStringLiteral("Straight"), TranslationManager::instance().tr(QStringLiteral("dialog.render_output.straight_note"), QStringLiteral("通常はこちら\n色と透明度を別に保持")));
     impl_->premultipliedGuideFrame = createGuideFrame(
         QStringLiteral("Premultiplied"), TranslationManager::instance().tr(QStringLiteral("dialog.render_output.matte_note"), QStringLiteral("受け渡し先の指定時のみ\n誤ると輪郭にフチ")));
+    insertTransparencySample(impl_->straightGuideFrame, AlphaSample::CleanEdge);
+    insertTransparencySample(impl_->premultipliedGuideFrame, AlphaSample::IncorrectEdge);
     alphaModeLayout->addWidget(impl_->straightGuideFrame);
     alphaModeLayout->addWidget(impl_->premultipliedGuideFrame);
 
@@ -1672,7 +2140,7 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     recommendationFont.setBold(true);
     impl_->recommendationLabel->setFont(recommendationFont);
     QPalette recommendationPalette = impl_->recommendationLabel->palette();
-    recommendationPalette.setColor(QPalette::WindowText, QColor(QStringLiteral("#78AFFF")));
+    recommendationPalette.setColor(QPalette::WindowText, QColor(QStringLiteral("#A7BBD2")));
     impl_->recommendationLabel->setPalette(recommendationPalette);
 
     auto* summaryFrame = new QFrame(this);
@@ -1712,7 +2180,9 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     // Format preset selection (After Effects style)
     impl_->presetCombo = new QComboBox();
     impl_->loadFormatPresets();
-    formLayout->addRow(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.purpose_preset"), QStringLiteral("用途プリセット:")), impl_->presetCombo);
+    impl_->presetCombo->setAccessibleName(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.step1_title"), QStringLiteral("1  何に使いますか？")));
+    purposeStep->addWidget(impl_->presetCombo);
 
     // Format selection
     impl_->formatCombo = new QComboBox();
@@ -1720,6 +2190,7 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
       "MP4", "MOV", "AVI", "WebM", "MKV",
       "PNG Sequence", "JPEG Sequence", "TIFF Sequence", "BMP Sequence", "EXR Sequence",
       "DPX Sequence", "HDR Sequence", "TGA Sequence",
+      "WAV", "MP3", "FLAC", "OGG", "M4A",
       "HTML"
     });
     formLayout->addRow("Container:", impl_->formatCombo);
@@ -1749,29 +2220,15 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
 
     impl_->alphaStateCombo = new QComboBox();
     impl_->alphaStateCombo->addItem(
-        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_auto"), QStringLiteral("Auto (format default)")),
-        QStringLiteral("auto"));
-    impl_->alphaStateCombo->addItem(
-        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_opaque"), QStringLiteral("Opaque (no alpha)")),
-        QStringLiteral("opaque"));
-    impl_->alphaStateCombo->addItem(
         TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_straight"), QStringLiteral("Straight alpha")),
         QStringLiteral("straight"));
     impl_->alphaStateCombo->addItem(
         TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_premultiplied"), QStringLiteral("Premultiplied alpha")),
         QStringLiteral("premultiplied"));
-    impl_->alphaStateCombo->addItem(
-        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_only"), QStringLiteral("Alpha only (unsupported)")),
-        QStringLiteral("alpha-only"));
     impl_->alphaStateCombo->setCurrentIndex(0);
-    impl_->alphaStateCombo->setToolTip(TranslationManager::instance().tr(
-        QStringLiteral("dialog.render_output.alpha_state_tip"),
-        QStringLiteral("Alpha の扱いを明示します。Auto は形式・コーデックの既定に従います")));
     impl_->alphaStateCombo->setAccessibleName(QStringLiteral("Alpha state"));
     impl_->alphaStateCombo->setAccessibleDescription(QStringLiteral("Choose how alpha is written to the output"));
-    formLayout->addRow(
-        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_state"), QStringLiteral("Alpha state:")),
-        impl_->alphaStateCombo);
+    alphaModeStep->addWidget(impl_->alphaStateCombo);
 
     impl_->preflightSummaryLabel = new QLabel(QStringLiteral("Preflight: not checked yet"), this);
     impl_->preflightSummaryLabel->setTextFormat(Qt::PlainText);
@@ -1820,6 +2277,41 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     impl_->bitrateSpin->setValue(8000);
     impl_->bitrateSpin->setSuffix(" kbps");
     formLayout->addRow("Bitrate:", impl_->bitrateSpin);
+
+    impl_->rateControlCombo = new QComboBox();
+    impl_->rateControlCombo->addItem(
+        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.rate_control_crf"),
+                                          QStringLiteral("一定品質 (CRF)")),
+        QStringLiteral("crf"));
+    impl_->rateControlCombo->addItem(
+        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.rate_control_bitrate"),
+                                          QStringLiteral("ビットレート指定 (CBR)")),
+        QStringLiteral("bitrate"));
+    impl_->rateControlCombo->setCurrentIndex(0);
+    impl_->rateControlCombo->setToolTip(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.rate_control_tip"),
+        QStringLiteral("CRF ignores Bitrate and keeps a constant quality. Bitrate makes the Bitrate field authoritative.")));
+    impl_->rateControlCombo->setAccessibleName(QStringLiteral("Rate control"));
+    impl_->rateControlCombo->setAccessibleDescription(QStringLiteral("Choose constant quality or target bitrate"));
+    formLayout->addRow(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.rate_control"), QStringLiteral("Rate control:")), impl_->rateControlCombo);
+
+    impl_->crfSpin = new ArtifactRelativeSpinBox();
+    impl_->crfSpin->setRange(0, 51);
+    impl_->crfSpin->setSingleStep(1);
+    impl_->crfSpin->setValue(18);
+    impl_->crfSpin->setToolTip(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.crf_tip"),
+        QStringLiteral("Constant quality target (0-51, lower is higher quality). Used only by CRF rate control.")));
+    impl_->crfSpin->setAccessibleName(QStringLiteral("CRF"));
+    impl_->crfSpin->setAccessibleDescription(QStringLiteral("Constant quality target"));
+    formLayout->addRow(QStringLiteral("CRF:"), impl_->crfSpin);
+
+    QObject::connect(impl_->rateControlCombo, &QComboBox::currentIndexChanged,
+                     this, [this](int) {
+                       if (!impl_) return;
+                       impl_->updateRateControlUi();
+                     });
 
     // Audio settings
     impl_->includeAudioCheck = new QCheckBox(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.include_audio"), QStringLiteral("動画ファイルに音声を含める")));
@@ -1941,10 +2433,10 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     impl_->bitDepthCombo->addItem(QStringLiteral("16-bit"), 16);
     impl_->bitDepthCombo->addItem(QStringLiteral("32-bit float"), 32);
     impl_->bitDepthCombo->setCurrentIndex(0);
-    impl_->bitDepthCombo->setToolTip(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.bit_depth"), QStringLiteral("出力のビット深度。EXR/TIFF で 16bit（half）と 32bit float を選べます")));
+    impl_->bitDepthCombo->setToolTip(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.bit_depth_tip"), QStringLiteral("Output bit depth. EXR/TIFF can use 16-bit half or 32-bit float.")));
     impl_->bitDepthCombo->setAccessibleName(QStringLiteral("Bit depth"));
     impl_->bitDepthCombo->setAccessibleDescription(QStringLiteral("Choose the bit depth written to image sequence outputs"));
-    formLayout->addRow(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.bit_depth"), QStringLiteral("ビット深度:")), impl_->bitDepthCombo);
+    formLayout->addRow(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.bit_depth"), QStringLiteral("Bit depth:")), impl_->bitDepthCombo);
 
     impl_->exrCompressionCombo = new QComboBox();
     impl_->exrCompressionCombo->addItem(QStringLiteral("None"), QStringLiteral("none"));
@@ -1954,12 +2446,12 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     impl_->exrCompressionCombo->addItem(QStringLiteral("PXR24 (32)"), QStringLiteral("pxr24"));
     impl_->exrCompressionCombo->setCurrentIndex(1);
     impl_->exrCompressionCombo->setToolTip(TranslationManager::instance().tr(
-        QStringLiteral("dialog.render_output.exr_compression"),
-        QStringLiteral("EXR の圧縮方式。PIZ は階層データに、ZIP は読み取りに対応します")));
+        QStringLiteral("dialog.render_output.exr_compression_tip"),
+        QStringLiteral("EXR compression method. PIZ suits layered data, ZIP suits read speed.")));
     impl_->exrCompressionCombo->setAccessibleName(QStringLiteral("EXR compression"));
     impl_->exrCompressionCombo->setAccessibleDescription(QStringLiteral("Compression applied to EXR image sequence output"));
     formLayout->addRow(TranslationManager::instance().tr(
-        QStringLiteral("dialog.render_output.exr_compression"), QStringLiteral("EXR 圧縮:")), impl_->exrCompressionCombo);
+        QStringLiteral("dialog.render_output.exr_compression"), QStringLiteral("EXR compression:")), impl_->exrCompressionCombo);
 
     impl_->advancedGroup = new QGroupBox(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.other_settings"), QStringLiteral("その他の設定")), this);
     impl_->advancedGroup->setCheckable(true);
@@ -1974,11 +2466,11 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     impl_->advancedTimecodeEdit->setDisplayFormat(QStringLiteral("HH:mm:ss.ff"));
     // Restrict the millisecond section so the arrow keys / typing cannot move it into
     // a value that is not a whole frame at common rates.
-    impl_->advancedTimecodeEdit->setToolTip(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.timecode_start"), QStringLiteral("出力に書き込む開始タイムコード（tmcd トラック）")));
+    impl_->advancedTimecodeEdit->setToolTip(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.timecode_start_tip"), QStringLiteral("Start timecode written to the output (tmcd track)")));
     impl_->advancedDropFrameCheck = new QCheckBox(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.drop_frame"), QStringLiteral("ドロップフレーム (29.97 / 59.94)")), impl_->advancedGroup);
     impl_->advancedColorLabel = new QLabel(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.auto_rec709"), QStringLiteral("自動 / Rec.709")), impl_->advancedGroup);
     impl_->advancedEncodeLabel = new QLabel(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.encode_help"), QStringLiteral("2-pass / HW 支援 / 連続書き出し")), impl_->advancedGroup);
-    advancedLayout->addRow(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_mode"), QStringLiteral("Alpha モード:")), alphaRow);
+    alphaStep->addLayout(alphaRow);
     advancedLayout->addRow(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_state"), QStringLiteral("Alpha 状態:")), impl_->advancedAlphaLabel);
     advancedLayout->addRow(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.filename_pattern"), QStringLiteral("ファイル名規則:")), impl_->advancedFilenameLabel);
     advancedLayout->addRow(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.timecode"), QStringLiteral("タイムコード:")), impl_->advancedTimecodeLabel);
@@ -2011,6 +2503,7 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     impl_->cancelButton = buttons.cancelButton;
     if (impl_->okButton) {
         impl_->okButton->setText(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.export"), QStringLiteral("書き出し")));
+        applyPrimaryRenderButtonPalette(*impl_->okButton);
         impl_->okButton->setAccessibleName(QStringLiteral("Export render output"));
         impl_->okButton->setAccessibleDescription(QStringLiteral("Apply these render output settings and export"));
     }
@@ -2022,7 +2515,39 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
 
     mainLayout->addWidget(headerFrame);
     mainLayout->addWidget(beginnerGuide);
-    mainLayout->addWidget(impl_->recommendationLabel);
+    auto* recommendationRow = new QHBoxLayout();
+    impl_->recommendationLabel->setWordWrap(true);
+    recommendationRow->addWidget(impl_->recommendationLabel, 1);
+    auto* applyRecommended = new CallbackButton(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.apply_recommended"),
+        QStringLiteral("Apply recommendation")), this);
+    applyRecommended->setClickHandler([this]() {
+        const QString presetId = impl_->recommendedGuidePresetId();
+        const int index = impl_->presetCombo->findData(presetId);
+        if (index < 0) {
+            return;
+        }
+        if (impl_->presetCombo->currentIndex() == index) {
+            impl_->applyPresetToEditors(presetId);
+            impl_->updatePresetSummary();
+            impl_->updateFormatGuide();
+        } else {
+            impl_->presetCombo->setCurrentIndex(index);
+        }
+        setAlphaState(presetId == QStringLiteral("guide.alpha")
+            ? QStringLiteral("straight") : QStringLiteral("opaque"));
+    });
+    recommendationRow->addWidget(applyRecommended);
+    impl_->transparencyWarningLabel = new QLabel(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.guide_incompatible_alpha_warning"),
+        QStringLiteral("The selected format and codec cannot preserve transparency. Apply the recommendation or turn transparency off.")), this);
+    impl_->transparencyWarningLabel->setWordWrap(true);
+    impl_->transparencyWarningLabel->setTextFormat(Qt::PlainText);
+    QPalette warningPalette = impl_->transparencyWarningLabel->palette();
+    warningPalette.setColor(QPalette::WindowText, QColor(QStringLiteral("#E8B970")));
+    impl_->transparencyWarningLabel->setPalette(warningPalette);
+    mainLayout->addWidget(impl_->transparencyWarningLabel);
+    mainLayout->addLayout(recommendationRow);
     mainLayout->addWidget(summaryFrame);
     mainLayout->addWidget(outputSettingsGroup);
     mainLayout->addWidget(impl_->advancedGroup);
@@ -2080,7 +2605,18 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     QObject::connect(impl_->backendCombo, &QComboBox::currentTextChanged, [this](const QString&) {
         impl_->updateBackendInfo();
     });
-    QObject::connect(impl_->okButton, &QPushButton::clicked, this, &QDialog::accept);
+    QObject::connect(impl_->okButton, &QPushButton::clicked, this, [this]() {
+        if (impl_->hasIncompatibleTransparency(impl_->outputPathEdit->text())) {
+            QMessageBox::warning(this, windowTitle(), impl_->transparencyWarningLabel->text());
+            return;
+        }
+        if (alphaState() == QStringLiteral("alpha-only")) {
+            QMessageBox::warning(this, windowTitle(), impl_->alphaStateCombo->currentText());
+            impl_->alphaStateCombo->setFocus();
+            return;
+        }
+        accept();
+    });
     QObject::connect(impl_->cancelButton, &QPushButton::clicked, this, &QDialog::reject);
 
     // フォーマット変更時に拡張子を自動更新
@@ -2143,6 +2679,12 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
         else if (codec == QStringLiteral("TIFF")) ext = QStringLiteral("tiff");
         else if (codec == QStringLiteral("BMP")) ext = QStringLiteral("bmp");
         else if (codec == QStringLiteral("EXR")) ext = QStringLiteral("exr");
+        else if (codec == QStringLiteral("PCM 16-bit") ||
+                 codec == QStringLiteral("PCM 24-bit")) ext = QStringLiteral("wav");
+        else if (codec == QStringLiteral("MP3")) ext = QStringLiteral("mp3");
+        else if (codec == QStringLiteral("FLAC")) ext = QStringLiteral("flac");
+        else if (codec == QStringLiteral("Vorbis")) ext = QStringLiteral("ogg");
+        else if (codec == QStringLiteral("AAC")) ext = QStringLiteral("m4a");
         else return; // H.264/H.265 はフォーマットに依存するためスキップ
 
         QFileInfo info(path);
@@ -2222,6 +2764,18 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     normalizedCodec = QStringLiteral("H.265");
    } else if (lower == QStringLiteral("mjpeg")) {
     normalizedCodec = QStringLiteral("JPEG");
+   } else if (lower == QStringLiteral("pcm_s16le") || lower == QStringLiteral("pcm16")) {
+    normalizedCodec = QStringLiteral("PCM 16-bit");
+   } else if (lower == QStringLiteral("pcm_s24le") || lower == QStringLiteral("pcm")) {
+    normalizedCodec = QStringLiteral("PCM 24-bit");
+   } else if (lower == QStringLiteral("mp3")) {
+    normalizedCodec = QStringLiteral("MP3");
+   } else if (lower == QStringLiteral("flac")) {
+    normalizedCodec = QStringLiteral("FLAC");
+   } else if (lower == QStringLiteral("vorbis") || lower == QStringLiteral("ogg")) {
+    normalizedCodec = QStringLiteral("Vorbis");
+   } else if (lower == QStringLiteral("aac") || lower == QStringLiteral("m4a")) {
+    normalizedCodec = QStringLiteral("AAC");
    }
    if (!impl_->codecCombo) {
      return;
@@ -2245,6 +2799,7 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
  {
    if (impl_) {
     impl_->codecProfile = profile.trimmed();
+    impl_->updateBeginnerGuide();
    }
  }
 
@@ -2292,15 +2847,39 @@ void ArtifactRenderOutputSettingDialog::setAlphaState(const QString& state)
     return;
   }
   const QString value = state.trimmed().toLower();
+  const int unsupportedIndex = impl_->alphaStateCombo->findData(QStringLiteral("alpha-only"));
+  if (unsupportedIndex >= 0 && value != QStringLiteral("alpha-only")) {
+    impl_->alphaStateCombo->removeItem(unsupportedIndex);
+  } else if (unsupportedIndex < 0 && value == QStringLiteral("alpha-only")) {
+    impl_->alphaStateCombo->addItem(
+        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.alpha_only"),
+            QStringLiteral("Alpha only (unsupported)")),
+        QStringLiteral("alpha-only"));
+  }
   const int index = impl_->alphaStateCombo->findData(value);
   impl_->alphaStateCombo->setCurrentIndex(index >= 0 ? index : 0);
+  if (impl_->alphaEnabledCheck) {
+    ArtifactRenderJob output;
+    output.codec = codec();
+    output.codecProfile = codecProfile();
+    output.alphaState = alphaStateFromName(value);
+    impl_->alphaEnabledCheck->setChecked(alphaStateCarriesAlpha(effectiveAlphaStateForJob(output)));
+  }
 }
 
 QString ArtifactRenderOutputSettingDialog::alphaState() const
 {
-  return impl_->alphaStateCombo && impl_->alphaStateCombo->currentIndex() >= 0
+  if (impl_->alphaEnabledCheck && !impl_->alphaEnabledCheck->isChecked()) {
+    return QStringLiteral("opaque");
+  }
+  const QString mode = impl_->alphaStateCombo && impl_->alphaStateCombo->currentIndex() >= 0
       ? impl_->alphaStateCombo->currentData().toString()
       : QStringLiteral("auto");
+  // The transparency choice takes precedence over an incompatible mode.
+  if (mode == QStringLiteral("opaque") || mode == QStringLiteral("auto")) {
+    return QStringLiteral("straight");
+  }
+  return mode;
 }
 
 void ArtifactRenderOutputSettingDialog::setMultiChannelEnabled(bool enabled)
@@ -2510,6 +3089,34 @@ double ArtifactRenderOutputSettingDialog::compositionFrameRate() const
  int ArtifactRenderOutputSettingDialog::bitrateKbps() const
  {
    return impl_->bitrateSpin ? impl_->bitrateSpin->value() : 8000;
+ }
+
+ void ArtifactRenderOutputSettingDialog::setRateControlMode(const QString& mode)
+ {
+   if (!impl_->rateControlCombo) return;
+   const QString normalized = mode.trimmed().toLower();
+   const int index = impl_->rateControlCombo->findData(
+       normalized == QStringLiteral("bitrate") ? QStringLiteral("bitrate") : QStringLiteral("crf"));
+   impl_->rateControlCombo->setCurrentIndex(index >= 0 ? index : 0);
+   impl_->updateRateControlUi();
+ }
+
+ QString ArtifactRenderOutputSettingDialog::rateControlMode() const
+ {
+   if (!impl_->rateControlCombo) return QStringLiteral("crf");
+   return impl_->rateControlCombo->currentData().toString();
+ }
+
+ void ArtifactRenderOutputSettingDialog::setCrf(int crf)
+ {
+   if (impl_->crfSpin) {
+     impl_->crfSpin->setValue(std::clamp(crf, 0, 51));
+   }
+ }
+
+ int ArtifactRenderOutputSettingDialog::crf() const
+ {
+   return impl_->crfSpin ? impl_->crfSpin->value() : 18;
  }
 
  void ArtifactRenderOutputSettingDialog::setIncludeAudio(bool include)

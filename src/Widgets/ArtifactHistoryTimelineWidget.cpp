@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <algorithm>
 #include <QColor>
 #include <QAbstractItemView>
@@ -276,3 +277,8 @@ bool ArtifactHistoryTimelineWidget::eventFilter(QObject* watched, QEvent* event)
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createHistoryTimelineWidget(QWidget* parent)
+{
+  return new Artifact::ArtifactHistoryTimelineWidget(parent);
+}

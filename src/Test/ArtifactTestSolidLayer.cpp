@@ -1,4 +1,5 @@
 module;
+#include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
 #include <cmath>
 #include <QDebug>
@@ -99,3 +100,8 @@ export int runSolidLayerTests()
 }
 
 } // namespace Artifact
+
+extern "C++" int Artifact::TestRenderContracts::runSolidLayerTests()
+{
+    return Artifact::runSolidLayerTests();
+}

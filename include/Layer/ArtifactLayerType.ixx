@@ -37,6 +37,7 @@ enum class LayerType {
   Particle3D = 31,              // 3D camera/depth particle layer
   Accumulator = 32,             // Temporal composition-space feedback operator
   MpmSand2D = 33,                // 2D granular sand using material point method
+  GaussianSplat = 34,            // 3D Gaussian splatting (.ply) source layer
 };
 
 } // namespace Artifact

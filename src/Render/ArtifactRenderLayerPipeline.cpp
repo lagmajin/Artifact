@@ -471,41 +471,6 @@ void StripesCS(uint3 id : SV_DispatchThreadID)
 }
 )";
 
-  inline constexpr const char* kHexGridShader = R"(
-RWTexture2D<float4> g_OutputTexture : register(u0);
-cbuffer HexGridParams : register(b0)
-{
-    float g_CellSize;
-    float g_LineWidth;
-    float g_Angle;
-    float g_Pad;
-};
-
-[numthreads(8, 8, 1)]
-void HexGridCS(uint3 id : SV_DispatchThreadID)
-{
-    uint width, height;
-    g_OutputTexture.GetDimensions(width, height);
-    if (id.x >= width || id.y >= height) return;
-    const float cell = max(g_CellSize, 4.0);
-    const float line = max(g_LineWidth, 0.5);
-    const float radians = g_Angle * 0.0174532925;
-    const float rotatedX = float(id.x) * cos(radians) - float(id.y) * sin(radians);
-    const float rotatedY = float(id.x) * sin(radians) + float(id.y) * cos(radians);
-    const float hexHeight = cell * 0.8660254;
-    const float q = rotatedX / cell;
-    const float r = rotatedY / hexHeight;
-    const float qFraction = q - floor(q);
-    const float rFraction = r - floor(r);
-    const int row = int(floor(r));
-    const float2 delta = (row & 1) == 0
-        ? float2((qFraction - 0.5) * cell, (rFraction - 0.5) * hexHeight)
-        : float2(qFraction * cell, (rFraction - 0.5) * hexHeight);
-    const float distance = max(abs(delta.x) / cell, abs(delta.y) / hexHeight) * 2.0;
-    const float value = distance > 1.0 - line / cell ? 0.0 : 1.0;
-    g_OutputTexture[id.xy] = float4(value, value, value, 1.0);
-}
-)";
 
   inline constexpr const char* kVoronoiShader = R"(
 RWTexture2D<float4> g_OutputTexture : register(u0);
@@ -982,14 +947,6 @@ void ChromaKeyCS(uint3 dispatchId : SV_DispatchThreadID)
    float offset = 0.0f;
   };
 
-  struct HexGridParams
-  {
-   float cellSize = 32.0f;
-   float lineWidth = 2.0f;
-   float angle = 0.0f;
-   float pad = 0.0f;
-  };
-
   struct VoronoiParams
   {
    float scale = 20.0f;
@@ -1319,8 +1276,6 @@ void ScreenSpaceGIResolveCS(uint3 dispatchId : SV_DispatchThreadID)
   RefCntAutoPtr<IBuffer> sharpenParams_;
   std::unique_ptr<ArtifactCore::ComputeExecutor> stripesExecutor_;
   RefCntAutoPtr<IBuffer> stripesParams_;
-   std::unique_ptr<ArtifactCore::ComputeExecutor> hexGridExecutor_;
-   RefCntAutoPtr<IBuffer> hexGridParams_;
    std::unique_ptr<ArtifactCore::ComputeExecutor> voronoiExecutor_;
    RefCntAutoPtr<IBuffer> voronoiParams_;
    std::unique_ptr<ArtifactCore::ComputeExecutor> bricksExecutor_;
@@ -1621,8 +1576,6 @@ bool RenderPipeline::initialize(IRenderDevice* device,
   impl_->sharpenParams_.Release();
   impl_->stripesExecutor_.reset();
   impl_->stripesParams_.Release();
-   impl_->hexGridExecutor_.reset();
-   impl_->hexGridParams_.Release();
    impl_->voronoiExecutor_.reset();
    impl_->voronoiParams_.Release();
    impl_->bricksExecutor_.reset();
@@ -1670,60 +1623,6 @@ bool RenderPipeline::initialize(IRenderDevice* device,
       scratchUAV == outputUAV ||
       impl_->width_ == 0 || impl_->height_ == 0) {
    return false;
-  }
-  if (node.kind == GpuSpatialEffectKind::HexGrid) {
-   if (!impl_->hexGridExecutor_) {
-    impl_->screenSpaceGIContext_ = impl_->screenSpaceGIContext_
-        ? impl_->screenSpaceGIContext_
-        : ArtifactCore::makeShared<GpuContext>(impl_->device_, ctx);
-    impl_->hexGridExecutor_ =
-        std::make_unique<ArtifactCore::ComputeExecutor>(*impl_->screenSpaceGIContext_);
-    BufferDesc bufferDesc;
-    bufferDesc.Name = "Composition Hex Grid Params";
-    bufferDesc.Usage = USAGE_DYNAMIC;
-    bufferDesc.Size = sizeof(HexGridParams);
-    bufferDesc.BindFlags = BIND_UNIFORM_BUFFER;
-    bufferDesc.CPUAccessFlags = CPU_ACCESS_WRITE;
-    impl_->device_->CreateBuffer(bufferDesc, nullptr, &impl_->hexGridParams_);
-    static const ShaderResourceVariableDesc variables[] = {
-        {SHADER_TYPE_COMPUTE, "HexGridParams", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
-        {SHADER_TYPE_COMPUTE, "g_OutputTexture", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
-    };
-    ArtifactCore::ComputePipelineDesc desc;
-    desc.name = "Composition Hex Grid PSO";
-    desc.shaderSource = kHexGridShader;
-    desc.entryPoint = "HexGridCS";
-    desc.sourceLanguage = SHADER_SOURCE_LANGUAGE_HLSL;
-    desc.variables = variables;
-    desc.variableCount = static_cast<Uint32>(sizeof(variables) / sizeof(variables[0]));
-    desc.defaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_STATIC;
-    if (!impl_->hexGridParams_ || !impl_->hexGridExecutor_->build(desc) ||
-        !impl_->hexGridExecutor_->createShaderResourceBinding(true) ||
-        !impl_->hexGridExecutor_->setBuffer("HexGridParams", impl_->hexGridParams_)) {
-     impl_->hexGridExecutor_.reset();
-     impl_->hexGridParams_.Release();
-     return false;
-    }
-   }
-   void* mapped = nullptr;
-   ctx->MapBuffer(impl_->hexGridParams_, MAP_WRITE, MAP_FLAG_DISCARD, mapped);
-   if (!mapped) return false;
-   HexGridParams params;
-   params.cellSize = std::clamp(node.parameters[0], 4.0f, 1024.0f);
-   params.lineWidth = std::clamp(node.parameters[1], 0.5f, 1024.0f);
-   params.angle = std::isfinite(node.parameters[2]) ? node.parameters[2] : 0.0f;
-   std::memcpy(mapped, &params, sizeof(params));
-   ctx->UnmapBuffer(impl_->hexGridParams_, MAP_WRITE);
-   // Generators read no source pixels, so the final UAV is safe even when
-   // inputSRV aliases it. Avoid a scratch dispatch plus full-surface copy.
-   if (!impl_->hexGridExecutor_->setTextureView("g_OutputTexture", outputUAV)) {
-    return false;
-   }
-   impl_->hexGridExecutor_->dispatch(
-       ctx, ArtifactCore::ComputeExecutor::makeDispatchAttribs(
-                impl_->width_, impl_->height_, 1, 8, 8, 1),
-       RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-   return true;
   }
   if (node.kind == GpuSpatialEffectKind::Voronoi) {
    if (!impl_->voronoiExecutor_) {

@@ -123,6 +123,12 @@ public:
   void setJobTimeCodeAt(int index, long long startTimeCodeFrame, bool dropFrame);
   int jobBitDepthAt(int index) const;
   void setJobBitDepthAt(int index, int bitDepth);
+  // Bit allocation. Crf keeps the historical constant-quality encode (bitrate
+  // ignored); Bitrate makes the job's bitrate authoritative.
+  ArtifactRenderJob::RateControlMode jobRateControlModeAt(int index) const;
+  void setJobRateControlModeAt(int index, ArtifactRenderJob::RateControlMode mode);
+  int jobCrfAt(int index) const;
+  void setJobCrfAt(int index, int crf);
   QString jobExrCompressionAt(int index) const;
   void setJobExrCompressionAt(int index, const QString& compression);
   // Alpha contract: canonical names are "auto", "opaque", "straight",

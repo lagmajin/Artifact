@@ -209,7 +209,6 @@ import Artifact.Layer.Video;
 
 import Video.VideoFrame;
 
-import Artifact.Layer.Solid2D;
 
 import Artifact.Layers.SolidImage;
 
@@ -1039,6 +1038,14 @@ public:
   std::atomic_bool failedFrameRetryIssued_{false};
 
   std::atomic_bool damageContinuationPending_{false};
+
+  // Refining status (display-only). Started when a viewport interaction
+  // ends with damage still pending; tiles consumed by bounded plans
+  // accumulate into the progress estimate. Completed is a timed flash
+  // (CompositionRefiningTracker::kFlashDurationMs) after which the
+  // tracker returns to Idle on the next expiry poll.
+  CompositionRefiningTracker refiningTracker_;
+  QElapsedTimer refiningElapsedTimer_;
 
   static constexpr int kRenderTickIntervalMs = 16; // ~60fps
 
@@ -2294,7 +2301,7 @@ public:
             showSafeMargins = 0,
 
             showAnchorCenter = 0, showCameraFrustum = 0, showXRay = 0,
-            showIsolation = 0,
+            showIsolation = 0, showGhostedContext = 0,
 
             viewportInteracting = 0;
 
@@ -2358,6 +2365,7 @@ public:
              showCameraFrustum == o.showCameraFrustum &&
 
              showXRay == o.showXRay &&
+             showGhostedContext == o.showGhostedContext &&
 
               viewportInteracting == o.viewportInteracting &&
 
@@ -2569,6 +2577,8 @@ public:
 
   QVector<int64_t> selectedMotionPathFrames_;
   QVector<MotionPathKeySnapshot> draggingMotionPathGroupBefore_;
+  bool draggingMotionPathGrab_ = false;
+  static constexpr double motionPathGrabRadiusFrames = 12.0;
   Qt::KeyboardModifiers draggingMotionPathModifiers_ = Qt::NoModifier;
   MotionPathGroupTransform draggingMotionPathGroupTransform_ =
       MotionPathGroupTransform::Translate;

@@ -46,6 +46,7 @@ module Artifact.Project.Importer;
 
 import Utils.String.UniString;
 import Artifact.Project;
+import Artifact.Layer.Abstract;
 import Artifact.Project.CreationDefaults;
 import Artifact.Composition.Abstract;
 import Artifact.Composition.InitParams;
@@ -55,6 +56,7 @@ import Memory.SharedPtr;
 import Artifact.Color.OCIOManager;
 import Serialization.ProjectSerializer;
 import EnvironmentVariable;
+import Utils.Id;
 
 namespace Artifact
 {

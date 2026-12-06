@@ -28,8 +28,6 @@ namespace Artifact
 void drawCloneSelectionOverlay(ArtifactIRenderer* renderer,
                                const ArtifactAbstractLayerPtr& layer);
 
-bool tryDrawSolid2DPreview(ArtifactIRenderer*, ArtifactAbstractLayer*,
-                             const QRectF&, const ArtifactCore::LayerID&);
 bool tryDrawSolidImagePreview(ArtifactIRenderer*, ArtifactAbstractLayer*,
                                 const QRectF&, const ArtifactCore::LayerID&);
 bool tryDrawImagePreview(ArtifactIRenderer*, ArtifactAbstractLayer*,
@@ -57,8 +55,7 @@ bool tryDrawOtherLayerPreview(ArtifactIRenderer*, ArtifactAbstractLayer*);
       return;
     }
 
-    if (tryDrawSolid2DPreview(renderer, layerPtr, localRect, selectedLayerId) ||
-        tryDrawSolidImagePreview(renderer, layerPtr, localRect, selectedLayerId) ||
+    if (tryDrawSolidImagePreview(renderer, layerPtr, localRect, selectedLayerId) ||
         tryDrawImagePreview(renderer, layerPtr, localRect, selectedLayerId) ||
         tryDrawSvgPreview(renderer, layerPtr) ||
         tryDrawVideoPreview(renderer, layerPtr, localRect, selectedLayerId) ||

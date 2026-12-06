@@ -1,0 +1,351 @@
+{
+  "depth_displacement": {
+    "group": "Przesunięcie głębi",
+    "enabled": "Włączone",
+    "depth_map": "Mapa głębi",
+    "depth_amount": "Ilość głębi",
+    "mesh_columns": "Kolumny siatki",
+    "mesh_rows": "Wiersze siatki",
+    "invert_depth": "Odwróć głębię",
+    "enabled_tooltip": "Przesuwa ten obraz w powierzchnię 3D. Jeśli nie ustawiono mapy głębi, luminancja nieruchomego obrazu określa teren. Sekwencje obrazów nie są obsługiwane.",
+    "depth_map_tooltip": "Opcjonalna ścieżka obrazu w skali szarości. Zostaw puste, aby użyć luminancji tego obrazu; biel tworzy większą wysokość niż czerń. Odwrócenie głębi odwraca wynik. Brakująca mapa pozostaje połączona, a przesunięcie pozostaje wyłączone do ponownego połączenia."
+  },
+  "app": {
+    "name": "Artifact",
+    "ready": "Gotowe",
+    "modified": "Zmodyfikowano"
+  },
+  "menu": {
+    "file": {
+      "label": "Plik",
+      "new_project": "Nowy projekt",
+      "open_project": "Otwórz projekt",
+      "save_project": "Zapisz projekt",
+      "save_as": "Zapisz jako...",
+      "close_project": "Zamknij projekt",
+      "import": "Importuj...",
+      "reveal_folder": "Otwórz folder projektu",
+      "export_fonts": "Eksportuj raport użycia czcionek...",
+      "restart": "Uruchom ponownie",
+      "recent_projects": "Ostatnie projekty",
+      "export": "Eksportuj...",
+      "quit": "Zakończ",
+      "open_project_accel": "Otwórz projekt (&O)...",
+      "save_numbered_accel": "Zapisz numerowaną kopię (&V)",
+      "save_numbered": {
+        "tooltip": "Zapisuje bieżący projekt jako numerowaną kopię. Bieżący projekt pozostanie bez zmian."
+      },
+      "restore_backup": "Przywróć najnowszą kopię zapasową",
+      "new_project_accel": "Nowy projekt (&N)...",
+      "import_accel": "Importuj (&I)...",
+      "import_title": "Importuj",
+      "import_otio": "Importuj OpenTimelineIO...",
+      "import_psd": "Importuj warstwy PSD...",
+      "import_otio_title": "Importuj OpenTimelineIO",
+      "export_title": "Eksportuj",
+      "export_game_ui": "Eksportuj kompozycję jako interfejs gry...",
+      "export_otio": "Eksportuj OpenTimelineIO...",
+      "export_otio_title": "Eksportuj OpenTimelineIO",
+      "export_manifest": "Eksportuj manifest plików zewnętrznych...",
+      "export_current_frame": "Eksportuj bieżącą klatkę...",
+      "export_current_frame_title": "Eksportuj bieżącą klatkę",
+      "export_work_area": "Eksportuj obszar roboczy...",
+      "export_package": "Spakuj projekt...",
+      "export_fonts_accel": "Eksportuj raport użycia czcionek...",
+      "reveal_folder_title": "Otwórz folder projektu",
+      "label_accel": "Plik (&F)",
+      "recent_projects_title": "Ostatnie projekty",
+      "quit_accel": "Zakończ (&Q)",
+      "restart_title": "Uruchom ponownie",
+      "close_project_title": "Zamknij projekt",
+      "save_project_accel": "Zapisz (&S)"
+    },
+    "edit": {
+      "label": "Edycja",
+      "undo": "Cofnij",
+      "redo": "Ponów",
+      "cut": "Wytnij",
+      "copy": "Kopiuj",
+      "paste": "Wklej",
+      "delete": "Usuń",
+      "select_all": "Zaznacz wszystko",
+      "duplicate": "Powiel",
+      "split_layer": "Podziel warstwę",
+      "trim_in": "Przytnij punkt wejścia do bieżącego czasu",
+      "trim_out": "Przytnij punkt wyjścia do bieżącego czasu",
+      "select_none": "Odznacz wszystko",
+      "invert_selection": "Odwróć zaznaczenie",
+      "select_same_type": "Zaznacz ten sam typ",
+      "find": "Znajdź...",
+      "undo_history": "Historia cofania...",
+      "preferences": "Preferencje",
+      "select_group": "Zaznacz",
+      "undo_label": "Cofnij: %1 (&U)",
+      "undo_accel": "Cofnij (&U)",
+      "redo_label": "Ponów: %1 (&R)",
+      "redo_accel": "Ponów (&R)",
+      "paste_label": "Wklej (&P): %1",
+      "paste_accel": "Wklej (&P)"
+    },
+    "composition": {
+      "label": "Kompozycja",
+      "new_composition": "Nowa kompozycja",
+      "composition_settings": "Ustawienia kompozycji",
+      "new_composition_accel": "Nowa kompozycja (&C)...",
+      "new_composition_n": "Nowa kompozycja (&N)...",
+      "create_from_preset": "Utwórz z presetu (&P)",
+      "duplicate": "Powiel kompozycję (&D)",
+      "rename": "Zmień nazwę (&R)...",
+      "delete": "Usuń kompozycję (&X)...",
+      "settings": "Ustawienia (&S)...",
+      "background_color": "Kolor tła (&B)...",
+      "send_to_main": "Wyślij do głównego projektu (&T)...",
+      "add_to_render_queue": "Dodaj do kolejki renderowania (&Q)",
+      "add_current_frame": "Dodaj bieżącą klatkę do kolejki renderowania",
+      "add_work_area": "Dodaj obszar roboczy do kolejki renderowania",
+      "add_selected_layers": "Dodaj tylko zaznaczone warstwy do kolejki renderowania",
+      "render_selected_current_frame": "Renderuj tylko zaznaczone warstwy dla bieżącej klatki",
+      "render_selected_work_area": "Renderuj tylko zaznaczone warstwy dla obszaru roboczego",
+      "open_advanced_render_settings": "Otwórz zaawansowane ustawienia renderowania…",
+      "render_queue_add": "Dodaj do kolejki renderowania"
+    },
+    "time": {
+      "label": "Czas",
+      "play": "Odtwórz",
+      "stop": "Stop",
+      "pause": "Pauza",
+      "step_backward": "Wstecz o jedną klatkę",
+      "step_forward": "Naprzód o jedną klatkę",
+      "seek_start": "Przejdź do początku",
+      "seek_end": "Przejdź do końca",
+      "prev_marker": "Przejdź do poprzedniego znacznika",
+      "next_marker": "Przejdź do następnego znacznika",
+      "set_in_point": "Ustaw punkt wejścia w bieżącej pozycji",
+      "set_out_point": "Ustaw punkt wyjścia w bieżącej pozycji",
+      "clear_in_out": "Wyczyść wejście/wyjście",
+      "loop": "Odtwarzanie w pętli"
+    },
+    "help": {
+      "label": "Pomoc",
+      "about": "Informacje"
+    },
+    "render": {
+      "label": "Renderowanie",
+      "add_to_queue": "Dodaj do kolejki renderowania (&A)",
+      "show_queue": "Pokaż kolejkę renderowania (&Q)...",
+      "show_manager": "Pokaż menedżer renderowania (&M)...",
+      "output_settings": "Ustawienia wyjścia renderowania (&S)...",
+      "start": "Rozpocznij / wznów renderowanie (&S)",
+      "pause": "Wstrzymaj renderowanie",
+      "clear_all": "Wyczyść wszystkie zadania (&C)",
+      "cancel_all": "Anuluj wszystkie zadania",
+      "add_all_compositions": "Dodaj wszystkie kompozycje do kolejki (&A)"
+    },
+    "option": {
+      "preferences": "Preferencje (&P)...",
+      "safe_mode": "Tryb bezpieczny",
+      "reset_menu_font": "Resetuj czcionkę menu do domyślnej",
+      "reset_dock_font": "Resetuj czcionkę paneli do domyślnej",
+      "open_app_data": "Otwórz folder danych aplikacji"
+    },
+    "effect": {
+      "label": "Efekt",
+      "controls": "Kontrolki efektów",
+      "remove_all": "Usuń wszystkie efekty z wybranej warstwy"
+    },
+    "script": {
+      "label": "Skrypt"
+    },
+    "options": {
+      "label": "Opcje"
+    },
+    "layer": {
+      "new_mpm_sand": "Symulacja piasku MPM (2D)",
+      "new_mpm_sand_tooltip": "Dodaje dwuwymiarową symulację materiału ziarnistego metodą punktów materialnych.",
+      "mpm_sand": {
+        "group": "Piasek MPM",
+        "young_modulus": "Moduł Younga",
+        "friction_angle": "Początkowy kąt tarcia",
+        "poisson_ratio": "Współczynnik Poissona",
+        "density": "Gęstość",
+        "damping": "Tłumienie",
+        "gravity_y": "Grawitacja Y",
+        "gravity_tooltip": "Przyspieszenie grawitacyjne w pikselach kompozycji na sekundę kwadratową.",
+        "columns": "Kolumny",
+        "rows": "Wiersze",
+        "backlog_warning": "Symulacja piasku jest opóźniona. Czas symulacji może zostać pominięty po osiągnięciu limitu zaległości.",
+        "grid_limit_warning": "Symulacja piasku osiągnęła limit siatki. Ruch cząstek jest ograniczony."
+      }
+    }
+  },
+  "render_queue": {
+    "accessible_name": "Kolejka renderowania",
+    "accessible_description": "Przeglądaj, zmieniaj kolejność i monitoruj zadania renderowania kompozycji.",
+    "title": "Menedżer renderowania",
+    "search": "Szukaj zadań...",
+    "add_composition": "Dodaj kompozycję",
+    "all": "Wszystko",
+    "ready": "Gotowe",
+    "rendering": "Renderowanie",
+    "completed": "Ukończono",
+    "needs_attention": "Wymaga uwagi",
+    "queue_title": "Kolejka renderowania",
+    "column_job": "Zadanie",
+    "column_output": "Wyjście",
+    "column_status": "Status",
+    "remove": "Usuń",
+    "retry_failed": "Ponów nieudane",
+    "job_settings": "Ustawienia zadania",
+    "no_job": "Nie wybrano zadania",
+    "preflight_select": "WSTĘPNA KONTROLA  •  WYBIERZ ZADANIE",
+    "select_preview": "Wybierz zadanie do podglądu",
+    "ranges_none": "Zakresy: brak",
+    "output_settings": "Ustawienia wyjścia",
+    "browse": "Przeglądaj",
+    "format": "Format...",
+    "frame_range": "Zakres klatek",
+    "selective_render": "Renderowanie selektywne",
+    "wait": "OCZEKIWANIE",
+    "composition_missing": "Brak kompozycji",
+    "latest_frame": "Ostatnio wyrenderowana klatka",
+    "presets": "Presety",
+    "history": "Historia",
+    "progress_rendering": "Renderowanie  •  %1%",
+    "progress": "Postęp  •  %1%",
+    "queue_running": "Renderowanie %1 z %2 zadań",
+    "queue_empty": "Kolejka jest pusta",
+    "queue_ready": "Kolejka gotowa"
+  },
+  "layer_panel": {
+    "menu_trans_stack_position": "Zmień pozycję kompozycji...",
+    "menu_trans_stack_position_title": "Stos przejść",
+    "menu_trans_stack_position_prompt": "Pozycja warstwy (-1 używa pozycji źródła A)",
+    "menu_trans_sources": "Zmień źródła...",
+    "menu_trans_sources_title": "Źródła przejścia",
+    "menu_trans_source_a": "Źródło A",
+    "menu_trans_source_b": "Źródło B"
+  },
+  "dialog": {
+    "button": {
+      "yes": "Tak",
+      "no": "Nie",
+      "cancel": "Anuluj",
+      "save": "Zapisz",
+      "discard": "Odrzuć",
+      "close": "Zamknij"
+    },
+    "save": {
+      "confirm_title": "Zapisz zmiany",
+      "changes": "Zapisać zmiany w %1?",
+      "unsaved_warning": "Niezapisane zmiany mogą zostać utracone.",
+      "error": "Zapisywanie nie powiodło się",
+      "error_detail": "Nie można zapisać zmian. Sprawdź miejsce docelowe i stan projektu.",
+      "error_with_detail": "Nie można zapisać zmian: %1",
+      "project_title": "Zapisz projekt",
+      "failed": "Zapisywanie projektu nie powiodło się: %1"
+    },
+    "export": {
+      "done": "Eksport zakończony",
+      "no_composition": "Nie udało się utworzyć kompozycji do importu.",
+      "no_project": "Nie można pobrać danych projektu.",
+      "no_composition_selected": "Nie wybrano kompozycji.",
+      "composition_success": "Wyeksportowano kompozycję.",
+      "composition_name": "Nazwa kompozycji",
+      "preset": "Preset:",
+      "no_project_open": "Brak otwartego projektu."
+    },
+    "new_project": {
+      "title": "Utwórz nowy projekt",
+      "failed": "Nie udało się utworzyć projektu.",
+      "name": "Nazwa projektu:",
+      "starter": "Szablon startowy:",
+      "standard_template": "Szablon standardowy (ustawienia projektu)",
+      "simple": "Nowy projekt"
+    },
+    "open": {
+      "failed": "Nie udało się otworzyć projektu: %1",
+      "not_found": "Nie znaleziono pliku: %1",
+      "title": "Otwórz projekt",
+      "confirm": "Otwórz inny projekt",
+      "simple": "Otwórz projekt"
+    },
+    "new_composition": {
+      "title": "Nowa kompozycja",
+      "confirm": "Utworzyć nową kompozycję?\nIstniejące kompozycje nie zostaną zmienione.",
+      "success": "Utworzono nową kompozycję.\nWarstwy: %1"
+    },
+    "quit": {
+      "title": "Zakończ"
+    },
+    "save_as": {
+      "title": "Zapisz jako"
+    },
+    "warning": {
+      "prefix": "\n\nOstrzeżenie:\n"
+    },
+    "find": {
+      "title": "Znajdź",
+      "layer_name_prompt": "Wprowadź część nazwy warstwy:"
+    },
+    "app_data": {
+      "title": "Dane aplikacji",
+      "open_failed": "Nie można otworzyć folderu danych aplikacji."
+    },
+    "recent_projects": {
+      "empty": "Brak",
+      "open": "Otwórz ostatni projekt"
+    }
+  },
+  "status": {
+    "zoom": "Powiększenie: {0} %",
+    "position": "Pozycja: {0}, {1}",
+    "frame": "Klatka: {0}",
+    "fps": "FPS: {0}",
+    "memory": "RAM: {0} MB",
+    "project": "Projekt: {0}",
+    "drops": "Utracone klatki: {0}",
+    "timeline_debug": "[Oś czasu: {0}]",
+    "waiting": "Oczekiwanie",
+    "playhead": "Głowica odtwarzania: {0}",
+    "playhead_seek": "Głowica odtwarzania: {0} (przeszukiwanie)",
+    "playhead_scrub": "Głowica odtwarzania: {0} (przewijanie)",
+    "layer_info_resize": "Warstwa: {0} | Start: {1} | Czas trwania: {2} (zmiana rozmiaru)",
+    "layer_info_move": "Warstwa: {0} | Start: {1} (przesuwanie)",
+    "added_to_queue": "Dodano do kolejki w formacie {0}:"
+  },
+  "file_dialog": {
+    "image_filter": "Obrazy (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;Wszystkie pliki (*.*)",
+    "media_filter": "Pliki multimedialne (*.mp4 *.mov *.mkv *.avi *.webm *.mp3 *.wav *.flac *.aac *.m4a *.ogg);;Wszystkie pliki (*.*)"
+  },
+  "viewer": {
+    "fps_na": "FPS: N/D",
+    "mem_na": "Pamięć: N/D",
+    "comp1": "Comp1"
+  },
+  "import": {
+    "group": {
+      "sequence": "Sekwencja",
+      "still_images": "Obrazy statyczne (bez sekwencji)",
+      "video": "Wideo",
+      "audio": "Audio",
+      "other": "Inne"
+    },
+    "other_files_suffix": "%1 i inne"
+  },
+  "project_view": {
+    "empty": {
+      "project_open_title": "Brak otwartego projektu",
+      "project_items_title": "Brak elementów projektu do pokazania",
+      "project_open_hint": "Otwórz projekt, aby zacząć, lub utwórz kompozycję z paska działań.",
+      "project_items_hint": "Dostosuj wyszukiwanie lub filtry albo zaimportuj zasoby i utwórz kompozycję.",
+      "nothing_selected_title": "Nic nie wybrano",
+      "select_item_hint": "Wybierz element projektu, aby zobaczyć szczegóły i akcje.",
+      "inspect_items_hint": "Otwórz projekt, aby zobaczyć jego elementy.",
+      "select_details_hint": "Wybierz element, aby zobaczyć szczegóły",
+      "inspect_details_hint": "Otwórz projekt, aby zobaczyć szczegóły",
+      "project_title": "Projekt",
+      "thumbnail_preview": "PODGLĄD",
+      "thumbnail_no_project": "BRAK PROJEKTU"
+    }
+  }
+}

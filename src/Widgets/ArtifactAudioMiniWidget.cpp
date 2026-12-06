@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <algorithm>
 #include <cmath>
 #include <QColor>
@@ -22,6 +23,7 @@ import Artifact.Event.Playback.Types;
 import Artifact.Event.Project.Composition.Types;
 import Artifact.Event.Timeline.Playback.Types;
 import Event.Bus;
+import Frame.Position;
 import Undo.UndoManager;
 import Widgets.Utils.CSS;
 
@@ -353,3 +355,10 @@ void ArtifactAudioMiniWidget::keyPressEvent(QKeyEvent* event) {
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createAudioMiniWidget(QWidget* parent, const void* compositionId)
+{
+  auto* widget = new Artifact::ArtifactAudioMiniWidget(parent);
+  widget->setComposition(*static_cast<const ArtifactCore::CompositionID*>(compositionId));
+  return widget;
+}

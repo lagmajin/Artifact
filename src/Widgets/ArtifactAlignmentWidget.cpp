@@ -15,7 +15,6 @@ module Artifact.Widgets.Alignment;
 import Geometry.LayerAlignment;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Layer.Abstract;
-import Artifact.Application.Manager;
 import Time.Rational;
 import Undo.UndoManager;
 
@@ -84,8 +83,7 @@ void AlignmentWidget::setupUi() {
 }
 
 void AlignmentWidget::onAlignClicked(int type) {
-    auto* app = ArtifactApplicationManager::instance();
-    auto* selection = app ? app->layerSelectionManager() : nullptr;
+    auto* selection = ArtifactLayerSelectionManager::instance();
     if (!selection) return;
     const auto selectedSet = selection->selectedLayers();
     QVector<ArtifactAbstractLayerPtr> selectedLayers;
@@ -151,8 +149,7 @@ void AlignmentWidget::onAlignClicked(int type) {
 }
 
 void AlignmentWidget::onDistributeClicked(int type) {
-    auto* app = ArtifactApplicationManager::instance();
-    auto* selection = app ? app->layerSelectionManager() : nullptr;
+    auto* selection = ArtifactLayerSelectionManager::instance();
     if (!selection) return;
     const auto selectedSet = selection->selectedLayers();
     QVector<ArtifactAbstractLayerPtr> selectedLayers;

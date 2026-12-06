@@ -306,7 +306,9 @@ CommandLineResult validateCommandLine(CommandLine commandLine)
                language == QStringLiteral("ko") || language == QStringLiteral("fr") ||
                language == QStringLiteral("de") || language == QStringLiteral("es") ||
                language == QStringLiteral("pt") || language == QStringLiteral("ru") ||
-               language == QStringLiteral("ar")) {
+               language == QStringLiteral("ar") || language == QStringLiteral("it") ||
+               language == QStringLiteral("nl") || language == QStringLiteral("pl") ||
+               language == QStringLiteral("tr")) {
       commandLine.global.languageCode = language;
     } else {
       return {std::move(commandLine),

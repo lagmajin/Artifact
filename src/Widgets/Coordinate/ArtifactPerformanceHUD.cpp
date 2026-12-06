@@ -1,4 +1,5 @@
-﻿module;
+module;
+#include "../../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -139,3 +140,15 @@ bool ArtifactPerformanceHUD::isEnabled() const
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createPerformanceHUD(QWidget* parent)
+{
+  return new Artifact::ArtifactPerformanceHUD(parent);
+}
+
+extern "C++" void Artifact::StartupWidgetFactories::configurePerformanceHUD(QWidget* widget, void* controller)
+{
+  auto* hud = static_cast<Artifact::ArtifactPerformanceHUD*>(widget);
+  hud->setController(static_cast<Artifact::CompositionRenderController*>(controller));
+  hud->setEnabled(true);
+}

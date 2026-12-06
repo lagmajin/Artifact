@@ -12,42 +12,15 @@ import Memory.SharedPtr;
 
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Result;
-import Artifact.Layer.Null;
-import Artifact.Layer.Image;
-import Artifact.Layer.Svg;
-import Artifact.Layer.Particle;
-import Artifact.Layer.FormParticle;
-import Artifact.Layer.Procedural3D;
-import Artifact.Layer.Shape;
-import Artifact.Layers.SolidImage;
-import Artifact.Layer.AdjustableLayer;
 import Artifact.Layer.Video;
-import Artifact.Layer.Audio;
-import Artifact.Layer.SpatialAudio;
-import Artifact.Layer.Camera;
-import Artifact.Layer.Light;
-import Artifact.Layer.Text;
-import Artifact.Layer.Group;
-import Artifact.Layer.Clone;
-import Artifact.Layer.SDF;
-import Artifact.Layer.Construction;
-import Artifact.Layer.CompositionBackground;
-import Artifact.Layer.Paint;
+import Artifact.Layer.Shape;
 import Artifact.Layers.Model3D;
-import Artifact.Layer.Composition;
-import Artifact.Layer.MaterialContainer;
-import Artifact.Layer.Switch;
-import Artifact.Layer.SandSim2D;
-import Artifact.Layer.MpmSand2D;
-import Artifact.Layers.Noise;
-import Artifact.Layer.ParametricComposition;
-import Artifact.Layer.EnvironmentMap;
-import Artifact.Layer.EnvironmentMapInitParams;
-import Artifact.Layer.Accumulator;
-import Animation.Transform3D;
-import Time.Rational;
 //import Artifact.Layer.Video;
 
+import Artifact.Layer.InitParams;
+import Artifact.Layers.FixedGeometry3D;
+import Utils.Id;
+import Artifact.Layer.Type;
 namespace Artifact {
 
 ArtifactAbstractLayerPtr createArtifactLayerFromJson(const QJsonObject& json);
@@ -86,222 +59,12 @@ ArtifactAbstractLayerPtr ArtifactLayerFactory::Impl::createNewLayer(const Artifa
   result.layer = nullptr;
   ArtifactAbstractLayerPtr ptr;
 
-  switch (params.layerType()) {
-  case LayerType::Null:
-   ptr = ArtifactCore::makeShared<ArtifactNullLayer>();
-   break;
-  case LayerType::Solid: {
-    auto solidLayer = ArtifactCore::makeShared<ArtifactSolidImageLayer>();
-   if (auto* solidParams = dynamic_cast<const ArtifactSolidLayerInitParams*>(&params)) {
-    solidLayer->setSize(solidParams->width(), solidParams->height());
-    solidLayer->setPixelAspectRatio(solidParams->pixelAspectRatio());
-    solidLayer->setSourceItemId(solidParams->sourceItemId());
-    solidLayer->setColor(solidParams->color());
-    solidLayer->setFillType(solidParams->fillType());
-    solidLayer->setGradientStartColor(solidParams->gradientStartColor());
-    solidLayer->setGradientEndColor(solidParams->gradientEndColor());
-    solidLayer->setGradientAngleDegrees(solidParams->gradientAngleDegrees());
-    solidLayer->setGradientReverse(solidParams->gradientReverse());
-    solidLayer->setGradientCenterX(solidParams->gradientCenterX());
-    solidLayer->setGradientCenterY(solidParams->gradientCenterY());
-    solidLayer->setGradientScale(solidParams->gradientScale());
-    solidLayer->setGradientOffset(solidParams->gradientOffset());
-
-    // Match an AE solid's initial transform: its Anchor Point is centred,
-    // while Position is offset by the same amount so the new layer keeps its
-    // existing top-left placement in the composition.
-    const float anchorX = static_cast<float>(solidParams->width()) * 0.5f;
-    const float anchorY = static_cast<float>(solidParams->height()) * 0.5f;
-    auto &transform = solidLayer->transform3D();
-    transform.setInitialPosition(ArtifactCore::RationalTime(0, 1), anchorX,
-                                 anchorY);
-    // Keep random-access transform evaluation (used by motion paths) in sync
-    // with the initial transform state.
-    transform.setCurrentPosition(anchorX, anchorY);
-    transform.setCurrentAnchor(anchorX, anchorY);
-   } else {
-    solidLayer->setSize(1920, 1080);
-   }
-   ptr = solidLayer;
-   break;
-  }
-  case LayerType::Image:
-   ptr = ArtifactCore::makeShared<ArtifactImageLayer>();
-   if (ptr) {
-    // 画像パラメータからパスを取得して読み込み
-    if (auto* imageParams = dynamic_cast<const ArtifactImageInitParams*>(&params)) {
-     auto* imageLayer = static_cast<ArtifactImageLayer*>(ptr.get());
-     imageLayer->setPsdSubimageIndex(imageParams->psdSubimageIndex());
-     imageLayer->setInputInterpretation(imageParams->inputColorSpace(),
-                                        imageParams->inputTransferFunction());
-     const QStringList sequencePaths = imageParams->sequencePaths();
-     if (sequencePaths.size() > 1) {
-      // 連番シーケンスは代表フレーム読み込み＋シーケンス関係の保持
-      imageLayer->setImageSequence(sequencePaths, imageParams->sequenceFrameRate());
-     } else {
-      const QString path = imageParams->imagePath().isEmpty() &&
-              sequencePaths.size() == 1
-          ? sequencePaths.front()
-          : imageParams->imagePath();
-      if (!path.isEmpty()) {
-       imageLayer->loadFromPath(path);
-      }
-     }
-    }
-   }
-   break;
-  case LayerType::Adjustment:
-   ptr = ArtifactCore::makeShared<ArtifactAdjustableLayer>();
-   break;
-  case LayerType::Text:
-   ptr = ArtifactCore::makeShared<ArtifactTextLayer>();
-   break;
-  case LayerType::Shape: {
-   if (auto* svgParams = dynamic_cast<const ArtifactSvgInitParams*>(&params)) {
-     auto svgLayer = ArtifactCore::makeShared<ArtifactSvgLayer>();
-    const QString path = svgParams->svgPath();
-    if (path.isEmpty() || !svgLayer->loadFromPath(path)) {
-     qWarning() << "[ArtifactLayerFactory] Failed to create SVG layer from path:" << path;
-     break;
-    }
-     ptr = svgLayer;
-   } else {
-     ptr = ArtifactCore::makeShared<ArtifactShapeLayer>();
-   }
-   break;
-  }
-  case LayerType::Particle:
-   ptr = createParticleLayer(QStringLiteral("fire"));
-   break;
-  case LayerType::Particle3D:
-   ptr = createParticle3DLayer(QStringLiteral("fire"));
-   break;
-  case LayerType::FormParticle:
-   ptr = createFormParticleLayer(QStringLiteral("dotGrid"));
-   break;
-  case LayerType::Procedural3D:
-   ptr = createTerrainLayer();
-   break;
-  case LayerType::SpatialAudio: {
-    auto audioLayer = ArtifactCore::makeShared<ArtifactSpatialAudioLayer>();
-    if (auto* audioParams = dynamic_cast<const ArtifactAudioInitParams*>(&params)) {
-      const QString path = audioParams->audioPath();
-      if (!path.isEmpty() && !audioLayer->loadFromPath(path)) {
-        qWarning() << "[ArtifactLayerFactory] Spatial audio requires a readable mono/stereo WAV:" << path;
-        break;
-      }
-    }
-    ptr = audioLayer;
-    break;
-  }
-  case LayerType::Audio: {
-    auto audioLayer = ArtifactCore::makeShared<ArtifactAudioLayer>();
-   if (auto* audioParams = dynamic_cast<const ArtifactAudioInitParams*>(&params)) {
-    const QString path = audioParams->audioPath();
-    if (!path.isEmpty()) {
-     audioLayer->loadFromPath(path);
-    }
-   }
-    ptr = audioLayer;
-   break;
-  }
-  case LayerType::Paint:
-    ptr = ArtifactCore::makeShared<ArtifactPaintLayer>();
-   break;
-  case LayerType::Video:
-    ptr = ArtifactCore::makeShared<ArtifactVideoLayer>();
-   if (ptr) {
-    if (auto* videoParams = dynamic_cast<const ArtifactVideoInitParams*>(&params)) {
-     const QString path = videoParams->videoPath();
-     if (!path.isEmpty()) {
-      auto* videoLayer = static_cast<ArtifactVideoLayer*>(ptr.get());
-      videoLayer->setSourceFile(path);
-     }
-    }
-  }
-   break;
-  case LayerType::Precomp:
-   ptr = ArtifactCore::makeShared<ArtifactCompositionLayer>();
-   break;
-  case LayerType::Camera:
-   ptr = ArtifactCore::makeShared<ArtifactCameraLayer>();
-   break;
-  case LayerType::Light:
-   ptr = ArtifactCore::makeShared<ArtifactLightLayer>();
-   break;
-  case LayerType::Group:
-     ptr = ArtifactCore::makeShared<ArtifactGroupLayer>();
-    break;
-  case LayerType::MaterialContainer:
-     ptr = ArtifactCore::makeShared<ArtifactMaterialContainerLayer>();
-    break;
-  case LayerType::Switch:
-     ptr = ArtifactCore::makeShared<ArtifactSwitchLayer>();
-    break;
-   case LayerType::Clone:
-     ptr = ArtifactCore::makeShared<ArtifactCloneLayer>();
-    break;
-  case LayerType::SDF:
-    ptr = ArtifactCore::makeShared<ArtifactSDFLayer>();
-   break;
-  case LayerType::ParametricComposition:
-    ptr = ArtifactCore::makeShared<ArtifactParametricCompositionLayer>();
-   break;
-  case LayerType::Construction:
-    ptr = ArtifactCore::makeShared<ArtifactConstructionLayer>();
-   break;
-  case LayerType::CompositionBackground:
-    ptr = ArtifactCore::makeShared<ArtifactCompositionBackgroundLayer>();
-   break;
- case LayerType::Model3D: {
-    auto modelLayer = ArtifactCore::makeShared<Artifact3DLayer>();
-   if (auto* fixedParams =
-           dynamic_cast<const ArtifactFixedGeometry3DLayerInitParams*>(&params)) {
-    modelLayer->setFixedGeometry(fixedParams->geometry());
-   } else if (auto* modelParams =
-           dynamic_cast<const ArtifactModel3DLayerInitParams*>(&params)) {
-    const QString path = modelParams->modelPath();
-    if (!path.isEmpty()) {
-     modelLayer->loadFromFile(path);
-    }
-   }
-    ptr = modelLayer;
-   break;
-  }
-  case LayerType::SandSim2D:
-     ptr = ArtifactCore::makeShared<ArtifactSandSim2DLayer>();
-    break;
-  case LayerType::MpmSand2D:
-     ptr = ArtifactCore::makeShared<ArtifactMpmSand2DLayer>();
-    break;
-  case LayerType::Noise:
-     ptr = ArtifactCore::makeShared<ArtifactNoiseLayer>();
-    if (auto* noiseParams = dynamic_cast<const ArtifactNoiseLayerInitParams*>(&params)) {
-      auto* noiseLayer = static_cast<ArtifactNoiseLayer*>(ptr.get());
-      noiseLayer->setSize(noiseParams->width(), noiseParams->height());
-      auto settings = noiseParams->hasPreset()
-          ? ArtifactCore::ProceduralTextureGenerator::makePreset(noiseParams->preset(), noiseParams->seed())
-          : noiseLayer->settings();
-      settings.primary.seed = noiseParams->seed();
-      if (!noiseParams->hasPreset()) {
-        settings.primary.kind = noiseParams->kind();
-      }
-      noiseLayer->setSettings(settings);
-    }
-    break;
-  case LayerType::EnvironmentMap:
-     ptr = ArtifactCore::makeShared<ArtifactEnvironmentMapLayer>();
-    if (auto* envParams = dynamic_cast<const ArtifactEnvironmentMapLayerInitParams*>(&params)) {
-      auto* envLayer = static_cast<ArtifactEnvironmentMapLayer*>(ptr.get());
-      envLayer->setHdriPath(envParams->hdriPath());
-    }
-    break;
-  case LayerType::Accumulator:
-    ptr = ArtifactCore::makeShared<ArtifactAccumulatorLayer>();
-    break;
-   default:
-     break;
-  }
+  ptr = createLayerFactoryVisualTypes(params);
+  if (!ptr) ptr = createLayerFactoryParticleTypes(params);
+  if (!ptr) ptr = createLayerFactoryMediaTypes(params);
+  if (!ptr) ptr = createLayerFactoryCompositionTypes(params);
+  if (!ptr) ptr = createLayerFactorySimulationTypes(params);
+  if (!ptr) ptr = createLayerFactoryAdvancedTypes(params);
 
   result.layer = ptr;
   result.success = static_cast<bool>(ptr);
@@ -348,6 +111,8 @@ ArtifactAbstractLayerPtr ArtifactLayerFactory::Impl::createNewLayer(const Artifa
           legacyLayerType == QStringLiteral("SolidLayer") ||
           legacyLayerType == QStringLiteral("Noise") ||
           legacyLayerType == QStringLiteral("NoiseLayer") ||
+          legacyLayerType == QStringLiteral("GaussianSplat") ||
+          legacyLayerType == QStringLiteral("GaussianSplatLayer") ||
           legacyLayerType == QStringLiteral("Image") ||
           legacyLayerType == QStringLiteral("ImageLayer") ||
           legacyLayerType == QStringLiteral("Shape") ||
@@ -434,6 +199,9 @@ ArtifactAbstractLayerPtr ArtifactLayerFactory::Impl::createNewLayer(const Artifa
       } else if (serializedType == QStringLiteral("Noise") ||
                  serializedType == QStringLiteral("NoiseLayer")) {
           type = LayerType::Noise;
+      } else if (serializedType == QStringLiteral("GaussianSplat") ||
+                 serializedType == QStringLiteral("GaussianSplatLayer")) {
+          type = LayerType::GaussianSplat;
       } else if (serializedType == QStringLiteral("Image") ||
                  serializedType == QStringLiteral("ImageLayer")) {
           type = LayerType::Image;
@@ -513,6 +281,9 @@ ArtifactAbstractLayerPtr ArtifactLayerFactory::Impl::createNewLayer(const Artifa
       } else if (legacyLayerType == QStringLiteral("Noise") ||
                  legacyLayerType == QStringLiteral("NoiseLayer")) {
           type = LayerType::Noise;
+      } else if (legacyLayerType == QStringLiteral("GaussianSplat") ||
+                 legacyLayerType == QStringLiteral("GaussianSplatLayer")) {
+          type = LayerType::GaussianSplat;
       } else if (legacyLayerType == QStringLiteral("Image") ||
                  legacyLayerType == QStringLiteral("ImageLayer")) {
           type = LayerType::Image;

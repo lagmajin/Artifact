@@ -17,15 +17,16 @@ module;
 module Artifact.PythonAPI;
 
 import Script.Python.Engine;
-import Artifact.Application.Manager;
 import Artifact.Service.Project;
 import Artifact.Service.Playback;
 import Artifact.Project.Manager;
 import Artifact.Layer.InitParams;
+import Artifact.Layer.Abstract;
 import Artifact.Service.Effect;
-import Artifact.Render.Queue.Service;
+import Artifact.AI.WorkspaceAutomationQueueAccess;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Composition.Abstract;
+import Artifact.Effect.Abstract;
 import Artifact.Project.Settings;
 import Property.Group;
 import Property.Abstract;
@@ -182,8 +183,7 @@ void ArtifactPythonAPI::registerLayerAPI() {
     });
 
     py.registerFunction("_native_get_selected_layers", [](const std::vector<std::string>&) -> std::string {
-        auto* app = ArtifactApplicationManager::instance();
-        auto* selection = app ? app->layerSelectionManager() : nullptr;
+        auto* selection = ArtifactLayerSelectionManager::instance();
         if (!selection) return "[]";
 
         QJsonArray layers;
@@ -239,8 +239,7 @@ void ArtifactPythonAPI::registerLayerAPI() {
                     return "ERROR: duplicate failed";
                 }
                 if (args.size() > 1 && !toQString(args[1]).trimmed().isEmpty()) {
-                    auto* app = ArtifactApplicationManager::instance();
-                    auto* selection = app ? app->layerSelectionManager() : nullptr;
+                    auto* selection = ArtifactLayerSelectionManager::instance();
                     const auto duplicate = selection ? selection->currentLayer() : ArtifactAbstractLayerPtr{};
                     if (!duplicate || !service->renameLayerInCurrentComposition(
                             duplicate->id(), toQString(args[1]).trimmed())) {
@@ -330,9 +329,7 @@ void ArtifactPythonAPI::registerLayerAPI() {
         const bool renameSelectedOnly = args.size() > 5 ? toBool(args[5]) : true;
 
         auto* service = ArtifactProjectService::instance();
-        auto* selection = ArtifactApplicationManager::instance()
-                              ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                              : nullptr;
+        auto* selection = ArtifactLayerSelectionManager::instance();
         auto comp = service ? service->currentComposition().lock() : ArtifactCompositionPtr{};
         if (!service || !selection || !comp) {
             return "ERROR: no active composition or selection";
@@ -390,9 +387,7 @@ void ArtifactPythonAPI::registerLayerAPI() {
         const bool preserveLockedLayers = args.size() > 5 ? toBool(args[5]) : true;
 
         auto* service = ArtifactProjectService::instance();
-        auto* selection = ArtifactApplicationManager::instance()
-                              ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                              : nullptr;
+        auto* selection = ArtifactLayerSelectionManager::instance();
         auto comp = service ? service->currentComposition().lock() : ArtifactCompositionPtr{};
         if (!service || !selection || !comp) {
             return "ERROR: no active composition or selection";
@@ -487,9 +482,7 @@ void ArtifactPythonAPI::registerLayerAPI() {
         const bool respectLockedLayers = args.size() > 3 ? toBool(args[3]) : true;
 
         auto* service = ArtifactProjectService::instance();
-        auto* selection = ArtifactApplicationManager::instance()
-                              ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                              : nullptr;
+        auto* selection = ArtifactLayerSelectionManager::instance();
         auto comp = service ? service->currentComposition().lock() : ArtifactCompositionPtr{};
         if (!service || !selection || !comp) {
             return "ERROR: no active composition or selection";
@@ -547,7 +540,11 @@ void ArtifactPythonAPI::registerLayerAPI() {
         const FrameRange trimmedRange{FramePosition(startFrame), FramePosition(endFrame)};
         comp->setFrameRange(trimmedRange);
         if (setWorkArea) {
-            comp->setWorkAreaRange(trimmedRange);
+            if (auto *playback = ArtifactPlaybackService::instance()) {
+                (void)playback->setWorkAreaRange(comp, trimmedRange);
+            } else {
+                comp->setWorkAreaRange(trimmedRange);
+            }
         }
 
         return std::string("OK: trimmed to ") + std::to_string(startFrame) + "-" +
@@ -771,7 +768,7 @@ void ArtifactPythonAPI::registerRenderAPI() {
 
     py.registerFunction("_native_render", [](const std::vector<std::string>& args) -> std::string {
         auto* project = ArtifactProjectService::instance();
-        auto* queue = ArtifactRenderQueueService::instance();
+        auto* queue = WorkspaceAutomationQueueAccess::instance();
         const auto comp = project ? project->currentComposition().lock() : ArtifactCompositionPtr{};
         if (!project || !queue || !comp) return "ERROR: no active composition";
 
@@ -785,7 +782,7 @@ void ArtifactPythonAPI::registerRenderAPI() {
         const QString format = args.size() > 3 && !toQString(args[3]).trimmed().isEmpty()
                                    ? toQString(args[3]).trimmed() : QStringLiteral("png");
 
-        queue->addRenderQueueForComposition(comp->id(), comp->id().toString());
+        queue->addRenderQueueForComposition(comp->id().toString(), comp->id().toString());
         const int index = queue->jobCount() - 1;
         if (index < 0) return "ERROR: failed to create render queue";
         queue->setJobFrameRangeAt(index, start, end);

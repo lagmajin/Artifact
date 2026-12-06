@@ -30,10 +30,9 @@ import Artifact.Event.Layer.Selection.Types;
 import Artifact.Event.Project.State.Types;
 import Artifact.Event.Project.Composition.Types;
 import Artifact.Event.Workspace.Types;
-import Artifact.Application.Manager;
-import Artifact.Project.Manager;
+import Artifact.Application.Manager.Access;
 import Artifact.Service.ActiveContext;
-import Artifact.Service.Application;
+import Artifact.Application.ActiveContextAccess;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Factory;
@@ -268,7 +267,7 @@ private:
  }
 
  ArtifactActiveContextService* ArtifactEditMenu::Impl::getActiveContext() {
-  return ArtifactApplicationManager::instance()->activeContextService();
+  return applicationActiveContextService();
  }
 
  void ArtifactEditMenu::Impl::handleUndo() {
@@ -298,9 +297,7 @@ private:
  
  void ArtifactEditMenu::Impl::syncUIState() {
   // Undo/Redo 後に UI 状態を同期
-  if (auto* selMgr = ArtifactApplicationManager::instance()
-                          ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                          : nullptr) {
+  if (auto* selMgr = ArtifactLayerSelectionManager::instance()) {
    ArtifactCore::globalEventBus().publish<
        LayerSelectionManagerSelectionChangedEvent>({});
   }
@@ -308,9 +305,7 @@ private:
  }
  void ArtifactEditMenu::Impl::handleCopyAction()
  {
-  auto* selMgr = ArtifactApplicationManager::instance()
-                     ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                     : nullptr;
+  auto* selMgr = ArtifactLayerSelectionManager::instance();
   if (!selMgr) return;
 
   const auto selected = selMgr->selectedLayers();
@@ -381,9 +376,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
   auto comp = svc->currentComposition().lock();
   if (!comp) return;
 
-  auto* selMgr = ArtifactApplicationManager::instance()
-                     ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                     : nullptr;
+  auto* selMgr = ArtifactLayerSelectionManager::instance();
   QSet<ArtifactAbstractLayerPtr> selected;
   if (selMgr) {
    selected = selMgr->selectedLayers();
@@ -620,9 +613,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
  }
  bool ArtifactEditMenu::Impl::handleDelete()
  {
-  auto* selMgr = ArtifactApplicationManager::instance()
-                     ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                     : nullptr;
+  auto* selMgr = ArtifactLayerSelectionManager::instance();
   auto* svc = ArtifactProjectService::instance();
   if (!selMgr || !svc) return false;
 
@@ -654,9 +645,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
 
  void ArtifactEditMenu::Impl::handleDuplicate()
  {
-  auto* selMgr = ArtifactApplicationManager::instance()
-                     ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                     : nullptr;
+  auto* selMgr = ArtifactLayerSelectionManager::instance();
   auto* svc = ArtifactProjectService::instance();
   if (!selMgr || !svc) return;
 
@@ -693,9 +682,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
   }
  }
  void ArtifactEditMenu::Impl::handleSelectAll() {
-  auto* selMgr = ArtifactApplicationManager::instance()
-                     ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                     : nullptr;
+  auto* selMgr = ArtifactLayerSelectionManager::instance();
   auto* svc = ArtifactProjectService::instance();
   if (!selMgr || !svc) return;
 
@@ -713,9 +700,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
  }
 
  void ArtifactEditMenu::Impl::handleSelectNone() {
-  auto* selMgr = ArtifactApplicationManager::instance()
-                     ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                     : nullptr;
+  auto* selMgr = ArtifactLayerSelectionManager::instance();
   if (!selMgr) return;
 
   selMgr->clearSelection();
@@ -724,9 +709,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
  }
 
  void ArtifactEditMenu::Impl::handleInvertSelection() {
-  auto* selMgr = ArtifactApplicationManager::instance()
-                     ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                     : nullptr;
+  auto* selMgr = ArtifactLayerSelectionManager::instance();
   auto* svc = ArtifactProjectService::instance();
   if (!selMgr || !svc) return;
 
@@ -747,9 +730,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
  }
 
  void ArtifactEditMenu::Impl::handleSelectSameType() {
-  auto* selMgr = ArtifactApplicationManager::instance()
-                     ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                     : nullptr;
+  auto* selMgr = ArtifactLayerSelectionManager::instance();
   auto* svc = ArtifactProjectService::instance();
   if (!selMgr || !svc) return;
 
@@ -781,9 +762,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
   if (!ok || searchText.trimmed().isEmpty()) return;
 
   auto* svc = ArtifactProjectService::instance();
-  auto* selMgr = ArtifactApplicationManager::instance()
-                     ? ArtifactApplicationManager::instance()->layerSelectionManager()
-                     : nullptr;
+  auto* selMgr = ArtifactLayerSelectionManager::instance();
   if (!svc || !selMgr) return;
 
   auto comp = svc->currentComposition().lock();
@@ -832,7 +811,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
   dialog->show();
  }
 void ArtifactEditMenu::Impl::rebuildMenu() { 
-  bool hasProject = ArtifactProjectManager::getInstance().isProjectCreated();
+  const bool hasProject = applicationProjectIsCreated();
   auto mgr = UndoManager::instance();
   auto& clipboard = ArtifactCore::ClipboardManager::instance();
   clipboard.syncFromSystemClipboard();
@@ -855,7 +834,7 @@ void ArtifactEditMenu::Impl::rebuildMenu() {
   bool hasSelection = false;
   bool hasComposition = false;
   const bool hasPlayhead = ArtifactPlaybackService::instance() != nullptr;
-  if (auto* sel = ArtifactApplicationManager::instance()->layerSelectionManager()) {
+  if (auto* sel = ArtifactLayerSelectionManager::instance()) {
    hasComposition = sel->activeComposition() != ArtifactCompositionPtr{};
    hasSelection = hasComposition && !sel->selectedLayers().isEmpty();
   }

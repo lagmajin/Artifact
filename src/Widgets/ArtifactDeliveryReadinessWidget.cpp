@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <QAbstractItemView>
 #include <QByteArray>
 #include <QChar>
@@ -610,3 +611,8 @@ void ArtifactDeliveryReadinessWidget::updateSelectedJob() {
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createDeliveryReadinessWidget(QWidget* parent)
+{
+  return new Artifact::ArtifactDeliveryReadinessWidget(parent);
+}

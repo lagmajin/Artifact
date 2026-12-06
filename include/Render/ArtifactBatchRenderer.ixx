@@ -31,6 +31,9 @@ struct BatchTemplate {
     QString codec;                 // "H.264", "ProRes", "PNG" など
     QString codecProfile;          // "hq", "4444", "high" など
     int overrideBitrate = 0;       // 0 = preset の値を使う
+    // false = ジョブの rate control をそのまま使う。true にすると overrideBitrate
+    // を CBR として強制する（ビットレートを実際に効かせたい時だけ）。
+    bool forceBitrateMode = false;
     int framePadding = 4;          // 画像シーケンスのフレーム番号ゼロ埋め桁数
 
     bool isValid() const noexcept;

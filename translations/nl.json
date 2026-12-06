@@ -1,0 +1,351 @@
+{
+  "depth_displacement": {
+    "group": "Diepteverplaatsing",
+    "enabled": "Ingeschakeld",
+    "depth_map": "Dieptekaart",
+    "depth_amount": "Dieptehoeveelheid",
+    "mesh_columns": "Maaskolommen",
+    "mesh_rows": "Maasrijen",
+    "invert_depth": "Diepte omkeren",
+    "enabled_tooltip": "Verplaats deze afbeelding tot een 3D-oppervlak. Als er geen dieptekaart is ingesteld, bepaalt de luminantie van de stilstaande afbeelding het terrein. Afbeeldingsreeksen worden niet ondersteund.",
+    "depth_map_tooltip": "Pad naar een grijswaardenafbeelding (optioneel). Laat leeg om de luminantie van deze afbeelding te gebruiken; wit creëert meer hoogte dan zwart. Diepte omkeren keert het resultaat om. Een ontbrekende kaart blijft gekoppeld en verplaatsing blijft uitgeschakeld tot deze opnieuw is gekoppeld."
+  },
+  "app": {
+    "name": "Artifact",
+    "ready": "Gereed",
+    "modified": "Gewijzigd"
+  },
+  "menu": {
+    "file": {
+      "label": "Bestand",
+      "new_project": "Nieuw project",
+      "open_project": "Project openen",
+      "save_project": "Project opslaan",
+      "save_as": "Opslaan als...",
+      "close_project": "Project sluiten",
+      "import": "Importeren...",
+      "reveal_folder": "Projectmap openen",
+      "export_fonts": "Rapport over lettergebruik exporteren...",
+      "restart": "Opnieuw opstarten",
+      "recent_projects": "Recente projecten",
+      "export": "Exporteren...",
+      "quit": "Afsluiten",
+      "open_project_accel": "Project openen (&O)...",
+      "save_numbered_accel": "Genummerde kopie opslaan (&V)",
+      "save_numbered": {
+        "tooltip": "Slaat het huidige project op als genummerde kopie. Het huidige project verandert niet."
+      },
+      "restore_backup": "Nieuwste back-up herstellen",
+      "new_project_accel": "Nieuw project (&N)...",
+      "import_accel": "Importeren (&I)...",
+      "import_title": "Importeren",
+      "import_otio": "OpenTimelineIO importeren...",
+      "import_psd": "PSD-lagen importeren...",
+      "import_otio_title": "OpenTimelineIO importeren",
+      "export_title": "Exporteren",
+      "export_game_ui": "Compositie exporteren als game-interface...",
+      "export_otio": "OpenTimelineIO exporteren...",
+      "export_otio_title": "OpenTimelineIO exporteren",
+      "export_manifest": "Manifest van externe bestanden exporteren...",
+      "export_current_frame": "Huidig frame exporteren...",
+      "export_current_frame_title": "Huidig frame exporteren",
+      "export_work_area": "Werkgebied exporteren...",
+      "export_package": "Project inpakken...",
+      "export_fonts_accel": "Rapport over lettergebruik exporteren...",
+      "reveal_folder_title": "Projectmap openen",
+      "label_accel": "Bestand (&F)",
+      "recent_projects_title": "Recente projecten",
+      "quit_accel": "Afsluiten (&Q)",
+      "restart_title": "Opnieuw opstarten",
+      "close_project_title": "Project sluiten",
+      "save_project_accel": "Opslaan (&S)"
+    },
+    "edit": {
+      "label": "Bewerken",
+      "undo": "Ongedaan maken",
+      "redo": "Opnieuw",
+      "cut": "Knippen",
+      "copy": "Kopiëren",
+      "paste": "Plakken",
+      "delete": "Verwijderen",
+      "select_all": "Alles selecteren",
+      "duplicate": "Dupliceren",
+      "split_layer": "Laag splitsen",
+      "trim_in": "Inpunt bijsnijden tot huidige tijd",
+      "trim_out": "Uitpunt bijsnijden tot huidige tijd",
+      "select_none": "Deselecteren",
+      "invert_selection": "Selectie omkeren",
+      "select_same_type": "Hetzelfde type selecteren",
+      "find": "Zoeken...",
+      "undo_history": "Ongedaan maken geschiedenis...",
+      "preferences": "Voorkeuren",
+      "select_group": "Selecteren",
+      "undo_label": "Ongedaan maken: %1 (&U)",
+      "undo_accel": "Ongedaan maken (&U)",
+      "redo_label": "Opnieuw: %1 (&R)",
+      "redo_accel": "Opnieuw (&R)",
+      "paste_label": "Plakken (&P): %1",
+      "paste_accel": "Plakken (&P)"
+    },
+    "composition": {
+      "label": "Compositie",
+      "new_composition": "Nieuwe compositie",
+      "composition_settings": "Compositie-instellingen",
+      "new_composition_accel": "Nieuwe compositie (&C)...",
+      "new_composition_n": "Nieuwe compositie (&N)...",
+      "create_from_preset": "Maken uit preset (&P)",
+      "duplicate": "Compositie dupliceren (&D)",
+      "rename": "Naam wijzigen (&R)...",
+      "delete": "Compositie verwijderen (&X)...",
+      "settings": "Instellingen (&S)...",
+      "background_color": "Achtergrondkleur (&B)...",
+      "send_to_main": "Verzenden naar hoofdproject (&T)...",
+      "add_to_render_queue": "Toevoegen aan renderwachtrij (&Q)",
+      "add_current_frame": "Huidig frame toevoegen aan renderwachtrij",
+      "add_work_area": "Werkgebied toevoegen aan renderwachtrij",
+      "add_selected_layers": "Alleen geselecteerde lagen toevoegen aan renderwachtrij",
+      "render_selected_current_frame": "Alleen geselecteerde lagen renderen voor huidig frame",
+      "render_selected_work_area": "Alleen geselecteerde lagen renderen voor werkgebied",
+      "open_advanced_render_settings": "Geavanceerde renderinstellingen openen…",
+      "render_queue_add": "Toevoegen aan renderwachtrij"
+    },
+    "time": {
+      "label": "Tijd",
+      "play": "Afspelen",
+      "stop": "Stoppen",
+      "pause": "Pauze",
+      "step_backward": "Eén frame terug",
+      "step_forward": "Eén frame vooruit",
+      "seek_start": "Naar begin",
+      "seek_end": "Naar einde",
+      "prev_marker": "Naar vorige marker",
+      "next_marker": "Naar volgende marker",
+      "set_in_point": "Inpunt instellen op huidige positie",
+      "set_out_point": "Uitpunt instellen op huidige positie",
+      "clear_in_out": "In-/uitpunt wissen",
+      "loop": "Afspelen in lus"
+    },
+    "help": {
+      "label": "Help",
+      "about": "Over"
+    },
+    "render": {
+      "label": "Renderen",
+      "add_to_queue": "Toevoegen aan renderwachtrij (&A)",
+      "show_queue": "Renderwachtrij tonen (&Q)...",
+      "show_manager": "Rendermanager tonen (&M)...",
+      "output_settings": "Renderuitvoerinstellingen (&S)...",
+      "start": "Renderen starten / hervatten (&S)",
+      "pause": "Renderen pauzeren",
+      "clear_all": "Alle taken wissen (&C)",
+      "cancel_all": "Alle taken annuleren",
+      "add_all_compositions": "Alle composities toevoegen aan wachtrij (&A)"
+    },
+    "option": {
+      "preferences": "Voorkeuren (&P)...",
+      "safe_mode": "Veilige modus",
+      "reset_menu_font": "Menuletters terugzetten naar standaard",
+      "reset_dock_font": "Paneelletters terugzetten naar standaard",
+      "open_app_data": "Appgegevensmap openen"
+    },
+    "effect": {
+      "label": "Effect",
+      "controls": "Effectbesturing",
+      "remove_all": "Alle effecten van geselecteerde laag verwijderen"
+    },
+    "script": {
+      "label": "Script"
+    },
+    "options": {
+      "label": "Opties"
+    },
+    "layer": {
+      "new_mpm_sand": "MPM-zandsimulatie (2D)",
+      "new_mpm_sand_tooltip": "Voegt een 2D-simulatie van korrelig materiaal toe met de Material Point Method.",
+      "mpm_sand": {
+        "group": "MPM-zand",
+        "young_modulus": "Young-modulus",
+        "friction_angle": "Initiële wrijvingshoek",
+        "poisson_ratio": "Poisson-verhouding",
+        "density": "Dichtheid",
+        "damping": "Demping",
+        "gravity_y": "Zwaartekracht Y",
+        "gravity_tooltip": "Zwaartekrachtversnelling in compositiepixels per seconde kwadraat.",
+        "columns": "Kolommen",
+        "rows": "Rijen",
+        "backlog_warning": "De zandsimulatie loopt achter. Er kan simtijd worden overgeslagen als de achterstand het limiet bereikt.",
+        "grid_limit_warning": "De zandsimulatie heeft de rasterlimiet bereikt. Deeltjesbeweging wordt beperkt."
+      }
+    }
+  },
+  "render_queue": {
+    "accessible_name": "Renderwachtrij",
+    "accessible_description": "Bekijk, orden en bewaak renderopdrachten voor composities.",
+    "title": "Rendermanager",
+    "search": "Taken zoeken...",
+    "add_composition": "Compositie toevoegen",
+    "all": "Alles",
+    "ready": "Gereed",
+    "rendering": "Renderen",
+    "completed": "Voltooid",
+    "needs_attention": "Aandacht vereist",
+    "queue_title": "Renderwachtrij",
+    "column_job": "Taak",
+    "column_output": "Uitvoer",
+    "column_status": "Status",
+    "remove": "Verwijderen",
+    "retry_failed": "Mislukte opnieuw proberen",
+    "job_settings": "Taakinstellingen",
+    "no_job": "Geen taak geselecteerd",
+    "preflight_select": "VOORCONTROLE  •  SELECTEER EEN TAAK",
+    "select_preview": "Selecteer een taak voor voorbeeld",
+    "ranges_none": "Bereiken: geen",
+    "output_settings": "Uitvoerinstellingen",
+    "browse": "Bladeren",
+    "format": "Formaat...",
+    "frame_range": "Framebereik",
+    "selective_render": "Selectief renderen",
+    "wait": "WACHTEN",
+    "composition_missing": "Compositie ontbreekt",
+    "latest_frame": "Laatst gerenderd frame",
+    "presets": "Presets",
+    "history": "Geschiedenis",
+    "progress_rendering": "Renderen  •  %1%",
+    "progress": "Voortgang  •  %1%",
+    "queue_running": "%1 van %2 taken renderen",
+    "queue_empty": "Wachtrij is leeg",
+    "queue_ready": "Wachtrij gereed"
+  },
+  "layer_panel": {
+    "menu_trans_stack_position": "Compositiepositie wijzigen...",
+    "menu_trans_stack_position_title": "Overgangenstapel",
+    "menu_trans_stack_position_prompt": "Laagpositie (-1 gebruikt positie van bron A)",
+    "menu_trans_sources": "Bronnen wijzigen...",
+    "menu_trans_sources_title": "Overgangsbronnen",
+    "menu_trans_source_a": "Bron A",
+    "menu_trans_source_b": "Bron B"
+  },
+  "dialog": {
+    "button": {
+      "yes": "Ja",
+      "no": "Nee",
+      "cancel": "Annuleren",
+      "save": "Opslaan",
+      "discard": "Verwerpen",
+      "close": "Sluiten"
+    },
+    "save": {
+      "confirm_title": "Wijzigingen opslaan",
+      "changes": "Wijzigingen opslaan in %1?",
+      "unsaved_warning": "Niet-opgeslagen wijzigingen kunnen verloren gaan.",
+      "error": "Opslaan mislukt",
+      "error_detail": "Wijzigingen konden niet worden opgeslagen. Controleer doel en projectstatus.",
+      "error_with_detail": "Wijzigingen konden niet worden opgeslagen: %1",
+      "project_title": "Project opslaan",
+      "failed": "Project opslaan mislukt: %1"
+    },
+    "export": {
+      "done": "Exporteren voltooid",
+      "no_composition": "Compositie maken voor import mislukt.",
+      "no_project": "Projectgegevens niet beschikbaar.",
+      "no_composition_selected": "Geen compositie geselecteerd.",
+      "composition_success": "Compositie geëxporteerd.",
+      "composition_name": "Compositienaam",
+      "preset": "Preset:",
+      "no_project_open": "Geen project geopend."
+    },
+    "new_project": {
+      "title": "Nieuw project maken",
+      "failed": "Project maken mislukt.",
+      "name": "Projectnaam:",
+      "starter": "Startsjabloon:",
+      "standard_template": "Standaardsjabloon (projectinstellingen)",
+      "simple": "Nieuw project"
+    },
+    "open": {
+      "failed": "Project openen mislukt: %1",
+      "not_found": "Bestand niet gevonden: %1",
+      "title": "Project openen",
+      "confirm": "Ander project openen",
+      "simple": "Project openen"
+    },
+    "new_composition": {
+      "title": "Nieuwe compositie",
+      "confirm": "Nieuwe compositie maken?\nBestaande composities blijven ongewijzigd.",
+      "success": "Nieuwe compositie gemaakt.\nLagen: %1"
+    },
+    "quit": {
+      "title": "Afsluiten"
+    },
+    "save_as": {
+      "title": "Opslaan als"
+    },
+    "warning": {
+      "prefix": "\n\nWaarschuwing:\n"
+    },
+    "find": {
+      "title": "Zoeken",
+      "layer_name_prompt": "Voer een deel van een laagnaam in:"
+    },
+    "app_data": {
+      "title": "Appgegevens",
+      "open_failed": "Appgegevensmap kon niet worden geopend."
+    },
+    "recent_projects": {
+      "empty": "Geen",
+      "open": "Recent project openen"
+    }
+  },
+  "status": {
+    "zoom": "Zoom: {0} %",
+    "position": "Positie: {0}, {1}",
+    "frame": "Frame: {0}",
+    "fps": "FPS: {0}",
+    "memory": "RAM: {0} MB",
+    "project": "Project: {0}",
+    "drops": "Gemiste frames: {0}",
+    "timeline_debug": "[Tijdlijn: {0}]",
+    "waiting": "Wachten",
+    "playhead": "Afspeelkop: {0}",
+    "playhead_seek": "Afspeelkop: {0} (zoeken)",
+    "playhead_scrub": "Afspeelkop: {0} (scrubben)",
+    "layer_info_resize": "Laag: {0} | Start: {1} | Duur: {2} (formaat wijzigen)",
+    "layer_info_move": "Laag: {0} | Start: {1} (verplaatsen)",
+    "added_to_queue": "Toegevoegd aan wachtrij in {0}-indeling:"
+  },
+  "file_dialog": {
+    "image_filter": "Afbeeldingen (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;Alle bestanden (*.*)",
+    "media_filter": "Mediabestanden (*.mp4 *.mov *.mkv *.avi *.webm *.mp3 *.wav *.flac *.aac *.m4a *.ogg);;Alle bestanden (*.*)"
+  },
+  "viewer": {
+    "fps_na": "FPS: n.v.t.",
+    "mem_na": "Geheugen: n.v.t.",
+    "comp1": "Comp1"
+  },
+  "import": {
+    "group": {
+      "sequence": "Reeks",
+      "still_images": "Stilstaande afbeeldingen (geen reeks)",
+      "video": "Video",
+      "audio": "Audio",
+      "other": "Overige"
+    },
+    "other_files_suffix": "%1 en andere"
+  },
+  "project_view": {
+    "empty": {
+      "project_open_title": "Geen project geopend",
+      "project_items_title": "Geen projectitems om te tonen",
+      "project_open_hint": "Open een project om te beginnen of maak een compositie via de actiebalk.",
+      "project_items_hint": "Pas zoeken of filters aan, of importeer assets en maak een compositie.",
+      "nothing_selected_title": "Niets geselecteerd",
+      "select_item_hint": "Selecteer een projectitem om details en acties te bekijken.",
+      "inspect_items_hint": "Open een project om items te bekijken.",
+      "select_details_hint": "Selecteer een item om details te bekijken",
+      "inspect_details_hint": "Open een project om details te bekijken",
+      "project_title": "Project",
+      "thumbnail_preview": "VOORBEELD",
+      "thumbnail_no_project": "GEEN PROJECT"
+    }
+  }
+}

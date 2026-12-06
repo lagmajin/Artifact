@@ -7,6 +7,7 @@ module;
 
 module Artifact.Layers.SolidImage;
 import Artifact.Layers.Abstract._2D;
+import Artifact.Layer.Type;
 import Color.Float;
 import Property.Abstract;
 import Property.SerializationBridge;

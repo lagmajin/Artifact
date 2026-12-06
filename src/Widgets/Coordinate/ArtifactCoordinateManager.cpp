@@ -1,4 +1,5 @@
-﻿module;
+module;
+#include "../../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <wobjectimpl.h>
 #include <QWidget>
 #include <QHBoxLayout>
@@ -24,7 +25,6 @@ module Artifact.Widgets.CoordinateManager;
 import Artifact.Widgets.RelativeSpinBox;
 import Event.Bus;
 import Artifact.Event.Layer.Selection.Types;
-import Artifact.Application.Manager;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Layer.Abstract;
 
@@ -116,8 +116,7 @@ public:
     }
 
     void refreshFromSelection() {
-        auto* app = ArtifactApplicationManager::instance();
-        auto* sel = app ? app->layerSelectionManager() : nullptr;
+        auto* sel = ArtifactLayerSelectionManager::instance();
         if (!sel) { setInputsEnabled(false); return; }
         auto layer = sel->currentLayer();
         if (!layer) {
@@ -146,8 +145,7 @@ public:
     }
 
     void applyToSelection() {
-        auto* app = ArtifactApplicationManager::instance();
-        auto* sel = app ? app->layerSelectionManager() : nullptr;
+        auto* sel = ArtifactLayerSelectionManager::instance();
         if (!sel) return;
         auto layer = sel->currentLayer();
         if (!layer) return;
@@ -234,3 +232,8 @@ void ArtifactCoordinateManagerWidget::refreshFromSelection()
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createCoordinateManagerWidget(QWidget* parent)
+{
+  return new Artifact::ArtifactCoordinateManagerWidget(parent);
+}

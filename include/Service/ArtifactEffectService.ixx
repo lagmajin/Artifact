@@ -18,6 +18,22 @@ import Audio.Modulation.Router;
 
 W_REGISTER_ARGTYPE(ArtifactCore::LayerID)
 
+namespace Artifact::EffectFactoryDetail {
+  std::unique_ptr<ArtifactAbstractEffect> createColorBase(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createColorTone(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createKeying(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createLayerStyle(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createTemporal(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createMotion(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createGlow(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createTransform(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createCreative(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createBuiltinSpecial(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createRasterizer(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createDistortion(const QString& effectId);
+  std::unique_ptr<ArtifactAbstractEffect> createAdvanced(const QString& effectId);
+}
+
 export namespace Artifact
 {
  using namespace ArtifactCore;

@@ -1,4 +1,5 @@
 module;
+#include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
 #include <vector>
 
@@ -158,3 +159,8 @@ export int runShapePathTests()
 }
 
 } // namespace Artifact
+
+extern "C++" int Artifact::TestRenderContracts::runShapePathTests()
+{
+    return Artifact::runShapePathTests();
+}

@@ -1,4 +1,5 @@
-﻿module;
+module;
+#include "../../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <wobjectimpl.h>
 #include <QWidget>
 #include <QHBoxLayout>
@@ -1382,3 +1383,8 @@ void ArtifactPlaybackControlTestWidget::clearInOutPoints()
 } // namespace Artifact
 
 // ============================================================================
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createPlaybackControlTestWidget(QWidget* parent)
+{
+  return new Artifact::ArtifactPlaybackControlTestWidget(parent);
+}

@@ -60,6 +60,6 @@ private:
   void updateShortcuts();
  };
 
-export void openContentsViewerCompareSurface();
+void openContentsViewerCompareSurface();
 
 }

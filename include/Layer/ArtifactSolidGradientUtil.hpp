@@ -1,5 +1,5 @@
 #pragma once
-/// @file Shared gradient rendering utilities for solid layers (Solid2D / SolidImage).
+/// @file Shared gradient rendering utilities for solid layers (SolidImage).
 /// Included in the global module fragment of layer implementation files.
 
 #include <QColor>

@@ -1,4 +1,6 @@
 module;
+#include <QScrollArea>
+#include "../../../include/AI/WorkspaceAutomationProject.hpp"
 #include <QApplication>
 #include <QComboBox>
 #include <QDateTime>
@@ -45,6 +47,7 @@ import Artifact.Widgets.AI.ArtifactAICloudSettingsWidget;
 import Artifact.AI.Cloud.AICloudSessionController;
 import Artifact.AI.Cloud.AICloudWorkerProtocol;
 import Core.AI.Context;
+import Core.AI.Describable;
 import Core.AI.PromptGenerator;
 import Core.AI.ToolBridge;
 import Core.AI.ToolExecutor;
@@ -55,14 +58,11 @@ import Core.AI.TieredAIManager;
 import Widgets.Utils.CSS;
 import Artifact.AI.AgentApprovalPolicy;
 import Artifact.AI.WorkspaceAutomation;
-import Artifact.Application.Manager;
-import Artifact.Service.Project;
-import Artifact.Layers.Selection.Manager;
-import Artifact.Project.Statistics;
-import Artifact.Layer.Abstract;
-import Artifact.Composition.Abstract;
 
 namespace Artifact {
+
+using ArtifactCore::AIContext;
+using ArtifactCore::TieredAIManager;
 
 W_OBJECT_IMPL(ArtifactAICloudWidget)
 
@@ -468,55 +468,7 @@ QString choosePreferredModelId(const QStringList &modelIds) {
 
 AIContext buildCurrentCloudContext() {
   AIContext context = TieredAIManager::instance().globalContext();
-
-  auto *app = ArtifactApplicationManager::instance();
-  auto *projectService = app ? app->projectService() : nullptr;
-  auto *selectionManager = app ? app->layerSelectionManager() : nullptr;
-  auto project =
-      projectService ? projectService->getCurrentProjectSharedPtr() : nullptr;
-
-  if (project) {
-    const auto stats = ArtifactProjectStatistics::collect(project.get());
-    context.setCompositionCount(stats.compositionCount);
-    context.setTotalLayerCount(stats.totalLayerCount);
-    context.setTotalEffectCount(stats.totalEffectCount);
-    context.clearCompositionNames();
-    context.clearHeavyCompositionNames();
-
-    int heavyCount = 0;
-    for (const auto &detail : stats.compositionDetails) {
-      const QString detailName = detail.name.trimmed().isEmpty()
-                                     ? QStringLiteral("(unnamed)")
-                                     : detail.name.trimmed();
-      context.addCompositionName(detailName);
-      if (detail.layerCount >= 10) {
-        ++heavyCount;
-        context.addHeavyCompositionName(detailName);
-      }
-    }
-    context.setHeavyCompositionCount(heavyCount);
-  }
-
-  if (auto comp = projectService ? projectService->currentComposition().lock()
-                                 : ArtifactCompositionPtr{}) {
-    const QString compName =
-        comp->settings().compositionName().toQString().trimmed();
-    context.setActiveCompositionId(comp->id().toString());
-    context.setActiveCompositionName(
-        compName.isEmpty() ? QStringLiteral("(unnamed)") : compName);
-  }
-
-  if (selectionManager) {
-    for (const auto &layer : selectionManager->selectedLayers()) {
-      if (!layer) {
-        continue;
-      }
-      const QString layerName = layer->layerName().trimmed();
-      context.addSelectedLayer(layerName.isEmpty() ? layer->id().toString()
-                                                   : layerName);
-    }
-  }
-
+  WorkspaceAutomationProject::populateProjectContext(&context, false);
   return context;
 }
 

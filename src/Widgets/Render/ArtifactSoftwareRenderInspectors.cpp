@@ -51,7 +51,6 @@ import Artifact.Layer.Svg;
 import Artifact.Layer.Text;
 import Artifact.Layer.Video;
 import Artifact.Layers.SolidImage;
-import Artifact.Layer.Solid2D;
 import Artifact.Layer.Shape;
 import Artifact.Mask.Path;
 import Artifact.Mask.LayerMask;
@@ -579,26 +578,6 @@ QImage renderLayerSurface(const ArtifactAbstractLayerPtr& layer)
         return image;
     }
 
-    if (const auto solid2DLayer = ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(toShared(layer))) {
-        QImage image(layerSize, QImage::Format_ARGB32_Premultiplied);
-        if (solid2DLayer->isGradientEnabled()) {
-            QPainter painter(&image);
-            fillRectWithGradient(painter,
-                                 QRectF(0.0, 0.0, layerSize.width(), layerSize.height()),
-                                 solid2DLayer->gradientStartColor(),
-                                 solid2DLayer->gradientEndColor(),
-                                 solid2DLayer->fillType(),
-                                 solid2DLayer->gradientAngleDegrees(),
-                                 solid2DLayer->gradientCenterX(),
-                                 solid2DLayer->gradientCenterY(),
-                                 solid2DLayer->gradientScale(),
-                                 1.0);
-        } else {
-            image.fill(toQColor(solid2DLayer->color()));
-        }
-        return image;
-    }
-
     if (const auto textLayer = ArtifactCore::dynamicPointerCast<ArtifactTextLayer>(toShared(layer))) {
         return renderTextLayerSurface(textLayer, layerSize);
     }
@@ -625,7 +604,6 @@ void drawLayerOnCanvas(QPainter& painter, const ArtifactAbstractLayerPtr& layer,
 
     const QImage surface = renderLayerSurface(layer);
     if (surface.isNull() &&
-        !ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(toShared(layer)) &&
         !ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(toShared(layer))) {
         return;
     }
@@ -675,21 +653,6 @@ void drawLayerOnCanvas(QPainter& painter, const ArtifactAbstractLayerPtr& layer,
                                  finalOpacity);
         } else {
             painter.fillRect(QRectF(0, 0, size.width, size.height), toQColor(solidLayer->color()));
-        }
-    } else if (const auto solid2D = ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(toShared(layer))) {
-        if (solid2D->isGradientEnabled()) {
-            fillRectWithGradient(painter,
-                                 QRectF(0, 0, size.width, size.height),
-                                 solid2D->gradientStartColor(),
-                                 solid2D->gradientEndColor(),
-                                 solid2D->fillType(),
-                                 solid2D->gradientAngleDegrees(),
-                                 solid2D->gradientCenterX(),
-                                 solid2D->gradientCenterY(),
-                                 solid2D->gradientScale(),
-                                 finalOpacity);
-        } else {
-            painter.fillRect(QRectF(0, 0, size.width, size.height), toQColor(solid2D->color()));
         }
     } else if (!surface.isNull()) {
         painter.drawImage(QRectF(0.0, 0.0, size.width, size.height), surface);
@@ -786,8 +749,7 @@ QString compositionSummaryText(const ArtifactCompositionPtr& composition)
         if (layer->isVisible()) {
             ++visibleCount;
         }
-        if (ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(toShared(layer)) ||
-            ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(toShared(layer))) {
+        if (ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(toShared(layer))) {
             ++solidCount;
         } else if (ArtifactCore::dynamicPointerCast<ArtifactImageLayer>(toShared(layer)) ||
                    ArtifactCore::dynamicPointerCast<ArtifactSvgLayer>(toShared(layer))) {

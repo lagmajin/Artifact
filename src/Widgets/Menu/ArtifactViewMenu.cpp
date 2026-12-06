@@ -1351,7 +1351,7 @@ namespace Artifact {
    rulerPercentAction = new QAction(
        TranslationManager::instance().tr(
            QStringLiteral("menu.view.ruler_percent"),
-           QStringLiteral("定規をパーセント表示")), menu);
+           QStringLiteral("Ruler as Percent")), menu);
    rulerPercentAction->setCheckable(true);
    rulerPercentAction->setToolTip(QStringLiteral("Ruler units: percent"));
    rulerPercentAction->setStatusTip(
@@ -1430,7 +1430,7 @@ namespace Artifact {
                       settings.setValue(QStringLiteral("viewport/showCullingStats"), checked);
                     });
 
-   viewportMagnifierAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.view.viewport_magnifier"), QStringLiteral("拡大鏡を表示(&M)")));
+   viewportMagnifierAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.view.viewport_magnifier"), QStringLiteral("Show Magnifier(&M)")));
    viewportMagnifierAction->setCheckable(true);
    viewportMagnifierAction->setToolTip(QStringLiteral("Viewport Magnifier"));
    viewportMagnifierAction->setStatusTip(QStringLiteral("Show an accessibility magnifier loupe in the viewport"));
@@ -1441,7 +1441,7 @@ namespace Artifact {
                       }
                     });
 
-   viewportMagnifierFollowAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.view.viewport_magnifier_follow"), QStringLiteral("拡大鏡をカーソルに追従")));
+   viewportMagnifierFollowAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.view.viewport_magnifier_follow"), QStringLiteral("Magnifier Follows Cursor")));
    viewportMagnifierFollowAction->setCheckable(true);
    viewportMagnifierFollowAction->setToolTip(QStringLiteral("Magnifier Follows Cursor"));
    viewportMagnifierFollowAction->setStatusTip(QStringLiteral("Keep the accessibility magnifier next to the pointer"));
@@ -2178,10 +2178,10 @@ namespace Artifact {
    // P0-4: per-viewport layer-category Show submenu. Each entry toggles a
    // single category in the viewport mask; the "All" entry resets the
    // mask to CompositionViewportLayerCategory::All.
-   auto *showMenu = menu->addMenu(TranslationManager::instance().tr(QStringLiteral("menu.view.show"), QStringLiteral("表示(&W)")));
+   auto *showMenu = menu->addMenu(TranslationManager::instance().tr(QStringLiteral("menu.view.show_menu"), QStringLiteral("Show(&W)")));
    showMenu->setAccessibleName(QStringLiteral("Viewport Show"));
    showMenu->setAccessibleDescription(QStringLiteral("Per-category viewport visibility toggles"));
-   auto *showCategories = showMenu->addMenu(TranslationManager::instance().tr(QStringLiteral("menu.view.show.categories"), QStringLiteral("レイヤー種別(&L)")));
+   auto *showCategories = showMenu->addMenu(TranslationManager::instance().tr(QStringLiteral("menu.view.show.categories"), QStringLiteral("Layer Categories(&L)")));
    showCategories->setAccessibleName(QStringLiteral("Layer Categories"));
    auto addShowToggle = [showCategories, menu](const QString &translationKey,
                                        const QString &defaultText,
@@ -2197,20 +2197,20 @@ namespace Artifact {
      showCategories->addAction(action);
    };
    addShowToggle(QStringLiteral("menu.view.show.3d_lights"),
-                 QStringLiteral("3D ライト(&L)"),
+                 QStringLiteral("3D Lights(&L)"),
                  CompositionViewportLayerCategory::Light3D);
    addShowToggle(QStringLiteral("menu.view.show.3d_cameras"),
-                 QStringLiteral("3D カメラ(&C)"),
+                 QStringLiteral("3D Cameras(&C)"),
                  CompositionViewportLayerCategory::Camera3D);
    addShowToggle(QStringLiteral("menu.view.show.audio"),
-                 QStringLiteral("オーディオ(&A)"),
+                 QStringLiteral("Audio(&A)"),
                  CompositionViewportLayerCategory::Audio);
    addShowToggle(QStringLiteral("menu.view.show.particle"),
-                 QStringLiteral("パーティクル(&P)"),
+                 QStringLiteral("Particle(&P)"),
                  CompositionViewportLayerCategory::Particle);
    auto *showAllAction = new QAction(TranslationManager::instance().tr(
        QStringLiteral("menu.view.show.all_categories"),
-       QStringLiteral("すべて表示(&S)")));
+       QStringLiteral("Show All(&S)")));
    QObject::connect(showAllAction, &QAction::triggered, [menu]() {
      if (auto *editor = activeCompositionEditor(menu->window())) {
        if (auto *controller = editor->renderController()) {
@@ -2247,7 +2247,7 @@ namespace Artifact {
    auto *rulerGizmoMenu = overlaysMenu->addMenu(
        TranslationManager::instance().tr(
            QStringLiteral("menu.view.ruler_gizmo"),
-           QStringLiteral("定規とギズモ(&U)")));
+           QStringLiteral("Ruler and Gizmo(&U)")));
    rulerGizmoMenu->setAccessibleName(QStringLiteral("Ruler and Gizmo"));
    rulerGizmoMenu->setAccessibleDescription(
        QStringLiteral("Ruler units, ruler origin and gizmo display size"));
@@ -2375,7 +2375,7 @@ namespace Artifact {
     });
 
     menu->addSeparator();
-    detachedTaskTrayAction = menu->addAction(TranslationManager::instance().tr(QStringLiteral("menu.view.detached_tasks"), QStringLiteral("Detached タスク(&D)")));
+    detachedTaskTrayAction = menu->addAction(TranslationManager::instance().tr(QStringLiteral("menu.view.detached_tasks"), QStringLiteral("Detached Tasks(&D)")));
     detachedTaskTrayAction->setShortcut(shortcuts.shortcut(ShortcutId::ViewDetachedTasks));
     detachedTaskTrayAction->setToolTip(QStringLiteral("Detached Tasks"));
     detachedTaskTrayAction->setStatusTip(QStringLiteral("Show background tasks in a separate window"));

@@ -205,7 +205,6 @@ import Artifact.Layer.Video;
 
 import Video.VideoFrame;
 
-import Artifact.Layer.Solid2D;
 
 import Artifact.Layers.SolidImage;
 
@@ -2552,7 +2551,7 @@ CompositionViewportLayerCategory classifyLayerCategory(
   if (name == QStringLiteral("ArtifactTextLayer")) {
     return CompositionViewportLayerCategory::Text;
   }
-  if (name == QStringLiteral("ArtifactSolid2DLayer") ||
+  if (name == QStringLiteral("ArtifactSolidImageLayer") ||
       name == QStringLiteral("ArtifactNoiseLayer")) {
     return CompositionViewportLayerCategory::Solid2D;
   }

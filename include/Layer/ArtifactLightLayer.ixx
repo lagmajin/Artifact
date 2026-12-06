@@ -15,6 +15,8 @@ import Property.Group;
 import Color.Float;
 import Memory.SharedPtr;
 import Math.Vec;
+import Core.Light;
+import Float3;
 
 export namespace Artifact {
 
@@ -86,6 +88,13 @@ export namespace Artifact {
   bool goboInvert() const;
   void setGoboInvert(bool enabled);
 
+  // Spot-light IES LM-63 photometric profile. The path is saved with the
+  // layer, forwarded to Core::Light, and sampled by the 3D shading path to
+  // modulate the Spot cone. Missing or unparsable files fall back to the
+  // analytic cone.
+  QString iesProfilePath() const;
+  void setIesProfilePath(const QString& path);
+
   // RT Shadow specific: Larger radius = Softer shadows
   ArtifactCore::Units::Pixels shadowRadius() const;
   void setShadowRadius(ArtifactCore::Units::Pixels radius);
@@ -93,8 +102,8 @@ export namespace Artifact {
    bool castsShadows() const;
    void setCastsShadows(bool enabled);
 
-   // Lux-style visible glow sprite at the light position (viewport preview;
-   // final-render glow is a separate render-queue item).
+   // Lux-style visible glow sprite at the light position. Both the viewport
+   // and the offline render queue draw it; only the gizmo is viewport-only.
    bool glowEnabled() const;
    void setGlowEnabled(bool enabled);
    float glowSize() const;
@@ -108,6 +117,21 @@ export namespace Artifact {
   void setLinkedLayerIdsText(const QString& ids);
   QString excludedLayerIdsText() const;
   void setExcludedLayerIdsText(const QString& ids);
+
+  // Renderer-neutral snapshot for the 3D scene pipeline. Animated values are
+  // resolved at currentFrame(), so the viewport and the offline renderer see
+  // the same numbers for the same frame.
+  ArtifactCore::Light toSceneLight() const;
+
+  // Light-linking test shared by the viewport layer draw and the offline
+  // render queue. The 3D layer's own "affected by lights" switch stays with
+  // the caller: this only answers "does this light's link list include it".
+  bool affectsLayer(const ArtifactAbstractLayer* targetLayer) const;
+
+  // Additive glow sprite at the light position. The viewport calls this from
+  // draw() together with the gizmo; the offline render queue calls it on its
+  // own because the gizmo must not appear in exported frames.
+  void drawFinalRenderGlow(ArtifactIRenderer* renderer);
 
  // Generic properties for Inspector
    std::vector<ArtifactCore::PropertyGroup> getLayerPropertyGroups() const override;

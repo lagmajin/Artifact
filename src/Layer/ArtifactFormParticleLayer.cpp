@@ -30,6 +30,7 @@ module Artifact.Layer.FormParticle;
 import Artifact.Color.OCIOManager;
 import Artifact.Composition.Abstract;
 import Artifact.Render.IRenderer;
+import Size;
 import Memory.SharedPtr;
 import Memory.SharedPtr;
 

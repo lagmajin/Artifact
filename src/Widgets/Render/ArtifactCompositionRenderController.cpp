@@ -211,7 +211,6 @@ import Artifact.Layer.Video;
 
 import Video.VideoFrame;
 
-import Artifact.Layer.Solid2D;
 
 import Artifact.Layers.SolidImage;
 
@@ -2123,6 +2122,9 @@ void CompositionRenderController::notifyViewportInteractionActivity() {
 
   impl_->viewportInteracting_ = true;
 
+  // A new gesture supersedes any in-flight refinement display.
+  impl_->refiningTracker_.cancel();
+
   impl_->viewportInteractionElapsedTimer_.restart();
 
   if (impl_->running_ && impl_->renderTickDriver_ &&
@@ -2233,6 +2235,48 @@ void CompositionRenderController::finishViewportInteraction() {
   impl_->invalidateBaseComposite();
 
   markRenderDirty();
+
+  // Refining status: if bounded tile refinement is still pending after
+  // the gesture, start watching it so the viewer chrome can show
+  // progress until the damage drains. The accumulator resets here so
+  // frames consumed during the gesture itself are not counted.
+  if (impl_->damageContinuationPending_.load(std::memory_order_acquire)) {
+    impl_->refiningTracker_.begin();
+    impl_->refiningElapsedTimer_.restart();
+  } else {
+    impl_->refiningTracker_.cancel();
+  }
+
+}
+
+CompositionRefiningState CompositionRenderController::refiningState() const {
+
+  return impl_ ? impl_->refiningTracker_.state()
+               : CompositionRefiningState::Idle;
+
+}
+
+int CompositionRenderController::refiningProgressPercent() const {
+
+  return impl_ ? impl_->refiningTracker_.progressPercent() : 0;
+
+}
+
+qint64 CompositionRenderController::refiningDurationMs() const {
+
+  if (!impl_) return 0;
+  const qint64 elapsed = impl_->refiningElapsedTimer_.isValid()
+      ? impl_->refiningElapsedTimer_.elapsed()
+      : 0;
+  return impl_->refiningTracker_.durationMs(elapsed);
+
+}
+
+void CompositionRenderController::expireRefiningFlashIfNeeded() {
+
+  if (!impl_ || !impl_->refiningElapsedTimer_.isValid()) return;
+  impl_->refiningTracker_.expireIfNeeded(
+      impl_->refiningElapsedTimer_.elapsed());
 
 }
 

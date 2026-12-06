@@ -5,14 +5,16 @@ module;
 #include <QDebug>
 #include <memory>
 
+namespace Artifact {
+class ArtifactToolManager;
+}
+
 module Artifact.Service.Application;
 
-import Artifact.Application.Manager;
-import Artifact.Service.Project;
-import Artifact.Service.ActiveContext;
+import Artifact.Application.Manager.Access;
+import Artifact.Application.ActiveContextAccess;
 import Artifact.Service.ClipboardManager;
 import Artifact.Tool.Service;
-import Artifact.Tool.Manager;
 
 namespace Artifact {
 
@@ -56,10 +58,9 @@ bool ApplicationService::initialize()
  impl_->toolService_ = std::make_unique<ArtifactToolService>();
 
  // Bind tool service to existing tool manager if available
- if (auto* app = ArtifactApplicationManager::instance()) {
-  if (auto* toolMgr = app->toolManager()) {
-   impl_->toolService_->setToolManager(toolMgr);
-  }
+ if (auto* toolMgr = applicationToolManagerOpaque()) {
+  impl_->toolService_->setToolManager(
+      static_cast<ArtifactToolManager*>(toolMgr));
  }
 
  connectServices();
@@ -87,23 +88,17 @@ bool ApplicationService::isInitialized() const
 
 ArtifactApplicationManager* ApplicationService::applicationManager() const
 {
- return ArtifactApplicationManager::instance();
+ return static_cast<ArtifactApplicationManager*>(applicationManagerOpaque());
 }
 
 ArtifactProjectService* ApplicationService::projectService() const
 {
- if (auto* app = ArtifactApplicationManager::instance()) {
-  return app->projectService();
- }
- return nullptr;
+ return static_cast<ArtifactProjectService*>(applicationProjectServiceOpaque());
 }
 
 ArtifactActiveContextService* ApplicationService::activeContextService() const
 {
- if (auto* app = ArtifactApplicationManager::instance()) {
-  return app->activeContextService();
- }
- return nullptr;
+ return applicationActiveContextService();
 }
 
 ArtifactClipboardService* ApplicationService::clipboardService() const

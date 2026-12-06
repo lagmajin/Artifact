@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QListView>
@@ -132,3 +133,8 @@ void ArtifactClipBufferWidget::clipPasteRequested(const QVariant &data) {
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createClipBufferWidget(QWidget* parent)
+{
+  return new Artifact::ArtifactClipBufferWidget(parent);
+}

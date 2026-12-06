@@ -1009,7 +1009,7 @@ target_include_directories(ArtifactRender PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentCore/Primitives/interface"
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
-target_link_libraries(ArtifactRender PUBLIC ArtifactCore ArtifactCoreConfiguration ArtifactCoreAudio ArtifactCoreVideo ArtifactCoreMedia ArtifactCoreComposition ArtifactCoreNetwork ArtifactCoreThread ArtifactCoreText ArtifactCoreMaterial ArtifactCoreGrid ArtifactRenderSupportContracts)
+target_link_libraries(ArtifactRender PUBLIC ArtifactCore ArtifactCoreConfiguration ArtifactCoreAudio ArtifactCoreVideo ArtifactCoreMedia ArtifactCoreComposition ArtifactCoreNetwork ArtifactCoreThread ArtifactCoreText ArtifactCoreMaterial ArtifactCoreLight ArtifactCoreGrid ArtifactRenderSupportContracts)
 if(TARGET Diligent-GraphicsTools)
     target_link_libraries(ArtifactRender PRIVATE Diligent-GraphicsTools)
 endif()

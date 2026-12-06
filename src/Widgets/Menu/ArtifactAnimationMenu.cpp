@@ -34,6 +34,7 @@ import Artifact.Event.Timeline.Selection.Types;
 import Artifact.Event.Timeline.Edit.Types;
 import Artifact.Event.Timeline.Interpolation.Types;
 import Math.Interpolate;
+import Animation.KeyframePatternGenerator;
 import Artifact.Service.Project;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;

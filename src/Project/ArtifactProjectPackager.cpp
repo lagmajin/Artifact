@@ -22,7 +22,9 @@ module Artifact.Project.Packager;
 import Artifact.Project;
 import Artifact.Project.Items;
 import Artifact.Project.Statistics;
+import Project.MetadataCollector;
 import Serialization.ProjectSerializer;
+import Serialization.Document;
 
 namespace Artifact {
 

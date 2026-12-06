@@ -157,6 +157,36 @@ public:
             .isImageSequence = false,
             .usageCategory = ArtifactRenderUsageCategory::Editing
         });
+        standardPresets.push_back({
+            .id = "mp3_audio",
+            .name = "音声(MP3 192kbps)",
+            .container = "mp3",
+            .codec = "mp3",
+            .description = "配布向けの圧縮音声。WAV ミックスから書き出します。",
+            .isAnimatedImage = false,
+            .isImageSequence = false,
+            .usageCategory = ArtifactRenderUsageCategory::Distribution
+        });
+        standardPresets.push_back({
+            .id = "flac_audio",
+            .name = "音声(FLAC 可逆)",
+            .container = "flac",
+            .codec = "flac",
+            .description = "可逆圧縮の音声。編集用の中間素材に向きます。",
+            .isAnimatedImage = false,
+            .isImageSequence = false,
+            .usageCategory = ArtifactRenderUsageCategory::Editing
+        });
+        standardPresets.push_back({
+            .id = "ogg_vorbis_audio",
+            .name = "音声(OGG Vorbis)",
+            .container = "ogg",
+            .codec = "vorbis",
+            .description = "Web 向けの圧縮音声。",
+            .isAnimatedImage = false,
+            .isImageSequence = false,
+            .usageCategory = ArtifactRenderUsageCategory::Web
+        });
 
         // === Animated Image Presets ===
 
@@ -331,12 +361,16 @@ QVector<ArtifactRenderFormatPreset> ArtifactRenderFormatPresetManager::presetsBy
         const QString codec = preset.codec.trimmed().toLower();
         const bool isAudio = container == QStringLiteral("wav") ||
                              container == QStringLiteral("mp3") ||
+                             container == QStringLiteral("flac") ||
+                             container == QStringLiteral("ogg") ||
                              container == QStringLiteral("m4a") ||
                              container == QStringLiteral("aac") ||
                              codec == QStringLiteral("pcm_s16le") ||
                              codec == QStringLiteral("pcm_s24le") ||
                              codec == QStringLiteral("aac") ||
-                             codec == QStringLiteral("mp3");
+                             codec == QStringLiteral("mp3") ||
+                             codec == QStringLiteral("flac") ||
+                             codec == QStringLiteral("vorbis");
         const bool isVideo = container == QStringLiteral("mp4") ||
                              container == QStringLiteral("mov") ||
                              container == QStringLiteral("avi") ||

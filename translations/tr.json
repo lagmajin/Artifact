@@ -1,0 +1,351 @@
+{
+  "depth_displacement": {
+    "group": "Derinlik Kayması",
+    "enabled": "Etkin",
+    "depth_map": "Derinlik Haritası",
+    "depth_amount": "Derinlik Miktarı",
+    "mesh_columns": "Mesh Sütunları",
+    "mesh_rows": "Mesh Satırları",
+    "invert_depth": "Derinliği Ters Çevir",
+    "enabled_tooltip": "Bu görüntüyü 3B bir yüzeye dönüştürür. Derinlik Haritası ayarlanmamışsa, sabit görüntünün parlaklığı araziyi belirler. Görüntü dizileri desteklenmez.",
+    "depth_map_tooltip": "İsteğe bağlı gri tonlama görüntü yolu. Bu görüntünün parlaklığını kullanmak için boş bırakın; beyaz, siyahtan daha fazla yükseklik oluşturur. Derinliği Ters Çevir sonucu tersine çevirir. Eksik bir harita başvurulu kalır ve yeniden bağlanana kadar kaydırma devre dışı kalır."
+  },
+  "app": {
+    "name": "Artifact",
+    "ready": "Hazır",
+    "modified": "Değiştirildi"
+  },
+  "menu": {
+    "file": {
+      "label": "Dosya",
+      "new_project": "Yeni Proje",
+      "open_project": "Projeyi Aç",
+      "save_project": "Projeyi Kaydet",
+      "save_as": "Farklı Kaydet...",
+      "close_project": "Projeyi Kapat",
+      "import": "İçe Aktar...",
+      "reveal_folder": "Proje Klasörünü Aç",
+      "export_fonts": "Yazı Tipi Kullanım Raporunu Dışa Aktar...",
+      "restart": "Yeniden Başlat",
+      "recent_projects": "Son Projeler",
+      "export": "Dışa Aktar...",
+      "quit": "Çık",
+      "open_project_accel": "Projeyi Aç (&O)...",
+      "save_numbered_accel": "Numaralı Kopyayı Kaydet (&V)",
+      "save_numbered": {
+        "tooltip": "Geçerli projeyi numaralı kopya olarak kaydeder. Geçerli proje değişmez."
+      },
+      "restore_backup": "En Son Yedeği Geri Yükle",
+      "new_project_accel": "Yeni Proje (&N)...",
+      "import_accel": "İçe Aktar (&I)...",
+      "import_title": "İçe Aktar",
+      "import_otio": "OpenTimelineIO İçe Aktar...",
+      "import_psd": "PSD Katmanlarını İçe Aktar...",
+      "import_otio_title": "OpenTimelineIO İçe Aktar",
+      "export_title": "Dışa Aktar",
+      "export_game_ui": "Kompozisyonu Oyun Arayüzü Olarak Dışa Aktar...",
+      "export_otio": "OpenTimelineIO Dışa Aktar...",
+      "export_otio_title": "OpenTimelineIO Dışa Aktar",
+      "export_manifest": "Dış Dosya Manifestini Dışa Aktar...",
+      "export_current_frame": "Geçerli Kareyi Dışa Aktar...",
+      "export_current_frame_title": "Geçerli Kareyi Dışa Aktar",
+      "export_work_area": "Çalışma Alanını Dışa Aktar...",
+      "export_package": "Projeyi Paketle...",
+      "export_fonts_accel": "Yazı Tipi Kullanım Raporunu Dışa Aktar...",
+      "reveal_folder_title": "Proje Klasörünü Aç",
+      "label_accel": "Dosya (&F)",
+      "recent_projects_title": "Son Projeler",
+      "quit_accel": "Çık (&Q)",
+      "restart_title": "Yeniden Başlat",
+      "close_project_title": "Projeyi Kapat",
+      "save_project_accel": "Kaydet (&S)"
+    },
+    "edit": {
+      "label": "Düzenle",
+      "undo": "Geri Al",
+      "redo": "Yinele",
+      "cut": "Kes",
+      "copy": "Kopyala",
+      "paste": "Yapıştır",
+      "delete": "Sil",
+      "select_all": "Tümünü Seç",
+      "duplicate": "Çoğalt",
+      "split_layer": "Katmanı Böl",
+      "trim_in": "Giriş Noktasını Geçerli Zamana Kırp",
+      "trim_out": "Çıkış Noktasını Geçerli Zamana Kırp",
+      "select_none": "Seçimi Kaldır",
+      "invert_selection": "Seçimi Ters Çevir",
+      "select_same_type": "Aynı Türü Seç",
+      "find": "Bul...",
+      "undo_history": "Geri Alma Geçmişi...",
+      "preferences": "Tercihler",
+      "select_group": "Seç",
+      "undo_label": "Geri Al: %1 (&U)",
+      "undo_accel": "Geri Al (&U)",
+      "redo_label": "Yinele: %1 (&R)",
+      "redo_accel": "Yinele (&R)",
+      "paste_label": "Yapıştır (&P): %1",
+      "paste_accel": "Yapıştır (&P)"
+    },
+    "composition": {
+      "label": "Kompozisyon",
+      "new_composition": "Yeni Kompozisyon",
+      "composition_settings": "Kompozisyon Ayarları",
+      "new_composition_accel": "Yeni Kompozisyon (&C)...",
+      "new_composition_n": "Yeni Kompozisyon (&N)...",
+      "create_from_preset": "Ön Ayarlardan Oluştur (&P)",
+      "duplicate": "Kompozisyonu Çoğalt (&D)",
+      "rename": "Yeniden Adlandır (&R)...",
+      "delete": "Kompozisyonu Sil (&X)...",
+      "settings": "Ayarlar (&S)...",
+      "background_color": "Arka Plan Rengi (&B)...",
+      "send_to_main": "Ana Projeye Gönder (&T)...",
+      "add_to_render_queue": "Render Kuyruğuna Ekle (&Q)",
+      "add_current_frame": "Geçerli Kareyi Render Kuyruğuna Ekle",
+      "add_work_area": "Çalışma Alanını Render Kuyruğuna Ekle",
+      "add_selected_layers": "Yalnızca Seçili Katmanları Render Kuyruğuna Ekle",
+      "render_selected_current_frame": "Yalnızca Seçili Katmanları Geçerli Kare İçin Renderla",
+      "render_selected_work_area": "Yalnızca Seçili Katmanları Çalışma Alanı İçin Renderla",
+      "open_advanced_render_settings": "Gelişmiş Render Ayarlarını Aç…",
+      "render_queue_add": "Render Kuyruğuna Ekle"
+    },
+    "time": {
+      "label": "Zaman",
+      "play": "Oynat",
+      "stop": "Durdur",
+      "pause": "Duraklat",
+      "step_backward": "Bir Kare Geri",
+      "step_forward": "Bir Kare İleri",
+      "seek_start": "Başa Git",
+      "seek_end": "Sona Git",
+      "prev_marker": "Önceki İşarete Git",
+      "next_marker": "Sonraki İşarete Git",
+      "set_in_point": "Giriş Noktasını Geçerli Konuma Ayarla",
+      "set_out_point": "Çıkış Noktasını Geçerli Konuma Ayarla",
+      "clear_in_out": "Giriş/Çıkışı Temizle",
+      "loop": "Döngüsel Oynatma"
+    },
+    "help": {
+      "label": "Yardım",
+      "about": "Hakkında"
+    },
+    "render": {
+      "label": "Render",
+      "add_to_queue": "Render Kuyruğuna Ekle (&A)",
+      "show_queue": "Render Kuyruğunu Göster (&Q)...",
+      "show_manager": "Render Yöneticisini Göster (&M)...",
+      "output_settings": "Render Çıktı Ayarları (&S)...",
+      "start": "Renderi Başlat / Sürdür (&S)",
+      "pause": "Renderi Duraklat",
+      "clear_all": "Tüm İşleri Temizle (&C)",
+      "cancel_all": "Tüm İşleri İptal Et",
+      "add_all_compositions": "Tüm Kompozisyonları Kuyruğa Ekle (&A)"
+    },
+    "option": {
+      "preferences": "Tercihler (&P)...",
+      "safe_mode": "Güvenli Mod",
+      "reset_menu_font": "Menü Yazı Tipini Varsayılana Sıfırla",
+      "reset_dock_font": "Panel Yazı Tipini Varsayılana Sıfırla",
+      "open_app_data": "Uygulama Veri Klasörünü Aç"
+    },
+    "effect": {
+      "label": "Efekt",
+      "controls": "Efekt Denetimleri",
+      "remove_all": "Seçili Katmandan Tüm Efektleri Kaldır"
+    },
+    "script": {
+      "label": "Komut Dosyası"
+    },
+    "options": {
+      "label": "Seçenekler"
+    },
+    "layer": {
+      "new_mpm_sand": "MPM Kum Simülasyonu (2D)",
+      "new_mpm_sand_tooltip": "Malzeme Noktası Yöntemi ile 2B tanecikli malzeme simülasyonu ekler.",
+      "mpm_sand": {
+        "group": "MPM Kum",
+        "young_modulus": "Young Modülü",
+        "friction_angle": "İlk Sürtünme Açısı",
+        "poisson_ratio": "Poisson Oranı",
+        "density": "Yoğunluk",
+        "damping": "Sönümleme",
+        "gravity_y": "Yerçekimi Y",
+        "gravity_tooltip": "Kompozisyon pikseli/saniye kare cinsinden yerçekimi ivmesi.",
+        "columns": "Sütunlar",
+        "rows": "Satırlar",
+        "backlog_warning": "Kum simülasyonu geride kalıyor. Birikim sınırına ulaşılırsa simülasyon zamanı atlanabilir.",
+        "grid_limit_warning": "Kum simülasyonu ızgara sınırına ulaştı. Parçacık hareketi kısıtlanıyor."
+      }
+    }
+  },
+  "render_queue": {
+    "accessible_name": "Render Kuyruğu",
+    "accessible_description": "Kompozisyon render işlerini gözden geçirin, yeniden sıralayın ve izleyin.",
+    "title": "Render Yöneticisi",
+    "search": "İşleri ara...",
+    "add_composition": "Kompozisyon Ekle",
+    "all": "Tümü",
+    "ready": "Hazır",
+    "rendering": "Renderleniyor",
+    "completed": "Tamamlandı",
+    "needs_attention": "Dikkat Gerekiyor",
+    "queue_title": "Render kuyruğu",
+    "column_job": "İş",
+    "column_output": "Çıktı",
+    "column_status": "Durum",
+    "remove": "Kaldır",
+    "retry_failed": "Başarısızları Yeniden Dene",
+    "job_settings": "İş Ayarları",
+    "no_job": "İş seçilmedi",
+    "preflight_select": "ÖN KONTROL  •  BİR İŞ SEÇİN",
+    "select_preview": "Önizlemek için bir iş seçin",
+    "ranges_none": "Aralıklar: yok",
+    "output_settings": "Çıktı Ayarları",
+    "browse": "Göz At",
+    "format": "Biçim...",
+    "frame_range": "Kare Aralığı",
+    "selective_render": "Seçmeli Render",
+    "wait": "BEKLİYOR",
+    "composition_missing": "Kompozisyon eksik",
+    "latest_frame": "En son renderlenen kare",
+    "presets": "Ön Ayarlar",
+    "history": "Geçmiş",
+    "progress_rendering": "Renderleniyor  •  %1%",
+    "progress": "İlerleme  •  %1%",
+    "queue_running": "%2 işten %1 renderleniyor",
+    "queue_empty": "Kuyruk boş",
+    "queue_ready": "Kuyruk hazır"
+  },
+  "layer_panel": {
+    "menu_trans_stack_position": "Kompozisyon Konumunu Değiştir...",
+    "menu_trans_stack_position_title": "Geçiş Yığını",
+    "menu_trans_stack_position_prompt": "Katman konumu (-1 kaynak A konumunu kullanır)",
+    "menu_trans_sources": "Kaynakları Değiştir...",
+    "menu_trans_sources_title": "Geçiş Kaynakları",
+    "menu_trans_source_a": "Kaynak A",
+    "menu_trans_source_b": "Kaynak B"
+  },
+  "dialog": {
+    "button": {
+      "yes": "Evet",
+      "no": "Hayır",
+      "cancel": "İptal",
+      "save": "Kaydet",
+      "discard": "Vazgeç",
+      "close": "Kapat"
+    },
+    "save": {
+      "confirm_title": "Değişiklikleri Kaydet",
+      "changes": "Değişiklikler %1 dosyasına kaydedilsin mi?",
+      "unsaved_warning": "Kaydedilmemiş değişiklikler kaybolabilir.",
+      "error": "Kaydetme başarısız",
+      "error_detail": "Değişiklikler kaydedilemiyor. Hedefi ve proje durumunu kontrol edin.",
+      "error_with_detail": "Değişiklikler kaydedilemiyor: %1",
+      "project_title": "Projeyi Kaydet",
+      "failed": "Proje kaydedilemedi: %1"
+    },
+    "export": {
+      "done": "Dışa Aktarma Tamamlandı",
+      "no_composition": "İçe aktarma için kompozisyon oluşturulamadı.",
+      "no_project": "Proje verileri alınamadı.",
+      "no_composition_selected": "Kompozisyon seçilmedi.",
+      "composition_success": "Kompozisyon dışa aktarıldı.",
+      "composition_name": "Kompozisyon adı",
+      "preset": "Ön Ayar:",
+      "no_project_open": "Açık proje yok."
+    },
+    "new_project": {
+      "title": "Yeni Proje Oluştur",
+      "failed": "Proje oluşturulamadı.",
+      "name": "Proje adı:",
+      "starter": "Başlangıç Şablonu:",
+      "standard_template": "Standart şablon (proje ayarları)",
+      "simple": "Yeni Proje"
+    },
+    "open": {
+      "failed": "Proje açılamadı: %1",
+      "not_found": "Dosya bulunamadı: %1",
+      "title": "Projeyi Aç",
+      "confirm": "Farklı Bir Projeyi Aç",
+      "simple": "Projeyi Aç"
+    },
+    "new_composition": {
+      "title": "Yeni Kompozisyon",
+      "confirm": "Yeni kompozisyon oluşturulsun mu?\nMevcut kompozisyonlar değişmeyecek.",
+      "success": "Yeni kompozisyon oluşturuldu.\nKatmanlar: %1"
+    },
+    "quit": {
+      "title": "Çık"
+    },
+    "save_as": {
+      "title": "Farklı Kaydet"
+    },
+    "warning": {
+      "prefix": "\n\nUyarı:\n"
+    },
+    "find": {
+      "title": "Bul",
+      "layer_name_prompt": "Katman adının bir kısmını girin:"
+    },
+    "app_data": {
+      "title": "Uygulama Verileri",
+      "open_failed": "Uygulama veri klasörü açılamadı."
+    },
+    "recent_projects": {
+      "empty": "Yok",
+      "open": "Son Projeyi Aç"
+    }
+  },
+  "status": {
+    "zoom": "Yakınlaştırma: {0} %",
+    "position": "Konum: {0}, {1}",
+    "frame": "Kare: {0}",
+    "fps": "FPS: {0}",
+    "memory": "RAM: {0} MB",
+    "project": "Proje: {0}",
+    "drops": "Atlanan Kareler: {0}",
+    "timeline_debug": "[Zaman Çizelgesi: {0}]",
+    "waiting": "Bekleniyor",
+    "playhead": "Oynatma Başı: {0}",
+    "playhead_seek": "Oynatma Başı: {0} (arama)",
+    "playhead_scrub": "Oynatma Başı: {0} (kaydırma)",
+    "layer_info_resize": "Katman: {0} | Başlangıç: {1} | Süre: {2} (yeniden boyutlandırılıyor)",
+    "layer_info_move": "Katman: {0} | Başlangıç: {1} (taşınıyor)",
+    "added_to_queue": "{0} biçiminde kuyruğa eklendi:"
+  },
+  "file_dialog": {
+    "image_filter": "Görüntüler (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;Tüm Dosyalar (*.*)",
+    "media_filter": "Medya Dosyaları (*.mp4 *.mov *.mkv *.avi *.webm *.mp3 *.wav *.flac *.aac *.m4a *.ogg);;Tüm Dosyalar (*.*)"
+  },
+  "viewer": {
+    "fps_na": "FPS: Yok",
+    "mem_na": "Bellek: Yok",
+    "comp1": "Comp1"
+  },
+  "import": {
+    "group": {
+      "sequence": "Dizi",
+      "still_images": "Sabit Görüntüler (dizi değil)",
+      "video": "Video",
+      "audio": "Ses",
+      "other": "Diğer"
+    },
+    "other_files_suffix": "%1 ve diğerleri"
+  },
+  "project_view": {
+    "empty": {
+      "project_open_title": "Açık proje yok",
+      "project_items_title": "Gösterilecek proje öğesi yok",
+      "project_open_hint": "Başlamak için bir proje açın veya işlem çubuğundan kompozisyon oluşturun.",
+      "project_items_hint": "Aramayı veya filtreleri ayarlayın ya da varlıkları içe aktarıp kompozisyon oluşturun.",
+      "nothing_selected_title": "Hiçbir şey seçilmedi",
+      "select_item_hint": "Ayrıntıları ve eylemleri görmek için bir proje öğesi seçin.",
+      "inspect_items_hint": "Öğelerini incelemek için bir proje açın.",
+      "select_details_hint": "Ayrıntıları görmek için bir öğe seçin",
+      "inspect_details_hint": "Ayrıntıları görmek için bir proje açın",
+      "project_title": "Proje",
+      "thumbnail_preview": "ÖNİZLEME",
+      "thumbnail_no_project": "PROJE YOK"
+    }
+  }
+}

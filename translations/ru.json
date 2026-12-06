@@ -12,19 +12,152 @@
   },
   "app": {
     "name": "Artifact",
-    "ready": "Ready",
-    "modified": "Modified"
+    "ready": "Готово",
+    "modified": "Изменено"
   },
   "menu": {
     "file": {
-      "label": "File",
-      "new_project": "New Project",
-      "open_project": "Open Project",
-      "save_project": "Save Project",
-      "save_as": "Save As...",
-      "import": "Import...",
-      "export": "Export...",
-      "quit": "Quit"
+      "label": "Файл",
+      "new_project": "Новый проект",
+      "open_project": "Открыть проект",
+      "save_project": "Сохранить проект",
+      "save_as": "Сохранить как...",
+      "close_project": "Закрыть проект",
+      "import": "Импорт...",
+      "reveal_folder": "Открыть папку проекта",
+      "export_fonts": "Экспортировать отчёт об использовании шрифтов...",
+      "restart": "Перезапустить",
+      "recent_projects": "Недавние проекты",
+      "export": "Экспорт...",
+      "quit": "Выход",
+      "open_project_accel": "Открыть проект (&O)...",
+      "save_numbered_accel": "Сохранить нумерованную копию (&V)",
+      "save_numbered": {
+        "tooltip": "Сохранить текущий проект как нумерованную копию. Текущий проект останется без изменений."
+      },
+      "restore_backup": "Восстановить последнюю резервную копию",
+      "new_project_accel": "Новый проект (&N)...",
+      "import_accel": "Импорт (&I)...",
+      "import_title": "Импорт",
+      "import_otio": "Импортировать OpenTimelineIO...",
+      "import_psd": "Импортировать слои PSD...",
+      "import_otio_title": "Импортировать OpenTimelineIO",
+      "export_title": "Экспорт",
+      "export_game_ui": "Экспортировать композицию как игровой интерфейс...",
+      "export_otio": "Экспортировать OpenTimelineIO...",
+      "export_otio_title": "Экспортировать OpenTimelineIO",
+      "export_manifest": "Экспортировать манифест внешних файлов...",
+      "export_current_frame": "Экспортировать текущий кадр...",
+      "export_current_frame_title": "Экспортировать текущий кадр",
+      "export_work_area": "Экспортировать рабочую область...",
+      "export_package": "Упаковать проект...",
+      "export_fonts_accel": "Экспортировать отчёт об использовании шрифтов...",
+      "reveal_folder_title": "Открыть папку проекта",
+      "label_accel": "Файл (&F)",
+      "recent_projects_title": "Недавние проекты",
+      "quit_accel": "Выход (&Q)",
+      "restart_title": "Перезапустить",
+      "close_project_title": "Закрыть проект",
+      "save_project_accel": "Сохранить (&S)"
+    },
+    "edit": {
+      "label": "Правка",
+      "undo": "Отменить",
+      "redo": "Вернуть",
+      "cut": "Вырезать",
+      "copy": "Копировать",
+      "paste": "Вставить",
+      "delete": "Удалить",
+      "select_all": "Выделить всё",
+      "duplicate": "Дублировать",
+      "split_layer": "Разрезать слой",
+      "trim_in": "Обрезать точку входа к текущему времени",
+      "trim_out": "Обрезать точку выхода к текущему времени",
+      "select_none": "Снять выделение",
+      "invert_selection": "Инвертировать выделение",
+      "select_same_type": "Выделить тот же тип",
+      "find": "Найти...",
+      "undo_history": "История отмен...",
+      "preferences": "Настройки",
+      "select_group": "Выделить",
+      "undo_label": "Отменить: %1 (&U)",
+      "undo_accel": "Отменить (&U)",
+      "redo_label": "Вернуть: %1 (&R)",
+      "redo_accel": "Вернуть (&R)",
+      "paste_label": "Вставить (&P): %1",
+      "paste_accel": "Вставить (&P)"
+    },
+    "composition": {
+      "label": "Композиция",
+      "new_composition": "Новая композиция",
+      "composition_settings": "Настройки композиции",
+      "new_composition_accel": "Новая композиция (&C)...",
+      "new_composition_n": "Новая композиция (&N)...",
+      "create_from_preset": "Создать из пресета (&P)",
+      "duplicate": "Дублировать композицию (&D)",
+      "rename": "Переименовать (&R)...",
+      "delete": "Удалить композицию (&X)...",
+      "settings": "Настройки (&S)...",
+      "background_color": "Цвет фона (&B)...",
+      "send_to_main": "Отправить в главный проект (&T)...",
+      "add_to_render_queue": "Добавить в очередь рендеринга (&Q)",
+      "add_current_frame": "Добавить текущий кадр в очередь рендеринга",
+      "add_work_area": "Добавить рабочую область в очередь рендеринга",
+      "add_selected_layers": "Добавить только выбранные слои в очередь рендеринга",
+      "render_selected_current_frame": "Рендерить только выбранные слои для текущего кадра",
+      "render_selected_work_area": "Рендерить только выбранные слои для рабочей области",
+      "open_advanced_render_settings": "Открыть расширенные настройки рендеринга…",
+      "render_queue_add": "Добавить в очередь рендеринга"
+    },
+    "time": {
+      "label": "Время",
+      "play": "Воспроизвести",
+      "stop": "Стоп",
+      "pause": "Пауза",
+      "step_backward": "На шаг назад (один кадр)",
+      "step_forward": "На шаг вперёд (один кадр)",
+      "seek_start": "Перейти в начало",
+      "seek_end": "Перейти в конец",
+      "prev_marker": "Перейти к предыдущей метке",
+      "next_marker": "Перейти к следующей метке",
+      "set_in_point": "Установить точку входа в текущей позиции",
+      "set_out_point": "Установить точку выхода в текущей позиции",
+      "clear_in_out": "Очистить вход/выход",
+      "loop": "Циклическое воспроизведение"
+    },
+    "help": {
+      "label": "Справка",
+      "about": "О программе"
+    },
+    "render": {
+      "label": "Рендеринг",
+      "add_to_queue": "Добавить в очередь рендеринга (&A)",
+      "show_queue": "Показать очередь рендеринга (&Q)...",
+      "show_manager": "Показать менеджер рендеринга (&M)...",
+      "output_settings": "Настройки вывода рендеринга (&S)...",
+      "start": "Начать / возобновить рендеринг (&S)",
+      "pause": "Пауза рендеринга",
+      "clear_all": "Очистить все задания (&C)",
+      "cancel_all": "Отменить все задания",
+      "add_all_compositions": "Добавить все композиции в очередь (&A)"
+    },
+    "option": {
+      "preferences": "Параметры (&P)...",
+      "safe_mode": "Безопасный режим",
+      "reset_menu_font": "Сбросить шрифт меню по умолчанию",
+      "reset_dock_font": "Сбросить шрифт панелей по умолчанию",
+      "open_app_data": "Открыть папку данных приложения"
+    },
+    "effect": {
+      "label": "Эффект",
+      "controls": "Управление эффектами",
+      "remove_all": "Удалить все эффекты из выбранного слоя"
+    },
+    "script": {
+      "label": "Скрипты"
+    },
+    "options": {
+      "label": "Параметры"
     },
     "layer": {
       "new_mpm_sand": "Симуляция песка MPM (2D)",
@@ -91,5 +224,128 @@
     "menu_trans_sources_title": "Источники перехода",
     "menu_trans_source_a": "Источник A",
     "menu_trans_source_b": "Источник B"
+  },
+  "dialog": {
+    "button": {
+      "yes": "Да",
+      "no": "Нет",
+      "cancel": "Отмена",
+      "save": "Сохранить",
+      "discard": "Не сохранять",
+      "close": "Закрыть"
+    },
+    "save": {
+      "confirm_title": "Сохранить изменения",
+      "changes": "Сохранить изменения в %1?",
+      "unsaved_warning": "Несохранённые изменения могут быть потеряны.",
+      "error": "Не удалось сохранить",
+      "error_detail": "Не удалось сохранить изменения. Проверьте назначение и состояние проекта.",
+      "error_with_detail": "Не удалось сохранить изменения: %1",
+      "project_title": "Сохранить проект",
+      "failed": "Не удалось сохранить проект: %1"
+    },
+    "export": {
+      "done": "Экспорт завершён",
+      "no_composition": "Не удалось создать композицию для импорта.",
+      "no_project": "Не удалось получить данные проекта.",
+      "no_composition_selected": "Композиция не выбрана.",
+      "composition_success": "Композиция экспортирована.",
+      "composition_name": "Название композиции",
+      "preset": "Пресет:",
+      "no_project_open": "Проект не открыт."
+    },
+    "new_project": {
+      "title": "Создать новый проект",
+      "failed": "Не удалось создать проект.",
+      "name": "Название проекта:",
+      "starter": "Стартовый шаблон:",
+      "standard_template": "Стандартный шаблон (настройки проекта)",
+      "simple": "Новый проект"
+    },
+    "open": {
+      "failed": "Не удалось открыть проект: %1",
+      "not_found": "Файл не найден: %1",
+      "title": "Открыть проект",
+      "confirm": "Открыть другой проект",
+      "simple": "Открыть проект"
+    },
+    "new_composition": {
+      "title": "Новая композиция",
+      "confirm": "Создать новую композицию?\nСуществующие композиции не изменятся.",
+      "success": "Новая композиция создана.\nСлои: %1"
+    },
+    "quit": {
+      "title": "Выход"
+    },
+    "save_as": {
+      "title": "Сохранить как"
+    },
+    "warning": {
+      "prefix": "\n\nПредупреждение:\n"
+    },
+    "find": {
+      "title": "Найти",
+      "layer_name_prompt": "Введите часть имени слоя:"
+    },
+    "app_data": {
+      "title": "Данные приложения",
+      "open_failed": "Не удалось открыть папку данных приложения."
+    },
+    "recent_projects": {
+      "empty": "Нет",
+      "open": "Открыть недавний проект"
+    }
+  },
+  "status": {
+    "zoom": "Масштаб: {0} %",
+    "position": "Положение: {0}, {1}",
+    "frame": "Кадр: {0}",
+    "fps": "FPS: {0}",
+    "memory": "RAM: {0} МБ",
+    "project": "Проект: {0}",
+    "drops": "Пропущенные кадры: {0}",
+    "timeline_debug": "[Шкала времени: {0}]",
+    "waiting": "Ожидание",
+    "playhead": "Указатель воспроизведения: {0}",
+    "playhead_seek": "Указатель воспроизведения: {0} (переход)",
+    "playhead_scrub": "Указатель воспроизведения: {0} (перемотка)",
+    "layer_info_resize": "Слой: {0} | Начало: {1} | Длительность: {2} (изменение размера)",
+    "layer_info_move": "Слой: {0} | Начало: {1} (перемещение)",
+    "added_to_queue": "Добавлено в очередь в формате {0}:"
+  },
+  "file_dialog": {
+    "image_filter": "Изображения (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;Все файлы (*.*)",
+    "media_filter": "Медиафайлы (*.mp4 *.mov *.mkv *.avi *.webm *.mp3 *.wav *.flac *.aac *.m4a *.ogg);;Все файлы (*.*)"
+  },
+  "viewer": {
+    "fps_na": "FPS: Н/Д",
+    "mem_na": "Память: Н/Д",
+    "comp1": "Comp1"
+  },
+  "import": {
+    "group": {
+      "sequence": "Последовательность",
+      "still_images": "Статичные изображения (не последовательность)",
+      "video": "Видео",
+      "audio": "Аудио",
+      "other": "Прочее"
+    },
+    "other_files_suffix": "%1 и другие"
+  },
+  "project_view": {
+    "empty": {
+      "project_open_title": "Проект не открыт",
+      "project_items_title": "Нет элементов проекта для отображения",
+      "project_open_hint": "Откройте проект, чтобы начать, или создайте композицию на панели действий.",
+      "project_items_hint": "Настройте поиск или фильтры либо импортируйте ресурсы и создайте композицию.",
+      "nothing_selected_title": "Ничего не выбрано",
+      "select_item_hint": "Выберите элемент проекта, чтобы просмотреть его сведения и действия.",
+      "inspect_items_hint": "Откройте проект, чтобы просмотреть его элементы.",
+      "select_details_hint": "Выберите элемент, чтобы просмотреть сведения",
+      "inspect_details_hint": "Откройте проект, чтобы просмотреть сведения",
+      "project_title": "Проект",
+      "thumbnail_preview": "ПРЕДПРОСМОТР",
+      "thumbnail_no_project": "НЕТ ПРОЕКТА"
+    }
   }
 }

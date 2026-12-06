@@ -9,4 +9,9 @@ void* applicationProjectManagerOpaque()
   static ArtifactProjectManager manager;
   return &manager;
 }
+
+bool applicationProjectIsCreated()
+{
+  return ArtifactProjectManager::getInstance().isProjectCreated();
+}
 }

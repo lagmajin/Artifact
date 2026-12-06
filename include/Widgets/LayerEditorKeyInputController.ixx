@@ -2,6 +2,7 @@ module;
 
 #include <functional>
 #include <vector>
+#include <QKeyEvent>
 
 export module Artifact.Widgets.LayerEditor.KeyInputController;
 
@@ -9,6 +10,7 @@ import Artifact.Layer.Abstract;
 import Artifact.Widgets.LayerEditor.ModalTransformController;
 import Artifact.Widgets.LayerEditor.ShapeEditSession;
 import Artifact.Widgets.LayerEditor.ShapeInputController;
+import UI.ShortcutBindings;
 
 export namespace Artifact {
 
@@ -22,7 +24,10 @@ enum class LayerEditorKeyCursor {
 
 struct LayerEditorKeyInputState {
  int key = 0;
- bool controlModifier = false;
+ // Needed for bindings that are resolved through ShortcutBindings rather than
+ // by comparing `key`. Keys that remain on `key` are text/number input and the
+ // modal axis/confirm/cancel grammar, which the shortcut system must not own.
+ const QKeyEvent* event = nullptr;
  bool maskEditing = false;
  bool shapeEditing = false;
  bool rendererAvailable = false;

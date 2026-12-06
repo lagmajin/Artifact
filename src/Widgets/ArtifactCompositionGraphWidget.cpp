@@ -44,6 +44,7 @@ import Artifact.Event.Layer.Change.Types;
 import Artifact.Event.Project.State.Types;
 import Artifact.Event.Project.Composition.Types;
 import Event.Bus;
+import Memory.SharedPtr;
 import Utils.Id;
 import Utils.String.UniString;
 import Settings.Accessibility;

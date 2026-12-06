@@ -10,6 +10,7 @@ import Core.ArtifactMath;
 import Artifact.Widgets.LayerEditor.ModalTransformController;
 import Artifact.Widgets.LayerEditor.ShapeEditSession;
 import Artifact.Widgets.LayerEditor.ShapeInputController;
+import UI.ShortcutBindings;
 
 namespace Artifact {
 namespace {
@@ -58,8 +59,9 @@ LayerEditorKeyInputResult LayerEditorKeyInputController::handle(
 
  if (!state.rendererAvailable) return {};
  const bool editingGeometry = state.maskEditing || state.shapeEditing;
- if (editingGeometry && state.key == Qt::Key_O &&
-     state.proportionalEditingEnabled) {
+ if (editingGeometry && state.proportionalEditingEnabled &&
+     ArtifactCore::ShortcutBindings::instance().matches(
+         state.event, ArtifactCore::ShortcutId::LayerEditorToggleProportional)) {
   *state.proportionalEditingEnabled = !*state.proportionalEditingEnabled;
   return {true, true, LayerEditorKeyCursor::Unchanged};
  }
@@ -79,7 +81,12 @@ LayerEditorKeyInputResult LayerEditorKeyInputController::handle(
  if (!state.shapeEditing ||
      !state.selectedPolygonIndices || !state.selectedPathIndices) return {};
 
- if (state.key == Qt::Key_E && !state.controlModifier) {
+ const auto& bindings = ArtifactCore::ShortcutBindings::instance();
+ const auto matches = [&state, &bindings](ArtifactCore::ShortcutId id) {
+  return state.event && bindings.matches(state.event, id);
+ };
+
+ if (matches(ArtifactCore::ShortcutId::LayerEditorShapeExtrude)) {
   const auto result = shapeInput.handle(
       LayerEditorShapeKeyAction::Extrude, state.layer,
       *state.selectedPolygonIndices, *state.selectedPathIndices,
@@ -97,7 +104,7 @@ LayerEditorKeyInputResult LayerEditorKeyInputController::handle(
    return {true, true, LayerEditorKeyCursor::Unchanged};
   }
  }
- if (state.key == Qt::Key_F && !state.controlModifier) {
+ if (matches(ArtifactCore::ShortcutId::LayerEditorShapeToggleClosed)) {
   const auto result = shapeInput.handle(
       LayerEditorShapeKeyAction::ToggleClosed, state.layer,
       *state.selectedPolygonIndices, *state.selectedPathIndices,
@@ -105,7 +112,7 @@ LayerEditorKeyInputResult LayerEditorKeyInputController::handle(
   if (result == LayerEditorShapeKeyResult::GeometryChanged)
    return {true, true, LayerEditorKeyCursor::Unchanged};
  }
- if (state.key == Qt::Key_A && !state.controlModifier) {
+ if (matches(ArtifactCore::ShortcutId::LayerEditorShapeSelectAll)) {
   const auto result = shapeInput.handle(
       LayerEditorShapeKeyAction::ToggleSelectAll, state.layer,
       *state.selectedPolygonIndices, *state.selectedPathIndices,
@@ -113,16 +120,16 @@ LayerEditorKeyInputResult LayerEditorKeyInputController::handle(
   if (result == LayerEditorShapeKeyResult::SelectionChanged)
    return {true, true, LayerEditorKeyCursor::Unchanged};
  }
- if (state.key == Qt::Key_G && !state.controlModifier)
+ if (matches(ArtifactCore::ShortcutId::LayerEditorModalGrab))
   return beginModal(LayerEditorModalTransformMode::Grab,
                     LayerEditorKeyCursor::Move, true, callbacks);
- if (state.key == Qt::Key_R && !state.controlModifier)
+ if (matches(ArtifactCore::ShortcutId::LayerEditorModalRotate))
   return beginModal(LayerEditorModalTransformMode::Rotate,
                     LayerEditorKeyCursor::Cross, false, callbacks);
- if (state.key == Qt::Key_S && !state.controlModifier)
+ if (matches(ArtifactCore::ShortcutId::LayerEditorModalScale))
   return beginModal(LayerEditorModalTransformMode::Scale,
                     LayerEditorKeyCursor::Move, true, callbacks);
- if (state.key == Qt::Key_I && !state.controlModifier)
+ if (matches(ArtifactCore::ShortcutId::LayerEditorModalInset))
   return beginModal(LayerEditorModalTransformMode::Inset,
                     LayerEditorKeyCursor::HorizontalResize, true, callbacks);
  if (isDeleteKey(state.key) && callbacks.deleteShapeGeometry &&

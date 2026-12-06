@@ -78,6 +78,7 @@ import Color.GamutConversion;
 import Image.ImageF32x4_RGBA;
 import Memory.SharedPtr;
 import Memory.SharedPtr;
+import Utils.Id;
 import Size;
 import Asset.Database;
 import Asset.Manager;
@@ -1229,7 +1230,7 @@ ArtifactCore::DepthMap depthMapFromImageBuffer(
         float rec709Red = 0.0f;
         float rec709Green = 0.0f;
         float rec709Blue = 0.0f;
-        ArtifactCore::ColorGamutConversion::multiply(
+        ArtifactCore::multiply(
             toRec709, red, green, blue,
             rec709Red, rec709Green, rec709Blue);
         const float luminance = rec709Red * 0.2126f +
@@ -1327,7 +1328,7 @@ public:
     ArtifactCore::Material depthMeshPathMaterial_ =
         ArtifactCore::Material::makeDefault();
     QString depthMeshPathMaterialPath_;
-    QUuid depthMeshCacheKeyId_;
+    ArtifactCore::LayerID depthMeshCacheKeyId_;
     QString depthMeshCacheKey_;
     bool depthMeshCacheKeyInitialized_ = false;
     QString depthMapPath_;
@@ -1335,7 +1336,7 @@ public:
     bool depthMapUsesSourceImage_ = false;
     bool depthEnabled_ = false;
 
-    void refreshDepthMeshCacheKey(const QUuid& layerId)
+    void refreshDepthMeshCacheKey(const ArtifactCore::LayerID& layerId)
     {
         if (depthMeshCacheKeyInitialized_ &&
             depthMeshCacheKeyId_ == layerId) {

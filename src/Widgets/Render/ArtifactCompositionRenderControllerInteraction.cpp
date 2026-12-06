@@ -209,7 +209,6 @@ import Artifact.Layer.Video;
 
 import Video.VideoFrame;
 
-import Artifact.Layer.Solid2D;
 
 import Artifact.Layers.SolidImage;
 
@@ -1055,6 +1054,7 @@ void CompositionRenderController::Impl::clearMotionPathDragState() {
   draggingMotionPathFrame_ = 0;
 
   draggingMotionPathBefore_ = {};
+  draggingMotionPathGrab_ = false;
   draggingMotionPathGroupBefore_.clear();
   draggingMotionPathModifiers_ = Qt::NoModifier;
   draggingMotionPathGroupTransform_ = MotionPathGroupTransform::Translate;
@@ -1328,7 +1328,19 @@ bool CompositionRenderController::Impl::applyMotionPathDrag(
       ArtifactCore::Coordinates::toQPointF(typedDelta);
   const QPointF groupPivot = ArtifactCore::Coordinates::toQPointF(
       draggingMotionPathGroupPivot_);
-  if (draggingMotionPathGroupBefore_.size() > 1) {
+  if (draggingMotionPathGrab_) {
+    for (const auto &snapshot : draggingMotionPathGroupBefore_) {
+      const double distance = std::abs(
+          static_cast<double>(snapshot.frame) - draggingMotionPathFrame_);
+      const double t = 1.0 - distance / motionPathGrabRadiusFrames;
+      const double weight = t * t * (3.0 - 2.0 * t);
+      const auto &point = snapshot.value.position;
+      t3d.setPositionKeyFrameValueAt(
+          gizmoTransformTime(layer, snapshot.frame),
+          static_cast<float>(point.x + delta.x() * weight),
+          static_cast<float>(point.y + delta.y() * weight));
+    }
+  } else if (draggingMotionPathGroupBefore_.size() > 1) {
     const QPointF currentVector = localPos - groupPivot;
     const float currentAngle = std::atan2(
         static_cast<float>(currentVector.y()),
@@ -2046,7 +2058,6 @@ bool layerUsesContentGizmo(const ArtifactAbstractLayerPtr &layer) {
     return false;
   }
   return dynamic_cast<ArtifactImageLayer *>(layer.get()) != nullptr ||
-         dynamic_cast<ArtifactSolid2DLayer *>(layer.get()) != nullptr ||
          dynamic_cast<ArtifactSolidImageLayer *>(layer.get()) != nullptr;
 
 }
@@ -2056,8 +2067,7 @@ bool layerUsesProjectedFrameGizmo(const ArtifactAbstractLayerPtr &layer) {
     return false;
   }
   if (dynamic_cast<ArtifactImageLayer *>(layer.get()) != nullptr ||
-      dynamic_cast<ArtifactSolidImageLayer *>(layer.get()) != nullptr ||
-      dynamic_cast<ArtifactSolid2DLayer *>(layer.get()) != nullptr) {
+      dynamic_cast<ArtifactSolidImageLayer *>(layer.get()) != nullptr) {
     return true;
   }
   if (const auto *model = dynamic_cast<const Artifact3DLayer *>(layer.get())) {

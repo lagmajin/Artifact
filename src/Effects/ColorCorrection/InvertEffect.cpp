@@ -101,31 +101,16 @@ public:
     Diligent::RefCntAutoPtr<Diligent::ITexture> stagingTex_;
 
     void applyCPU(const ImageF32x4RGBAWithCache& src, ImageF32x4RGBAWithCache& dst) override {
-        dst = src;
-        float* pixels = dst.image().rgba32fData();
-        if (!pixels) {
-            return;
-        }
-
-        const int width = dst.image().width();
-        const int height = dst.image().height();
         const int channel = std::clamp(channel_, 0, 4);
         const float strength = std::clamp(strength_, 0.0f, 1.0f);
-
-        ArtifactCore::withMutableColorFloat4View(dst.image().surfaceView(), pixels, [&](auto& view) {
-            Parallel::ForPixels(0, height, width, height, [&](int y) {
-                auto row = view.row(y);
-                for (int x = 0; x < width; ++x) {
-                    auto pixel = row[x];
-                    auto invertChannel = [strength](float value) {
-                        return std::lerp(value, 1.0f - value, strength);
-                    };
-                    if (channel == 0 || channel == 1) pixel.r = invertChannel(pixel.r);
-                    if (channel == 0 || channel == 2) pixel.g = invertChannel(pixel.g);
-                    if (channel == 0 || channel == 3) pixel.b = invertChannel(pixel.b);
-                    if (channel == 4) pixel.a = invertChannel(pixel.a);
-                }
-            });
+        const auto invertChannel = [strength](float value) {
+            return std::lerp(value, 1.0f - value, strength);
+        };
+        (void)applyCpuPointwise(src, dst, [&](int, int, auto pixel) {
+            if (channel == 0 || channel == 1) pixel.r = invertChannel(pixel.r);
+            if (channel == 0 || channel == 2) pixel.g = invertChannel(pixel.g);
+            if (channel == 0 || channel == 3) pixel.b = invertChannel(pixel.b);
+            if (channel == 4) pixel.a = invertChannel(pixel.a);
         });
     }
 };

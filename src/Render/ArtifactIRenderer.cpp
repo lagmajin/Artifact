@@ -85,6 +85,7 @@ import Frame.Debug;
 import Image.MultiChannelImage;
 import Image.ImageF32x4_RGBA;
 import Graphics.MeshRenderer;
+import Light.IESProfile;
 import Artifact.Render.DiligentDeviceManager;
 import Artifact.Render.ShaderManager;
 import Render.Shader.ViewerHelpers;
@@ -1087,6 +1088,40 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   mutable PrimitiveRenderer2D primitiveRenderer_;
   mutable PrimitiveRenderer3D primitiveRenderer3D_;
   mutable std::map<QString, std::unique_ptr<ArtifactCore::MeshRenderer>> meshRenderers_;
+
+  // IES photometric LUTs keyed by normalized .ies path. Each entry owns the
+  // texture and its SRV so a MeshRenderer can bind it without taking
+  // ownership; entries persist for the renderer lifetime.
+  struct IesLutResources {
+    Diligent::RefCntAutoPtr<Diligent::ITexture> texture;
+    Diligent::RefCntAutoPtr<Diligent::ITextureView> srv;
+    std::string key;
+    bool valid = false;
+  };
+  std::map<QString, IesLutResources> iesLuts_;
+  // Scratch for refreshIesLightProfiles(); member-owned so the per-frame
+  // path reuses capacity instead of allocating.
+  std::vector<QString> wantedIesPaths_;
+
+  // Re-applies cached LUT bindings to every mesh renderer. MeshRenderer's
+  // setSceneLights() rebuilds its GPU light array, so callers must re-run
+  // this after it. Cheap registry walk; no parsing or texture creation.
+  void rebindIesLuts() {
+    for (const auto& entry : iesLuts_) {
+      const IesLutResources& lut = entry.second;
+      if (!lut.valid || !lut.srv) {
+        continue;
+      }
+      ArtifactCore::MeshRenderer::IesLutTextureInput input;
+      input.sourceKey = lut.key;
+      input.srv = lut.srv.RawPtr();
+      for (auto& renderer : meshRenderers_) {
+        if (renderer.second) {
+          renderer.second->setIesLutTexture(input);
+        }
+      }
+    }
+  }
   struct MeshGeometryState {
    const ArtifactCore::Mesh* meshIdentity = nullptr;
    std::uint64_t meshRevision = 0;
@@ -1690,6 +1725,9 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
     renderer->setPipelineStateCache(shaderManager_.pipelineStateCache());
     auto* raw = renderer.get();
     meshRenderers_.emplace(key, std::move(renderer));
+    // A renderer created after the last refreshIesLightProfiles() still needs
+    // the LUT bindings; the registry is cheap to replay.
+    rebindIesLuts();
     return raw;
   }
 
@@ -7089,6 +7127,10 @@ void ArtifactIRenderer::resetStereoCameraMatrices()
 void ArtifactIRenderer::setSceneLights(const std::vector<ArtifactCore::Light>& lights)
 {
  impl_->m_sceneLights = lights;
+ // Bind any IES photometric LUTs the new light set references. Without this
+ // the mesh renderers keep the previous binding (or none), and the Spot cone
+ // would ignore the authored .ies profile.
+ refreshIesLightProfiles();
  if (!impl_->rayTracingManager_) return;
  std::array<ArtifactCore::RTSceneLight, 8> rayTracingLights{};
  size_t count = 0;
@@ -7166,6 +7208,114 @@ void ArtifactIRenderer::setEnvironmentRotation(float degrees)
 void ArtifactIRenderer::setEnvironmentBackgroundVisible(bool visible)
 {
  impl_->environmentMapBackgroundVisible_ = visible;
+}
+
+void ArtifactIRenderer::refreshIesLightProfiles()
+{
+  auto device = impl_->deviceManager_.device();
+  if (!device) {
+    return;
+  }
+
+  // Distinct profile paths in the current scene lights. Reuse the member
+  // scratch so the per-frame fallback path performs no allocation.
+  std::vector<QString>& wantedPaths = impl_->wantedIesPaths_;
+  wantedPaths.clear();
+  for (const auto& light : impl_->m_sceneLights) {
+    const auto& path = light.iesProfilePath();
+    if (path.empty()) {
+      continue;
+    }
+    const QString key = QString::fromStdString(path);
+    if (std::find(wantedPaths.begin(), wantedPaths.end(), key) ==
+        wantedPaths.end()) {
+      wantedPaths.push_back(key);
+    }
+  }
+
+  // Fast path: nothing new to parse. Renderers created since the last call
+  // are already served by meshRendererFor()'s rebind, so no work is needed.
+  if (std::all_of(wantedPaths.begin(), wantedPaths.end(),
+                  [this](const QString& key) {
+                    return impl_->iesLuts_.find(key) != impl_->iesLuts_.end();
+                  })) {
+    return;
+  }
+
+  // Build any LUT that is not cached yet. Cached textures stay resident: a
+  // light whose profile is cleared rewrites areaSize.w = 0 in setSceneLights,
+  // so a stale binding is never sampled.
+  for (const QString& key : wantedPaths) {
+    auto it = impl_->iesLuts_.find(key);
+    if (it == impl_->iesLuts_.end()) {
+      it = impl_->iesLuts_.emplace(key, Impl::IesLutResources{}).first;
+    }
+    auto& lut = it->second;
+    if (!lut.valid) {
+      // Parsed at most once per distinct path; a failed profile leaves the
+      // entry invalid so the registry fast path above stops retrying it.
+      ArtifactCore::IESParser parser;
+      const ArtifactCore::IESProfile profile =
+          parser.parseFile(key.toStdString());
+      if (!profile.isValid()) {
+        // Warn once: an unreadable or malformed profile otherwise just looks
+        // like "the light ignores my .ies file" with nothing in the log.
+        qWarning().noquote()
+            << QStringLiteral("[IES] Could not read photometric profile: %1")
+                   .arg(key);
+        continue;
+      }
+      ArtifactCore::IESLutTexture lutData;
+      lutData.buildFromProfile(profile);
+      if (lutData.data.empty()) {
+        continue;
+      }
+
+      // The builder emits RGBA float32 with the profile already normalized to
+      // 0..1 in R. Pack just that channel into an R32_FLOAT LUT so the shader
+      // reads .r and a missing/unusable file costs nothing.
+      const Uint32 width = static_cast<Uint32>(lutData.width);
+      const Uint32 height = static_cast<Uint32>(lutData.height);
+      const std::size_t pixelCount =
+          static_cast<std::size_t>(width) * height;
+      std::vector<float> samples(pixelCount);
+      for (std::size_t pixel = 0; pixel < pixelCount; ++pixel) {
+        samples[pixel] = lutData.data[pixel * 4 + 0];
+      }
+
+      Diligent::TextureDesc desc;
+      desc.Name = "IES LUT";
+      desc.Type = RESOURCE_DIM_TEX_2D;
+      desc.Width = width;
+      desc.Height = height;
+      desc.MipLevels = 1;
+      desc.Format = TEX_FORMAT_R32_FLOAT;
+      desc.Usage = USAGE_IMMUTABLE;
+      desc.BindFlags = BIND_SHADER_RESOURCE;
+      Diligent::TextureSubResData subResource;
+      subResource.pData = samples.data();
+      subResource.Stride = width * sizeof(float);
+      Diligent::TextureData initData(&subResource, 1);
+      device->CreateTexture(desc, &initData, &lut.texture);
+      if (!lut.texture) {
+        continue;
+      }
+      Diligent::TextureViewDesc viewDesc(
+          "IES LUT SRV", TEXTURE_VIEW_SHADER_RESOURCE,
+          RESOURCE_DIM_TEX_2D, TEX_FORMAT_R32_FLOAT);
+      lut.texture->CreateView(viewDesc, &lut.srv);
+      if (!lut.srv) {
+        lut.texture.Release();
+        continue;
+      }
+      lut.key = key.toStdString();
+      lut.valid = true;
+    }
+  }
+  // Bind every ready LUT to the mesh renderers. MeshRenderer resolves the
+  // binding by profile path inside setSceneLights(), so this only has to
+  // publish the SRVs; call order relative to setSceneLights() is irrelevant.
+  impl_->rebindIesLuts();
 }
 
 Diligent::ITextureView *ArtifactIRenderer::environmentMapView() const

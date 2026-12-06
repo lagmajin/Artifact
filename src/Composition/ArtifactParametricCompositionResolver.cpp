@@ -12,6 +12,7 @@ module Artifact.Composition.ParametricCompositionResolver;
 import Core.ArtifactMath;
 import Artifact.Service.Project;
 import Artifact.Composition.Abstract;
+import Artifact.Project.Items;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Image;
 import Artifact.Layer.Svg;
@@ -19,6 +20,9 @@ import Artifact.Layer.Text;
 import Artifact.Layer.Video;
 import Composition.ParametricComposition;
 import Image.ImageF32x4_RGBA;
+import FloatRGBA;
+import Memory.SharedPtr;
+import Utils.Optional;
 
 namespace Artifact {
 

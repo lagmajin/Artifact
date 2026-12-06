@@ -5,8 +5,11 @@ module;
 #include <QColor>
 #include <QJsonObject>
 #include <QDir>
+#include <QSet>
 #include <QVariant>
 #include <QStringList>
+#include <QMatrix4x4>
+#include <QVector3D>
 #include <wobjectimpl.h>
 
 module Artifact.Layer.Light;
@@ -23,6 +26,8 @@ import Property.SerializationBridge;
 import Script.Expression.Evaluator;
 import Color.Float;
 import Math.Vec;
+import Core.Light;
+import Float3;
 
 namespace Artifact {
 
@@ -168,6 +173,7 @@ struct ArtifactLightLayer::Impl {
     float goboIntensity_ = 1.0f;
     float goboRotation_ = 0.0f;
     bool goboInvert_ = false;
+    QString iesProfilePath_;
     ArtifactCore::Units::Pixels shadowRadius_{10.0f};
     bool castsShadows_ = true;
     bool glowEnabled_ = true;
@@ -223,6 +229,9 @@ QVariant ArtifactLightLayer::lightPropertyCacheValue(
     }
     if (propertyPath == QStringLiteral("Light/GOBO Invert")) {
         return impl.goboInvert_;
+    }
+    if (propertyPath == QStringLiteral("Light/IES Profile")) {
+        return impl.iesProfilePath_;
     }
     if (propertyPath == QStringLiteral("Light/Shadows")) {
         return impl.castsShadows_;
@@ -284,6 +293,7 @@ QJsonObject ArtifactLightLayer::toJson() const
   obj[QStringLiteral("light.goboIntensity")] = lightImpl_->goboIntensity_;
   obj[QStringLiteral("light.goboRotation")] = lightImpl_->goboRotation_;
   obj[QStringLiteral("light.goboInvert")] = lightImpl_->goboInvert_;
+  obj[QStringLiteral("light.iesProfilePath")] = lightImpl_->iesProfilePath_;
   obj[QStringLiteral("light.shadowRadius")] = lightImpl_->shadowRadius_.value;
   obj[QStringLiteral("light.castsShadows")] = lightImpl_->castsShadows_;
   obj[QStringLiteral("light.glowEnabled")] = lightImpl_->glowEnabled_;
@@ -373,6 +383,8 @@ void ArtifactLightLayer::fromJsonProperties(const QJsonObject& obj)
           obj.value(QStringLiteral("light.goboRotation")).toDouble())});
   if (obj.contains(QStringLiteral("light.goboInvert"))) setGoboInvert(
       obj.value(QStringLiteral("light.goboInvert")).toBool());
+  if (obj.contains(QStringLiteral("light.iesProfilePath"))) setIesProfilePath(
+      obj.value(QStringLiteral("light.iesProfilePath")).toString());
   if (obj.contains(QStringLiteral("light.shadowRadius"))) setShadowRadius(
       ArtifactCore::Units::Pixels{static_cast<float>(obj.value(
           QStringLiteral("light.shadowRadius")).toDouble(shadowRadius().value))});
@@ -460,8 +472,6 @@ void ArtifactLightLayer::draw(ArtifactIRenderer* renderer) {
   const float rangeValue = range().value;
   const float areaWidthValue = areaWidth().value;
   const float areaHeightValue = areaHeight().value;
-  const float glowSizeValue = glowSize();
-  const float glowIntensityValue = glowIntensity();
   const AreaLightShape shape = areaShape();
 
   // Calculate gizmo size (scale inversely with zoom to keep constant screen size if desired,
@@ -662,52 +672,73 @@ void ArtifactLightLayer::draw(ArtifactIRenderer* renderer) {
         tintColor, 0.9f);
   }
 
-  // Lux-style visible glow: one additive camera-facing sprite at the light
-  // position. Parallel is direction-only and Ambient has no meaningful
-  // origin, so only positioned lights participate. The layer stays excluded
-  // from the final render; final-render glow is a separate render-queue item.
-  if (lightImpl_->glowEnabled_ &&
-      (type == LightType::Point || type == LightType::Spot ||
-       type == LightType::Area)) {
-    const float falloffBase = type == LightType::Spot
-        ? std::max(1.0f, lightImpl_->coneLength_.value)
-        : std::max(1.0f, lightImpl_->range_.value);
-    const float glowRadius = std::clamp(
-        falloffBase * 0.25f * lightImpl_->glowSize_, 1.0f, 100000.0f);
-    const float glowAlpha = std::clamp(
-        (lightImpl_->intensity_.value / 100.0f) * lightImpl_->glowIntensity_ *
-            opacity(),
-        0.0f, 1.0f);
-    if (glowAlpha > 0.001f) {
-      ArtifactCore::ParticleRenderData glowData;
-      glowData.frameNumber = currentFrame();
-      glowData.options.blend = ArtifactCore::ParticleBlendPolicy::Additive;
-      glowData.options.billboard = ArtifactCore::ParticleBillboardPolicy::ScreenAligned;
-      glowData.options.depthTest = false;
-      glowData.options.depthWrite = false;
-      ArtifactCore::ParticleVertex glowVertex;
-      glowVertex.px = pos.x();
-      glowVertex.py = pos.y();
-      glowVertex.pz = pos.z();
-      glowVertex.ppx = glowVertex.px;
-      glowVertex.ppy = glowVertex.py;
-      glowVertex.ppz = glowVertex.pz;
-      glowVertex.vx = 0.0f;
-      glowVertex.vy = 0.0f;
-      glowVertex.vz = 0.0f;
-      glowVertex.r = lightColor.r();
-      glowVertex.g = lightColor.g();
-      glowVertex.b = lightColor.b();
-      glowVertex.a = glowAlpha;
-      glowVertex.size = glowRadius;
-      glowVertex.stretch = 1.0f;
-      glowVertex.rotation = 0.0f;
-      glowVertex.age = 0.0f;
-      glowVertex.lifetime = 1.0f;
-      glowData.particles.push_back(glowVertex);
-      renderer->drawParticles(std::move(glowData));
-    }
+  // The additive glow sprite is part of the exported image, so it is shared
+  // with the offline render queue through drawFinalRenderGlow().
+  drawFinalRenderGlow(renderer);
+}
+
+void ArtifactLightLayer::drawFinalRenderGlow(ArtifactIRenderer* renderer)
+{
+  if (!renderer || !isVisible()) {
+    return;
   }
+  // Parallel is direction-only and Ambient has no meaningful origin, so only
+  // positioned lights emit a visible sprite. The animated getters are used so
+  // a keyed Glow Size / Intensity stays in sync with the exported frame.
+  const auto type = lightType();
+  if (!glowEnabled() ||
+      (type != LightType::Point && type != LightType::Spot &&
+       type != LightType::Area)) {
+    return;
+  }
+
+  const RationalTime frameTime(currentFrame(), lightTimelineFps(this));
+  const auto &t3 = transform3D();
+  const QVector3D pos(
+      static_cast<float>(t3.positionXAt(frameTime)),
+      static_cast<float>(t3.positionYAt(frameTime)),
+      static_cast<float>(t3.positionZAt(frameTime)));
+
+  const float falloffBase = type == LightType::Spot
+      ? std::max(1.0f, coneLength().value)
+      : std::max(1.0f, range().value);
+  const float glowRadius = std::clamp(
+      falloffBase * 0.25f * glowSize(), 1.0f, 100000.0f);
+  const float glowAlpha = std::clamp(
+      (intensity().value / 100.0f) * glowIntensity() * opacity(),
+      0.0f, 1.0f);
+  if (glowAlpha <= 0.001f) {
+    return;
+  }
+
+  const auto lightColor = color();
+  ArtifactCore::ParticleRenderData glowData;
+  glowData.frameNumber = currentFrame();
+  glowData.options.blend = ArtifactCore::ParticleBlendPolicy::Additive;
+  glowData.options.billboard = ArtifactCore::ParticleBillboardPolicy::ScreenAligned;
+  glowData.options.depthTest = false;
+  glowData.options.depthWrite = false;
+  ArtifactCore::ParticleVertex glowVertex;
+  glowVertex.px = pos.x();
+  glowVertex.py = pos.y();
+  glowVertex.pz = pos.z();
+  glowVertex.ppx = glowVertex.px;
+  glowVertex.ppy = glowVertex.py;
+  glowVertex.ppz = glowVertex.pz;
+  glowVertex.vx = 0.0f;
+  glowVertex.vy = 0.0f;
+  glowVertex.vz = 0.0f;
+  glowVertex.r = lightColor.r();
+  glowVertex.g = lightColor.g();
+  glowVertex.b = lightColor.b();
+  glowVertex.a = glowAlpha;
+  glowVertex.size = glowRadius;
+  glowVertex.stretch = 1.0f;
+  glowVertex.rotation = 0.0f;
+  glowVertex.age = 0.0f;
+  glowVertex.lifetime = 1.0f;
+  glowData.particles.push_back(glowVertex);
+  renderer->drawParticles(std::move(glowData));
 }
 
 LightType ArtifactLightLayer::lightType() const { return lightImpl_->type_; }
@@ -876,6 +907,21 @@ void ArtifactLightLayer::setGoboInvert(bool enabled)
                       LayerDirtyReason::PropertyChanged);
 }
 
+QString ArtifactLightLayer::iesProfilePath() const
+{
+  return lightImpl_->iesProfilePath_;
+}
+void ArtifactLightLayer::setIesProfilePath(const QString& path)
+{
+  const QString trimmedPath = path.trimmed();
+  lightImpl_->iesProfilePath_ = trimmedPath.isEmpty()
+      ? QString{}
+      : QDir::cleanPath(trimmedPath);
+  syncLightPropertyCache(QStringLiteral("Light/IES Profile"));
+  notifyLayerMutation(this, LayerDirtyFlag::Property,
+                      LayerDirtyReason::PropertyChanged);
+}
+
 ArtifactCore::Units::Pixels ArtifactLightLayer::shadowRadius() const {
   return ArtifactCore::Units::Pixels{static_cast<float>(animatedDouble(
       QStringLiteral("Light/Shadow Radius"),
@@ -971,6 +1017,115 @@ void ArtifactLightLayer::setExcludedLayerIdsText(const QString& ids)
   syncLightPropertyCache(QStringLiteral("Light Linking/Exclude Layer IDs"));
   notifyLayerMutation(this, LayerDirtyFlag::Property,
                       LayerDirtyReason::PropertyChanged);
+}
+
+ArtifactCore::Light ArtifactLightLayer::toSceneLight() const
+{
+  ArtifactCore::Light light;
+  switch (lightImpl_->type_) {
+  case LightType::Point:
+    light.setType(ArtifactCore::LightType::Point);
+    break;
+  case LightType::Spot:
+    light.setType(ArtifactCore::LightType::Spot);
+    break;
+  case LightType::Parallel:
+    light.setType(ArtifactCore::LightType::Directional);
+    break;
+  case LightType::Ambient:
+    light.setType(ArtifactCore::LightType::Ambient);
+    break;
+  case LightType::Area:
+    light.setType(ArtifactCore::LightType::Area);
+    break;
+  }
+
+  const auto lightColor = color();
+  light.setColor(ArtifactCore::float3<float>{
+      lightColor.r(), lightColor.g(), lightColor.b()});
+  light.setIntensity(std::max(0.0f, intensity().value / 100.0f));
+
+  const QMatrix4x4 globalMat = getGlobalTransform4x4();
+  const QVector3D position = globalMat.map(QVector3D(0.0f, 0.0f, 0.0f));
+  QVector3D direction = globalMat.mapVector(QVector3D(0.0f, 0.0f, 1.0f));
+  if (direction.lengthSquared() <= 0.000001f) {
+    direction = QVector3D(0.0f, 0.0f, 1.0f);
+  } else {
+    direction.normalize();
+  }
+  light.setPosition(
+      ArtifactCore::Coordinates::worldPoint3FromQVector3D(position));
+  light.setDirection(
+      ArtifactCore::Coordinates::worldVectorFromQVector3D(direction));
+
+  if (lightImpl_->type_ == LightType::Point) {
+    light.setRange(range());
+  }
+  if (lightImpl_->type_ == LightType::Spot) {
+    // coneLength is the single authored reach for a Spot; it drives both the
+    // shading attenuation and the shadow frustum.
+    light.setRange(coneLength());
+    const auto outerHalfAngle = coneAngle() * 0.5f;
+    const ArtifactCore::Units::Degrees innerHalfAngle{
+        std::max(0.0f, (coneAngle() - coneFeather()).value) * 0.5f};
+    light.setCutoff(innerHalfAngle, outerHalfAngle);
+    light.setGoboTexturePath(goboTexturePath().toStdString());
+    light.setGoboIntensity(goboIntensity());
+    light.setGoboRotation(goboRotation());
+    light.setGoboInvert(goboInvert());
+    light.setIesProfilePath(iesProfilePath().toStdString());
+  }
+  if (lightImpl_->type_ == LightType::Area) {
+    // Area falloff is owned by the shader's areaScale/distance^2 term; adding
+    // Range on top would apply a second inverse-square. Range only bounds the
+    // gizmo here. A Disk is authored square because the shader derives its
+    // luminous area from AreaSize.x.
+    const auto width = areaWidth();
+    const auto height = areaHeight();
+    if (areaShape() == AreaLightShape::Disk) {
+      const float diskExtent = std::max(width.value, height.value);
+      light.setAreaSize(ArtifactCore::Units::Pixels{diskExtent},
+                        ArtifactCore::Units::Pixels{diskExtent});
+    } else {
+      light.setAreaSize(width, height);
+    }
+    light.setAreaShape(static_cast<int>(areaShape()));
+  }
+
+  // UI radius 0..20 maps to Core softness 0..2 (MeshRenderer's 3x3 PCF path).
+  light.setCastsShadows(castsShadows());
+  light.setShadowSoftness(shadowRadius().value / 10.0f);
+  return light;
+}
+
+bool ArtifactLightLayer::affectsLayer(
+    const ArtifactAbstractLayer* targetLayer) const
+{
+  if (!targetLayer) {
+    return false;
+  }
+  // Link-mode list ids are compared against the layer's stable id, exactly as
+  // the Timeline quick-link actions store them.
+  const auto parseIds = [](const QString& text) {
+    QSet<QString> ids;
+    for (const auto& token : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+      const QString id = token.trimmed();
+      if (!id.isEmpty()) {
+        ids.insert(id);
+      }
+    }
+    return ids;
+  };
+  const QString targetId = targetLayer->id().toString();
+  switch (lightImpl_->linkMode_) {
+  case LightLinkMode::All:
+    return true;
+  case LightLinkMode::IncludeOnly:
+    return parseIds(lightImpl_->linkedLayerIdsText_).contains(targetId);
+  case LightLinkMode::ExcludeList:
+    return !parseIds(lightImpl_->excludedLayerIdsText_).contains(targetId);
+  }
+  return true;
 }
 
 const std::vector<QString>& ArtifactLightLayer::animatablePropertyPaths()
@@ -1130,6 +1285,14 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactLightLayer::getLayerPropertyGro
         QStringLiteral("Light/GOBO Invert"), ArtifactCore::PropertyType::Boolean,
         lightImpl_->goboInvert_, -132);
     lightOptions.addProperty(goboInvertProp);
+
+    auto iesProfileProp = persistentLayerProperty(
+        QStringLiteral("Light/IES Profile"), ArtifactCore::PropertyType::String,
+        lightImpl_->iesProfilePath_, -131);
+    iesProfileProp->setTooltip(QStringLiteral("IES LM-63 photometric profile (.ies) for this Spot light. Modulates the cone falloff; missing or unparsable files fall back to the analytic cone."));
+    iesProfileProp->setInlineHelp(QStringLiteral("Spot-only photometric distribution."));
+    iesProfileProp->setWhatsThis(QStringLiteral("IES photometric distribution file for this Spot light.\nThe profile modulates light intensity by vertical/horizontal angle, replacing the plain cone falloff inside the cone.\nEmpty or missing file keeps the analytic cone; re-link the path to re-enable."));
+    lightOptions.addProperty(iesProfileProp);
     }
 
     auto shadowProp = persistentLayerProperty(
@@ -1263,6 +1426,9 @@ bool ArtifactLightLayer::setLayerPropertyValue(const QString& propertyPath, cons
         return true;
     } else if (propertyPath == "Light/GOBO Invert") {
         setGoboInvert(value.toBool());
+        return true;
+    } else if (propertyPath == "Light/IES Profile") {
+        setIesProfilePath(value.toString());
         return true;
     } else if (propertyPath == "Light/Shadows") {
         setCastsShadows(value.toBool());

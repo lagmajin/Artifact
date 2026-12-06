@@ -12,19 +12,152 @@
   },
   "app": {
     "name": "Artifact",
-    "ready": "Ready",
-    "modified": "Modified"
+    "ready": "Pronto",
+    "modified": "Modificado"
   },
   "menu": {
     "file": {
-      "label": "File",
-      "new_project": "New Project",
-      "open_project": "Open Project",
-      "save_project": "Save Project",
-      "save_as": "Save As...",
-      "import": "Import...",
-      "export": "Export...",
-      "quit": "Quit"
+      "label": "Arquivo",
+      "new_project": "Novo Projeto",
+      "open_project": "Abrir Projeto",
+      "save_project": "Salvar Projeto",
+      "save_as": "Salvar Como...",
+      "close_project": "Fechar Projeto",
+      "import": "Importar...",
+      "reveal_folder": "Abrir Pasta do Projeto",
+      "export_fonts": "Exportar Relatório de Uso de Fontes...",
+      "restart": "Reiniciar",
+      "recent_projects": "Projetos Recentes",
+      "export": "Exportar...",
+      "quit": "Sair",
+      "open_project_accel": "Abrir Projeto (&O)...",
+      "save_numbered_accel": "Salvar Cópia Numerada (&V)",
+      "save_numbered": {
+        "tooltip": "Salvar o projeto atual como cópia numerada. O projeto atual não será alterado."
+      },
+      "restore_backup": "Restaurar Backup Mais Recente",
+      "new_project_accel": "Novo Projeto (&N)...",
+      "import_accel": "Importar (&I)...",
+      "import_title": "Importar",
+      "import_otio": "Importar OpenTimelineIO...",
+      "import_psd": "Importar Camadas PSD...",
+      "import_otio_title": "Importar OpenTimelineIO",
+      "export_title": "Exportar",
+      "export_game_ui": "Exportar Composição como Interface de Jogo...",
+      "export_otio": "Exportar OpenTimelineIO...",
+      "export_otio_title": "Exportar OpenTimelineIO",
+      "export_manifest": "Exportar Manifesto de Arquivos Externos...",
+      "export_current_frame": "Exportar Quadro Atual...",
+      "export_current_frame_title": "Exportar Quadro Atual",
+      "export_work_area": "Exportar Área de Trabalho...",
+      "export_package": "Empacotar Projeto...",
+      "export_fonts_accel": "Exportar Relatório de Uso de Fontes...",
+      "reveal_folder_title": "Abrir Pasta do Projeto",
+      "label_accel": "Arquivo (&F)",
+      "recent_projects_title": "Projetos Recentes",
+      "quit_accel": "Sair (&Q)",
+      "restart_title": "Reiniciar",
+      "close_project_title": "Fechar Projeto",
+      "save_project_accel": "Salvar (&S)"
+    },
+    "edit": {
+      "label": "Editar",
+      "undo": "Desfazer",
+      "redo": "Refazer",
+      "cut": "Recortar",
+      "copy": "Copiar",
+      "paste": "Colar",
+      "delete": "Excluir",
+      "select_all": "Selecionar Tudo",
+      "duplicate": "Duplicar",
+      "split_layer": "Dividir Camada",
+      "trim_in": "Aparar entrada no tempo atual",
+      "trim_out": "Aparar saída no tempo atual",
+      "select_none": "Desmarcar",
+      "invert_selection": "Inverter Seleção",
+      "select_same_type": "Selecionar Mesmo Tipo",
+      "find": "Localizar...",
+      "undo_history": "Histórico de Desfazer...",
+      "preferences": "Preferências",
+      "select_group": "Selecionar",
+      "undo_label": "Desfazer: %1 (&U)",
+      "undo_accel": "Desfazer (&U)",
+      "redo_label": "Refazer: %1 (&R)",
+      "redo_accel": "Refazer (&R)",
+      "paste_label": "Colar (&P): %1",
+      "paste_accel": "Colar (&P)"
+    },
+    "composition": {
+      "label": "Composição",
+      "new_composition": "Nova Composição",
+      "composition_settings": "Configurações da Composição",
+      "new_composition_accel": "Nova Composição (&C)...",
+      "new_composition_n": "Nova Composição (&N)...",
+      "create_from_preset": "Criar a partir da Predefinição (&P)",
+      "duplicate": "Duplicar Composição (&D)",
+      "rename": "Renomear (&R)...",
+      "delete": "Excluir Composição (&X)...",
+      "settings": "Configurações (&S)...",
+      "background_color": "Cor de Fundo (&B)...",
+      "send_to_main": "Enviar para o Projeto Principal (&T)...",
+      "add_to_render_queue": "Adicionar à Fila de Renderização (&Q)",
+      "add_current_frame": "Adicionar Quadro Atual à Fila de Renderização",
+      "add_work_area": "Adicionar Área de Trabalho à Fila de Renderização",
+      "add_selected_layers": "Adicionar Apenas as Camadas Selecionadas à Fila de Renderização",
+      "render_selected_current_frame": "Renderizar Camadas Selecionadas Somente para o Quadro Atual",
+      "render_selected_work_area": "Renderizar Camadas Selecionadas Somente para a Área de Trabalho",
+      "open_advanced_render_settings": "Abrir Configurações Avançadas de Renderização…",
+      "render_queue_add": "Adicionar à Fila de Renderização"
+    },
+    "time": {
+      "label": "Tempo",
+      "play": "Reproduzir",
+      "stop": "Parar",
+      "pause": "Pausar",
+      "step_backward": "Retroceder Um Quadro",
+      "step_forward": "Avançar Um Quadro",
+      "seek_start": "Ir para o Início",
+      "seek_end": "Ir para o Fim",
+      "prev_marker": "Ir para o Marcador Anterior",
+      "next_marker": "Ir para o Próximo Marcador",
+      "set_in_point": "Definir Ponto de Entrada na Posição Atual",
+      "set_out_point": "Definir Ponto de Saída na Posição Atual",
+      "clear_in_out": "Limpar Entrada/Saída",
+      "loop": "Reprodução em Loop"
+    },
+    "help": {
+      "label": "Ajuda",
+      "about": "Sobre"
+    },
+    "render": {
+      "label": "Renderizar",
+      "add_to_queue": "Adicionar à Fila de Renderização (&A)",
+      "show_queue": "Mostrar Fila de Renderização (&Q)...",
+      "show_manager": "Mostrar Gerenciador de Renderização (&M)...",
+      "output_settings": "Configurações de Saída de Renderização (&S)...",
+      "start": "Iniciar / Retomar Renderização (&S)",
+      "pause": "Pausar Renderização",
+      "clear_all": "Limpar Todos os Trabalhos (&C)",
+      "cancel_all": "Cancelar Todos os Trabalhos",
+      "add_all_compositions": "Adicionar Todas as Composições à Fila (&A)"
+    },
+    "option": {
+      "preferences": "Preferências (&P)...",
+      "safe_mode": "Modo Seguro",
+      "reset_menu_font": "Redefinir Fonte do Menu para o Padrão",
+      "reset_dock_font": "Redefinir Fonte dos Painéis para o Padrão",
+      "open_app_data": "Abrir Pasta de Dados do Aplicativo"
+    },
+    "effect": {
+      "label": "Efeito",
+      "controls": "Controles de Efeitos",
+      "remove_all": "Remover Todos os Efeitos da Camada Selecionada"
+    },
+    "script": {
+      "label": "Script"
+    },
+    "options": {
+      "label": "Opções"
     },
     "layer": {
       "new_mpm_sand": "Simulação de areia MPM (2D)",
@@ -91,5 +224,128 @@
     "menu_trans_sources_title": "Fontes da transição",
     "menu_trans_source_a": "Fonte A",
     "menu_trans_source_b": "Fonte B"
+  },
+  "dialog": {
+    "button": {
+      "yes": "Sim",
+      "no": "Não",
+      "cancel": "Cancelar",
+      "save": "Salvar",
+      "discard": "Descartar",
+      "close": "Fechar"
+    },
+    "save": {
+      "confirm_title": "Salvar Alterações",
+      "changes": "Salvar alterações em %1?",
+      "unsaved_warning": "Alterações não salvas podem ser perdidas.",
+      "error": "Falha ao salvar",
+      "error_detail": "Não foi possível salvar as alterações. Verifique o destino e o estado do projeto.",
+      "error_with_detail": "Não foi possível salvar as alterações: %1",
+      "project_title": "Salvar Projeto",
+      "failed": "Falha ao salvar o projeto: %1"
+    },
+    "export": {
+      "done": "Exportação Concluída",
+      "no_composition": "Falha ao criar a composição para importação.",
+      "no_project": "Não foi possível obter os dados do projeto.",
+      "no_composition_selected": "Nenhuma composição selecionada.",
+      "composition_success": "Composição exportada.",
+      "composition_name": "Nome da composição",
+      "preset": "Predefinição:",
+      "no_project_open": "Nenhum projeto aberto."
+    },
+    "new_project": {
+      "title": "Criar Novo Projeto",
+      "failed": "Falha ao criar o projeto.",
+      "name": "Nome do projeto:",
+      "starter": "Modelo inicial:",
+      "standard_template": "Modelo padrão (configurações do projeto)",
+      "simple": "Novo Projeto"
+    },
+    "open": {
+      "failed": "Falha ao abrir o projeto: %1",
+      "not_found": "Arquivo não encontrado: %1",
+      "title": "Abrir Projeto",
+      "confirm": "Abrir um Projeto Diferente",
+      "simple": "Abrir Projeto"
+    },
+    "new_composition": {
+      "title": "Nova Composição",
+      "confirm": "Criar uma nova composição?\nAs composições existentes não serão alteradas.",
+      "success": "Nova composição criada.\nCamadas: %1"
+    },
+    "quit": {
+      "title": "Sair"
+    },
+    "save_as": {
+      "title": "Salvar Como"
+    },
+    "warning": {
+      "prefix": "\n\nAviso:\n"
+    },
+    "find": {
+      "title": "Localizar",
+      "layer_name_prompt": "Digite parte do nome de uma camada:"
+    },
+    "app_data": {
+      "title": "Dados do Aplicativo",
+      "open_failed": "Não foi possível abrir a pasta de dados do aplicativo."
+    },
+    "recent_projects": {
+      "empty": "Nenhum",
+      "open": "Abrir Projeto Recente"
+    }
+  },
+  "status": {
+    "zoom": "Zoom: {0} %",
+    "position": "Posição: {0}, {1}",
+    "frame": "Quadro: {0}",
+    "fps": "FPS: {0}",
+    "memory": "RAM: {0} MB",
+    "project": "Projeto: {0}",
+    "drops": "Quadros Perdidos: {0}",
+    "timeline_debug": "[Linha do Tempo: {0}]",
+    "waiting": "Aguardando",
+    "playhead": "Cabeçote de Reprodução: {0}",
+    "playhead_seek": "Cabeçote de Reprodução: {0} (Busca)",
+    "playhead_scrub": "Cabeçote de Reprodução: {0} (Arrastando)",
+    "layer_info_resize": "Camada: {0} | Início: {1} | Duração: {2} (Redimensionando)",
+    "layer_info_move": "Camada: {0} | Início: {1} (Movendo)",
+    "added_to_queue": "Adicionado à fila no formato {0}:"
+  },
+  "file_dialog": {
+    "image_filter": "Imagens (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;Todos os Arquivos (*.*)",
+    "media_filter": "Arquivos de Mídia (*.mp4 *.mov *.mkv *.avi *.webm *.mp3 *.wav *.flac *.aac *.m4a *.ogg);;Todos os Arquivos (*.*)"
+  },
+  "viewer": {
+    "fps_na": "FPS: N/D",
+    "mem_na": "Memória: N/D",
+    "comp1": "Comp1"
+  },
+  "import": {
+    "group": {
+      "sequence": "Sequência",
+      "still_images": "Imagens Estáticas (sem sequência)",
+      "video": "Vídeo",
+      "audio": "Áudio",
+      "other": "Outros"
+    },
+    "other_files_suffix": "%1 e outros"
+  },
+  "project_view": {
+    "empty": {
+      "project_open_title": "Nenhum projeto aberto",
+      "project_items_title": "Nenhum item de projeto para mostrar",
+      "project_open_hint": "Abra um projeto para começar ou crie uma composição na barra de ações.",
+      "project_items_hint": "Ajuste a pesquisa ou os filtros, ou importe recursos e crie uma composição.",
+      "nothing_selected_title": "Nada selecionado",
+      "select_item_hint": "Selecione um item do projeto para ver seus detalhes e ações.",
+      "inspect_items_hint": "Abra um projeto para ver seus itens.",
+      "select_details_hint": "Selecione um item para ver detalhes",
+      "inspect_details_hint": "Abra um projeto para ver detalhes",
+      "project_title": "Projeto",
+      "thumbnail_preview": "PRÉ-VISUALIZAÇÃO",
+      "thumbnail_no_project": "SEM PROJETO"
+    }
   }
 }

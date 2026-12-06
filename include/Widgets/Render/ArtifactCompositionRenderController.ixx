@@ -19,6 +19,15 @@ module;
 #include <QStringList>
 #include <QJsonObject>
 
+namespace Artifact {
+class ArtifactPointTrackerGizmo;
+struct PieMenuModel;
+}
+
+namespace ArtifactCore {
+enum class ViewOrientationHotspot;
+}
+
 export module Artifact.Widgets.CompositionRenderController;
 
 import Color.Float;
@@ -28,27 +37,22 @@ import Artifact.Layer.Abstract;
 import Artifact.Layer.Image;
 import Artifact.Render.IRenderer;
 import Artifact.Render.Context;
-import Artifact.Render.FrameCache;
-import Artifact.Widgets.Render.ViewportScaleOverlay;
 import Artifact.Grid.System;
+import Artifact.LOD.Manager;
 import Frame.Debug;
 import Artifact.Service.Project;
 import Artifact.Render.Queue.Service;
 import Artifact.Preview.Pipeline;
-import Artifact.Widgets.Gizmo3D;
 import Artifact.Layers.Model3D;
+import Artifact.Widgets.Gizmo3D;
 import Math.Vec;
-import Artifact.Widgets.PieMenu;
 import Geometry.CameraGuide;
 import Utils.Id;
-import Artifact.LOD.Manager;
 import Artifact.Widgets.TransformGizmo;
-import Artifact.Widgets.PointTrackerGizmo;
-import UI.View.Orientation.Navigator;
 
 namespace Artifact {
 
-enum class CompositionBackgroundMode;
+export enum class CompositionBackgroundMode;
 
 namespace CompositionFrameDebugPreview {
 QString previewPixelStats(const QImage& source);
@@ -131,6 +135,46 @@ enum class CompositionViewportPresentationLayout {
   SelectedLayers,
   Always,
   Never,
+ };
+
+ // Refining status: after a viewport interaction ends, the bounded
+ // tile refinement continues in the background while the preview
+ // returns to full quality. Idle = nothing pending; Refining = tiles
+ // are still being consumed; Completed = refinement finished and the
+ // duration flash is still being shown. Viewport-only display state;
+ // never persisted to composition data or the Render Queue.
+ enum class CompositionRefiningState {
+  Idle,
+  Refining,
+  Completed,
+ };
+
+ // Pure value tracker behind CompositionRefiningState. The controller
+ // feeds it tile counts and elapsed times; it owns the state machine
+ // so the transitions are unit-testable without a renderer. Elapsed
+ // times are milliseconds since the matching begin() call, supplied
+ // by the caller (the controller's QElapsedTimer).
+ class CompositionRefiningTracker {
+ public:
+  static constexpr int kFlashDurationMs = 2000;
+
+  void begin();
+  void cancel();
+  void accumulate(int scheduledTiles, int deferredTiles);
+  void complete(qint64 elapsedMs);
+  void expireIfNeeded(qint64 elapsedMs);
+
+  CompositionRefiningState state() const;
+  int progressPercent() const;
+  qint64 durationMs(qint64 elapsedMs) const;
+
+ private:
+  CompositionRefiningState state_ = CompositionRefiningState::Idle;
+  int tilesDone_ = 0;
+  int tilesTotal_ = 0;
+  int percent_ = 0;
+  qint64 durationMs_ = 0;
+  qint64 completedAtMs_ = 0;
  };
 
  // P0-4: per-viewport visibility mask for layer categories. Independent
@@ -481,6 +525,15 @@ float ghostedContextOpacity() const;
 // persisted (follows the aspect-mask precedent).
 void setShapeContourVisibilityMode(CompositionShapeContourVisibilityMode mode);
 CompositionShapeContourVisibilityMode shapeContourVisibilityMode() const;
+// Refining status display state. `refiningProgressPercent` returns the
+// consumed-tile percentage while Refining (-1 while the total is not
+// yet known), 100 while Completed, and 0 while Idle.
+// `refiningDurationMs` returns the elapsed refinement time while
+// Refining and the total duration while Completed.
+CompositionRefiningState refiningState() const;
+int refiningProgressPercent() const;
+qint64 refiningDurationMs() const;
+void expireRefiningFlashIfNeeded();
 // P1-4: viewport-wide shading mode for 3D mesh layers. Viewport-only
 // override; the layer's serialized render mode and the Render Queue output
 // are never modified.
@@ -902,7 +955,7 @@ void clearRigPoseSlots();
    std::string materialGraphJsonOfSelectedLayer() const;
 
 TransformGizmo* gizmo() const;
- class Artifact3DGizmo* gizmo3D() const;
+ Artifact3DGizmo* gizmo3D() const;
  bool isTransformGizmoHovered(
      ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos) const;
  // True while any interactable gizmo (2D transform, 3D frame, 2D text, 2D

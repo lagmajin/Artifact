@@ -66,14 +66,10 @@ import Artifact.Widgets.RenderQueuePresentation;
 import Artifact.Event.Effects.Types;
 import Event.Bus;
 import Artifact.Render.Queue.Service;
-import Artifact.Render.Batch;
 import Artifact.Render.Queue.Presets;
-import Artifact.Service.Project;
-import Artifact.Layers.Selection.Manager;
 import Artifact.Widget.Dialog.RenderOutputSetting;
 import Artifact.Widgets.RenderQueuePresetSelector;
 import Core.FastSettingsStore;
-import Artifact.Widgets.AppDialogs;
 import Utils.Path;
 import Utils.ExplorerUtils;
 import Settings.Accessibility;
@@ -1983,25 +1979,13 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     if (!impl_ || !impl_->service) {
       return;
     }
-    auto* selectionManager = ArtifactLayerSelectionManager::instance();
-    if (!selectionManager) {
-      return;
-    }
-    const auto selectedLayers = selectionManager->selectedLayersInOrder();
-    if (selectedLayers.isEmpty()) {
+    const QStringList whitelist =
+        RenderQueueManagerSupport::selectedLayerIdsInOrder();
+    if (whitelist.isEmpty()) {
       return;
     }
     const int index = impl_->selectedSourceIndex();
     if (index < 0 || index >= impl_->service->jobCount()) {
-      return;
-    }
-    QStringList whitelist;
-    for (const auto& layer : selectedLayers) {
-      if (layer) {
-        whitelist.append(layer->id().toString());
-      }
-    }
-    if (whitelist.isEmpty()) {
       return;
     }
     QVariantMap settings = impl_->service->jobSelectiveSettingsAt(index);
@@ -2020,12 +2004,9 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     if (!impl_ || !impl_->service) {
       return;
     }
-    auto* selectionManager = ArtifactLayerSelectionManager::instance();
-    if (!selectionManager) {
-      return;
-    }
-    const auto selectedLayers = selectionManager->selectedLayersInOrder();
-    if (selectedLayers.isEmpty()) {
+    const QStringList selectedLayerIds =
+        RenderQueueManagerSupport::selectedLayerIdsInOrder();
+    if (selectedLayerIds.isEmpty()) {
       return;
     }
     const int index = impl_->selectedSourceIndex();
@@ -2035,12 +2016,9 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     QVariantMap settings = impl_->service->jobSelectiveSettingsAt(index);
     QStringList blacklist = settings.value(QStringLiteral("layerBlacklist"))
                                 .toStringList();
-    for (const auto& layer : selectedLayers) {
-      if (layer) {
-        const QString id = layer->id().toString();
-        if (!blacklist.contains(id)) {
-          blacklist.append(id);
-        }
+    for (const QString& id : selectedLayerIds) {
+      if (!blacklist.contains(id)) {
+        blacklist.append(id);
       }
     }
     if (blacklist.isEmpty()) {
@@ -2356,6 +2334,10 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
       dialog.setEstimatedFrameCount(endFrame > startFrame ? endFrame - startFrame : 0);
     }
     dialog.setBitrateKbps(bitrateKbps);
+    dialog.setRateControlMode(
+        impl_->service->jobRateControlModeAt(index) == ArtifactRenderJob::RateControlMode::Bitrate
+            ? QStringLiteral("bitrate") : QStringLiteral("crf"));
+    dialog.setCrf(impl_->service->jobCrfAt(index));
     dialog.setIncludeAudio(impl_->service->jobIntegratedRenderEnabledAt(index));
     dialog.setMultiChannelEnabled(impl_->service->jobMultiChannelEnabledAt(index));
     dialog.setMultiChannelChannels(impl_->service->jobMultiChannelChannelsAt(index));
@@ -2385,6 +2367,12 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
           dialog.frameRate(),
           dialog.bitrateKbps());
       impl_->service->setJobEncoderBackendAt(index, dialog.encoderBackend());
+      impl_->service->setJobRateControlModeAt(
+          index,
+          dialog.rateControlMode() == QStringLiteral("bitrate")
+              ? ArtifactRenderJob::RateControlMode::Bitrate
+              : ArtifactRenderJob::RateControlMode::Crf);
+      impl_->service->setJobCrfAt(index, dialog.crf());
       impl_->service->setJobRenderBackendAt(index, dialog.renderBackend());
       impl_->service->setJobAlphaStateAt(index, dialog.alphaState());
       impl_->service->setJobIntegratedRenderEnabledAt(index, dialog.includeAudio());
@@ -2534,8 +2522,7 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
 
   connect(impl_->addButton, &QPushButton::clicked, this, [this]() {
     if (!impl_->service) return;
-    auto* projectService = ArtifactProjectService::instance();
-    if (!projectService || !projectService->currentComposition().lock()) {
+    if (!RenderQueueManagerSupport::hasActiveComposition()) {
       QMessageBox::information(
           this, QStringLiteral("Render"),
           QStringLiteral("アクティブなコンポジションがありません。"));
@@ -2557,39 +2544,35 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
 
   // Batch actions via ArtifactBatchRenderer
   connect(batchAllBtn, &QPushButton::clicked, this, [this]() {
-    auto* batchRenderer = ArtifactBatchRenderer::instance();
-    if (batchRenderer) {
-      const QString outDir = QFileDialog::getExistingDirectory(this,
-          QStringLiteral("Batch Output Directory"),
-          QDir::homePath());
-      if (outDir.isEmpty()) return;
-      const int count = batchRenderer->addAllCompositions(outDir);
-      impl_->logUiEvent(QStringLiteral("Batch add all: %1 jobs").arg(count));
-      impl_->syncJobsFromService();
-      impl_->postQueueChanged(QStringLiteral("batch-all"));
-    }
+    if (!RenderQueueManagerSupport::batchRendererAvailable()) return;
+    const QString outDir = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("Batch Output Directory"), QDir::homePath());
+    if (outDir.isEmpty()) return;
+    const int count = RenderQueueManagerSupport::addAllCompositions(outDir);
+    impl_->logUiEvent(QStringLiteral("Batch add all: %1 jobs").arg(count));
+    impl_->syncJobsFromService();
+    impl_->postQueueChanged(QStringLiteral("batch-all"));
   });
 
   connect(batchTmplBtn, &QPushButton::clicked, this, [this]() {
-    auto* batchRenderer = ArtifactBatchRenderer::instance();
-    if (!batchRenderer) return;
-    const auto templates = batchRenderer->availableTemplates();
-    if (templates.isEmpty()) {
-      // Create a default template on first use
-      BatchTemplate tmpl = batchRenderer->defaultTemplate();
-      tmpl.outputDirectory = QFileDialog::getExistingDirectory(this,
-          QStringLiteral("Select Output Directory"), QDir::homePath());
-      if (tmpl.outputDirectory.isEmpty()) return;
-      batchRenderer->saveTemplate(tmpl);
-      const int count = batchRenderer->addAllCompositions(
-          tmpl.outputDirectory, tmpl.fileNamePattern);
-      impl_->logUiEvent(QStringLiteral("Batch default template: %1 jobs").arg(count));
+    if (!RenderQueueManagerSupport::batchRendererAvailable()) return;
+    QString outputDirectory;
+    if (!RenderQueueManagerSupport::hasBatchTemplates()) {
+      outputDirectory = QFileDialog::getExistingDirectory(
+          this, QStringLiteral("Select Output Directory"), QDir::homePath());
+      if (outputDirectory.isEmpty()) return;
+    }
+    const auto result =
+        RenderQueueManagerSupport::addUsingBatchTemplate(outputDirectory);
+    if (!result.rendererAvailable) return;
+    if (result.usedNamedTemplate) {
+      impl_->logUiEvent(
+          QStringLiteral("Batch template '%1': %2 jobs")
+              .arg(result.templateName)
+              .arg(result.jobCount));
     } else {
-      // Pick first template for now
-      const auto& tmpl = templates.first();
-      const int count = batchRenderer->addAllCompositions(
-          tmpl.outputDirectory, tmpl.fileNamePattern);
-      impl_->logUiEvent(QStringLiteral("Batch template '%1': %2 jobs").arg(tmpl.name).arg(count));
+      impl_->logUiEvent(
+          QStringLiteral("Batch default template: %1 jobs").arg(result.jobCount));
     }
     impl_->syncJobsFromService();
     impl_->postQueueChanged(QStringLiteral("batch-template"));
@@ -2646,6 +2629,9 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
         impl_->service->jobEncoderBackendAt(sourceIndex);
     const QString renderBackend =
         impl_->service->jobRenderBackendAt(sourceIndex);
+    const auto rateControlMode =
+        impl_->service->jobRateControlModeAt(sourceIndex);
+    const int crf = impl_->service->jobCrfAt(sourceIndex);
 
     int applied = 0;
     for (int row = 0; row < impl_->jobListWidget->count(); ++row) {
@@ -2660,6 +2646,8 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
           targetIndex, outputFormat, codec, codecProfile, width, height, fps,
           bitrateKbps);
       impl_->service->setJobEncoderBackendAt(targetIndex, encoderBackend);
+      impl_->service->setJobRateControlModeAt(targetIndex, rateControlMode);
+      impl_->service->setJobCrfAt(targetIndex, crf);
       impl_->service->setJobRenderBackendAt(targetIndex, renderBackend);
       ++applied;
     }

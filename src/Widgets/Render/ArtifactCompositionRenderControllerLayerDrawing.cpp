@@ -67,7 +67,6 @@ import Artifact.Layer.Light;
 import Artifact.Layer.MpmSand2D;
 import Artifact.Layer.ParametricComposition;
 import Artifact.Layer.Shape;
-import Artifact.Layer.Solid2D;
 import Artifact.Layer.Svg;
 import Artifact.Layer.Text;
 import Artifact.Layer.Video;
@@ -129,13 +128,6 @@ bool solid3DCardColor(ArtifactAbstractLayer* layer, FloatColor& color) {
     return false;
   }
 
-  if (auto* solid2D = dynamic_cast<ArtifactSolid2DLayer*>(layer)) {
-    if (solid2D->fillType() != ArtifactSolidFillType::Solid) {
-      return false;
-    }
-    color = solid2D->color();
-    return true;
-  }
   if (auto* solidImage = dynamic_cast<ArtifactSolidImageLayer*>(layer)) {
     if (solidImage->fillType() != ArtifactSolidFillType::Solid) {
       return false;
@@ -263,146 +255,15 @@ ArtifactCore::Light makeSceneLightFromLayer(const ArtifactLightLayer* layer,
 
 {
 
-  ArtifactCore::Light light;
+  // The renderer-neutral conversion lives on the layer so the viewport and
 
-  if (!layer) {
+  // the offline Render Queue produce identical light values. `time` stays in
 
-    return light;
+  // the signature for existing call sites; animated values read currentFrame().
 
-  }
+  static_cast<void>(time);
 
-
-
-  switch (layer->lightType()) {
-
-  case LightType::Point:
-
-    light.setType(ArtifactCore::LightType::Point);
-
-    break;
-
-  case LightType::Spot:
-
-    light.setType(ArtifactCore::LightType::Spot);
-
-    break;
-
-  case LightType::Parallel:
-
-    light.setType(ArtifactCore::LightType::Directional);
-
-    break;
-
-  case LightType::Ambient:
-
-    light.setType(ArtifactCore::LightType::Ambient);
-
-    break;
-
-  case LightType::Area:
-
-    light.setType(ArtifactCore::LightType::Area);
-
-    break;
-
-  }
-
-
-
-  const auto color = layer->color();
-
-  const float intensity =
-      std::max(0.0f, layer->intensity().value / 100.0f);
-
-  light.setColor(ArtifactCore::float3<float>{color.r(), color.g(), color.b()});
-
-  light.setIntensity(intensity);
-
-
-
-  const QMatrix4x4 globalMat = layer->getGlobalTransform4x4();
-
-  const QVector3D position = globalMat.map(QVector3D(0.0f, 0.0f, 0.0f));
-
-  QVector3D direction = globalMat.mapVector(QVector3D(0.0f, 0.0f, 1.0f));
-
-  if (direction.lengthSquared() <= 0.000001f) {
-
-    direction = QVector3D(0.0f, 0.0f, 1.0f);
-
-  } else {
-
-    direction.normalize();
-
-  }
-
-
-
-  light.setPosition(
-      ArtifactCore::Coordinates::worldPoint3FromQVector3D(position));
-
-  light.setDirection(
-      ArtifactCore::Coordinates::worldVectorFromQVector3D(direction));
-
-
-
-  if (layer->lightType() == LightType::Point) {
-
-    light.setRange(layer->range());
-
-  }
-
-  if (layer->lightType() == LightType::Spot) {
-
-    light.setRange(layer->coneLength());
-
-    const auto outerHalfAngle = layer->coneAngle() * 0.5f;
-    const ArtifactCore::Units::Degrees innerHalfAngle{
-        std::max(0.0f,
-                 (layer->coneAngle() - layer->coneFeather()).value) * 0.5f};
-
-    light.setCutoff(innerHalfAngle, outerHalfAngle);
-    light.setGoboTexturePath(layer->goboTexturePath().toStdString());
-    light.setGoboIntensity(layer->goboIntensity());
-    light.setGoboRotation(layer->goboRotation());
-    light.setGoboInvert(layer->goboInvert());
-
-  }
-
-  if (layer->lightType() == LightType::Area) {
-
-    // Area falloff is owned entirely by the shader's areaScale/distance^2
-    // term (MeshRenderer PSMain, lightType == 4). Feeding setRange here as
-    // well applied a second inverse-square on top of it, so a far-away point
-    // went black twice as fast and the authored Range stopped meaning
-    // anything. Range now only bounds the gizmo; brightness is area-driven.
-    //
-    // The shader computes a Disk's luminous area from AreaSize.x alone, so a
-    // Disk must be authored square. Passing the same extent on both axes
-    // keeps the reported area correct for any width/height the user dialled
-    // in, instead of silently using the narrower side.
-    const ArtifactCore::Units::Pixels areaWidth = layer->areaWidth();
-    const ArtifactCore::Units::Pixels areaHeight = layer->areaHeight();
-    if (layer->areaShape() == AreaLightShape::Disk) {
-      const float diskExtent = std::max(areaWidth.value, areaHeight.value);
-      light.setAreaSize(ArtifactCore::Units::Pixels{diskExtent},
-                        ArtifactCore::Units::Pixels{diskExtent});
-    } else {
-      light.setAreaSize(areaWidth, areaHeight);
-    }
-    light.setAreaShape(static_cast<int>(layer->areaShape()));
-
-  }
-
-
-  // Shadow contract bridge: the layer owns the UI values (shadowRadius UI
-  // default 10 -> softness 1.0). Core::Light carries them renderer-neutral;
-  // MeshRenderer clamps softness to 0..2 for its 3x3 PCF path.
-  light.setCastsShadows(layer->castsShadows());
-  light.setShadowSoftness(layer->shadowRadius().value / 10.0f);
-
-
-  return light;
+  return layer ? layer->toSceneLight() : ArtifactCore::Light{};
 
 }
 
@@ -454,63 +315,17 @@ void reportSceneLightOverflow(size_t lightCount, size_t maxLights) {
 
 
 
-QSet<QString> parseLightLinkIdSet(const QString& text)
-
-{
-
-  QSet<QString> ids;
-
-  for (const auto& token : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-
-    const QString id = token.trimmed();
-
-    if (!id.isEmpty()) {
-
-      ids.insert(id);
-
-    }
-
-  }
-
-  return ids;
-
-}
-
-
-
 bool lightAppliesToLayer(const ArtifactLightLayer* light,
 
                          const ArtifactAbstractLayer* targetLayer)
 
 {
 
-  if (!light || !targetLayer) {
+  // Link-mode parsing lives on the layer so the viewport and offline paths
 
-    return false;
+  // cannot drift.
 
-  }
-
-
-
-  const QString targetId = targetLayer->id().toString();
-
-  switch (light->lightLinkMode()) {
-
-  case LightLinkMode::All:
-
-    return true;
-
-  case LightLinkMode::IncludeOnly:
-
-    return parseLightLinkIdSet(light->linkedLayerIdsText()).contains(targetId);
-
-  case LightLinkMode::ExcludeList:
-
-    return !parseLightLinkIdSet(light->excludedLayerIdsText()).contains(targetId);
-
-  }
-
-  return true;
+  return light && light->affectsLayer(targetLayer);
 
 }
 
@@ -658,38 +473,6 @@ QString buildLayerSurfaceCacheKey(ArtifactAbstractLayer *layer,
     return target && target->hasCachedAnimatedPropertiesWithPrefix(
                          QStringLiteral("solid.gradient"));
   };
-
-  if (auto *solid2D = dynamic_cast<ArtifactSolid2DLayer *>(layer)) {
-    const QRectF bounds = solid2D->localBounds();
-    key += QStringLiteral(
-               "|solid2D|color=%1|fill=%2|g0=%3|g1=%4|ang=%5|rev=%6|cx=%7|cy=%8|scale=%9|off=%10|bounds=%11x%12")
-               .arg(rgbaKey(solid2D->color().r(), solid2D->color().g(),
-                            solid2D->color().b(), solid2D->color().a()))
-               .arg(static_cast<int>(solid2D->fillType()))
-               .arg(rgbaKey(solid2D->gradientStartColor().r(),
-                            solid2D->gradientStartColor().g(),
-                            solid2D->gradientStartColor().b(),
-                            solid2D->gradientStartColor().a()))
-               .arg(rgbaKey(solid2D->gradientEndColor().r(),
-                            solid2D->gradientEndColor().g(),
-                            solid2D->gradientEndColor().b(),
-                            solid2D->gradientEndColor().a()))
-               .arg(solid2D->gradientAngleDegrees(), 0, 'g', 9)
-               .arg(solid2D->gradientReverse() ? 1 : 0)
-               .arg(solid2D->gradientCenterX(), 0, 'g', 9)
-               .arg(solid2D->gradientCenterY(), 0, 'g', 9)
-               .arg(solid2D->gradientScale(), 0, 'g', 9)
-               .arg(solid2D->gradientOffset(), 0, 'g', 9)
-               .arg(bounds.width(), 0, 'g', 17)
-               .arg(bounds.height(), 0, 'g', 17);
-    if (hasAnimatedGradient(solid2D)) {
-      key += QStringLiteral("|gradientFrame=%1:%2:%3")
-                 .arg(frameNumber)
-                 .arg(layerFrame)
-                 .arg(compositionFrame);
-    }
-    return key;
-  }
 
   if (auto *solidImage = dynamic_cast<ArtifactSolidImageLayer *>(layer)) {
     const QRectF bounds = solidImage->localBounds();
@@ -900,10 +683,7 @@ public:
         layer->hasMasks() || layer->hasModifiers() ||
         layerHasEnabledMatteReferences(layer)) return nullptr;
     ArtifactCore::FloatColor color;
-    if (auto* solid = dynamic_cast<ArtifactSolid2DLayer*>(layer)) {
-      if (solid->fillType() != ArtifactSolidFillType::Solid) return nullptr;
-      color = solid->color();
-    } else if (auto* solid = dynamic_cast<ArtifactSolidImageLayer*>(layer)) {
+    if (auto* solid = dynamic_cast<ArtifactSolidImageLayer*>(layer)) {
       if (solid->fillType() != ArtifactSolidFillType::Solid) return nullptr;
       color = solid->color();
     } else {
@@ -2045,83 +1825,6 @@ void drawLayerForCompositionView(
     return true;
 
   };
-
-
-
-  if (auto *solid2D = dynamic_cast<ArtifactSolid2DLayer *>(layer)) {
-
-    const auto color = solid2D->color();
-
-    if (layerHasRasterizerEffectsOrMasks(layer)) {
-      const QSize surfaceSize(
-
-          std::max(1, static_cast<int>(std::ceil(localRect.width()))),
-
-          std::max(1, static_cast<int>(std::ceil(localRect.height()))));
-
-      QImage surface(surfaceSize, QImage::Format_ARGB32_Premultiplied);
-      if (solid2D->fillType() != ArtifactSolidFillType::Solid) {
-        surface = ArtifactSolidGradientUtil::makeSolidGradientImage(
-            surfaceSize,
-            QColor::fromRgbF(solid2D->gradientStartColor().r(), solid2D->gradientStartColor().g(),
-                             solid2D->gradientStartColor().b(), solid2D->gradientStartColor().a()),
-            QColor::fromRgbF(solid2D->gradientEndColor().r(), solid2D->gradientEndColor().g(),
-                             solid2D->gradientEndColor().b(), solid2D->gradientEndColor().a()),
-            static_cast<int>(solid2D->fillType()), solid2D->gradientAngleDegrees(),
-            solid2D->gradientReverse(), solid2D->gradientCenterX(), solid2D->gradientCenterY(),
-            solid2D->gradientScale(), solid2D->gradientOffset());
-      } else {
-        surface.fill(toQColor(color));
-      }
-
-      applySurfaceAndDraw(surface, localRect, true);
-
-    } else {
-
-      const float baseOpacity =
-
-          (opacityOverride >= 0.0f ? opacityOverride : layer->opacity());
-
-      if (solid2D->fillType() != ArtifactSolidFillType::Solid) {
-        drawWithClonerEffect(
-            layer, globalTransform4x4,
-            [&](const QMatrix4x4 &instanceTransform, float instanceWeight) {
-              renderer->drawGradientRectTransformed(
-                  static_cast<float>(localRect.x()), static_cast<float>(localRect.y()),
-                  static_cast<float>(localRect.width()), static_cast<float>(localRect.height()),
-                  instanceTransform, solid2D->gradientStartColor(), solid2D->gradientEndColor(),
-                  static_cast<int>(solid2D->fillType()), solid2D->gradientAngleDegrees(),
-                  solid2D->gradientReverse(), solid2D->gradientCenterX(), solid2D->gradientCenterY(),
-                  solid2D->gradientScale(), solid2D->gradientOffset(), baseOpacity * instanceWeight);
-            });
-        return;
-      }
-
-      drawWithClonerEffect(
-
-          layer, globalTransform4x4,
-
-          [&](const QMatrix4x4 &instanceTransform, float instanceWeight) {
-
-            renderer->drawSolidRectTransformed(
-
-                static_cast<float>(localRect.x()),
-
-                static_cast<float>(localRect.y()),
-
-                static_cast<float>(localRect.width()),
-
-                static_cast<float>(localRect.height()), instanceTransform,
-
-                color, baseOpacity * instanceWeight);
-
-          });
-
-    }
-
-    return;
-
-  }
 
 
 

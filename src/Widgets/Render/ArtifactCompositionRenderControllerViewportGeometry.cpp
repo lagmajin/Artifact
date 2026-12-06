@@ -38,7 +38,6 @@ import Artifact.Layer.Construction;
 import Artifact.Layer.Image;
 import Artifact.Layer.Paint;
 import Artifact.Layer.Shape;
-import Artifact.Layer.Solid2D;
 import Artifact.Layers.Model3D;
 import Artifact.Layers.SolidImage;
 import Artifact.Layers.Selection.Manager;
@@ -286,7 +285,6 @@ bool historicalBoundsSupported(const ArtifactAbstractLayerPtr &layer) {
   return layer && !layer->is3D() && !layer->isLocked() &&
       !layer->isSelectionLocked() && layer->isVisible() &&
       (dynamic_cast<ArtifactImageLayer *>(layer.get()) ||
-       dynamic_cast<ArtifactSolid2DLayer *>(layer.get()) ||
        dynamic_cast<ArtifactSolidImageLayer *>(layer.get()) ||
        dynamic_cast<ArtifactShapeLayer *>(layer.get())) &&
       layer->localBounds().isValid();

@@ -28,7 +28,7 @@ module Artifact.Widgets.SoftwareRenderTest;
 import Artifact.Render.SoftwareCompositor;
 import Layer.Blend;
 import Artifact.Service.Project;
-import Artifact.Application.Manager;
+import Artifact.Composition.Abstract;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Layer.Abstract;
 
@@ -106,8 +106,7 @@ public:
     void refreshContextStatus()
     {
         auto* service = ArtifactProjectService::instance();
-        auto* app = ArtifactApplicationManager::instance();
-        auto* selection = app ? app->layerSelectionManager() : nullptr;
+        auto* selection = ArtifactLayerSelectionManager::instance();
         const auto composition = service ? service->currentComposition().lock()
                                          : ArtifactCompositionPtr{};
         const auto layer = selection ? selection->currentLayer()

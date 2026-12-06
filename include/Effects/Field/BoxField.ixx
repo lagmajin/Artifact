@@ -3,6 +3,7 @@
 export module Artifact.Effect.Field.Box;
 
 import Artifact.Effect.Field;
+import Property.Group;
 
 export namespace Artifact {
 

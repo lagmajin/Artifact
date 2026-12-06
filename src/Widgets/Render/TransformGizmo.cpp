@@ -25,7 +25,6 @@ import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Construction;
 import Artifact.Layer.Shape;
-import Artifact.Layer.Solid2D;
 import Artifact.Layers.SolidImage;
 import Artifact.Layer.Text;
 import Undo.UndoManager;
@@ -3914,8 +3913,6 @@ bool TransformGizmo::handleMouseMove(const QPointF& viewportPos, ArtifactIRender
         shapeLayer->setSize(newWidth, newHeight);
        } else if (const auto solidImageLayer = ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(target)) {
         solidImageLayer->setSize(newWidth, newHeight);
-       } else if (const auto solidLayer = ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(target)) {
-        solidLayer->setSize(newWidth, newHeight);
        } else if (const auto textLayer = ArtifactCore::dynamicPointerCast<ArtifactTextLayer>(target)) {
         textLayer->setMaxWidth(static_cast<float>(newWidth));
         textLayer->setBoxHeight(static_cast<float>(newHeight));

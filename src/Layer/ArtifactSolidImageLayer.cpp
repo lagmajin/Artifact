@@ -355,7 +355,7 @@ ArtifactSolidImageLayer::getLayerPropertyGroups() const {
   // persistentLayerProperty() path re-applies this value on every
   // getLayerPropertyGroups() call (the onion-skin path runs that per frame),
   // and a null seed was rejected by setValue() each time, producing a
-  // per-frame rejection log.  Matches ArtifactSolid2DLayer.
+  // per-frame rejection log.
   auto property = persistentLayerProperty(QStringLiteral("solid.color"),
                                           ArtifactCore::PropertyType::Color,
                                           QColor::fromRgbF(c.r(), c.g(), c.b(), c.a()),

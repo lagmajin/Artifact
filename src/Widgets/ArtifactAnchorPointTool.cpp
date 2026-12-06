@@ -17,7 +17,6 @@ module Artifact.Widgets.AnchorPointTool;
 import Widgets.Utils.CSS;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Layer.Abstract;
-import Artifact.Application.Manager;
 import Time.Rational;
 import Undo.UndoManager;
 
@@ -148,8 +147,7 @@ void ArtifactAnchorPointTool::onApplyToSelected()
 
 void ArtifactAnchorPointTool::applyToCurrentSelection(AnchorPoint anchorPoint)
 {
-    auto* application = ArtifactApplicationManager::instance();
-    auto* selectionManager = application ? application->layerSelectionManager() : nullptr;
+    auto* selectionManager = ArtifactLayerSelectionManager::instance();
     if (!selectionManager) return;
 
     const auto selectedSet = selectionManager->selectedLayers();

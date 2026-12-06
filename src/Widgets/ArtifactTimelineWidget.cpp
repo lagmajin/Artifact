@@ -133,7 +133,8 @@ import Artifact.Layer.Particle;
 import Artifact.Generator.Particle;
 import Artifact.Layer.FormParticle;
 import Artifact.Layer.Shape;
-import Artifact.Layer.Solid2D;
+import Artifact.Layers.SolidImage;
+import Artifact.Layers.GaussianSplat;
 import Artifact.Layer.Svg;
 import Artifact.Layer.Text;
 import Artifact.Layer.Video;
@@ -390,7 +391,8 @@ QColor layerTimelineColor(const ArtifactAbstractLayerPtr& layer)
   if (dynamic_cast<const ArtifactImageLayer*>(raw)) {
     return QColor(84, 163, 255);
   }
-  if (dynamic_cast<const ArtifactSolid2DLayer*>(raw)) {
+  if (dynamic_cast<const ArtifactSolidImageLayer*>(raw) ||
+      dynamic_cast<const ArtifactGaussianSplatLayer*>(raw)) {
     return QColor(255, 145, 86);
   }
   if (dynamic_cast<const ArtifactCameraLayer*>(raw)) {
@@ -7670,8 +7672,14 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
         const int64_t endFrame = std::clamp<int64_t>(
             static_cast<int64_t>(std::llround(event.end * totalFrames)),
             startFrame, totalFrames);
-        comp->setWorkAreaRange(FrameRange(
-            startFrame, std::max<int64_t>(startFrame + 1, endFrame)));
+        if (auto *playback = ArtifactPlaybackService::instance()) {
+          (void)playback->setWorkAreaRange(
+              comp, FrameRange(startFrame,
+                               std::max<int64_t>(startFrame + 1, endFrame)));
+        } else {
+          comp->setWorkAreaRange(FrameRange(
+              startFrame, std::max<int64_t>(startFrame + 1, endFrame)));
+        }
       }));
   auto applyTimelineSeek = [this, scrubBar, painterTrackView](double frame) {
     if (!impl_ || !painterTrackView || !scrubBar) {

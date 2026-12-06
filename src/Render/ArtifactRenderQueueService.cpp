@@ -137,7 +137,6 @@ import Artifact.Layer.Svg;
 import Artifact.Layer.Text;
 import Artifact.Layer.Video;
 import Artifact.Layers.SolidImage;
-import Artifact.Layer.Solid2D;
 import Artifact.Layer.Shape;
 import Artifact.Layer.Particle;
 import Artifact.Layer.FormParticle;
@@ -170,6 +169,10 @@ namespace Artifact
                        QtDebugMsg)
 
     namespace {
+        // Mirrors MeshRenderer::Impl::MaxSceneLights. The offline pass reports
+        // the drop once instead of letting extra lights vanish silently.
+        constexpr std::size_t kQueueMaxSceneLights = 8;
+
         FootageItem* findProjectRenderInput(const ArtifactCore::Id& projectItemId) {
             if (projectItemId.isNil()) return {};
             auto project = ArtifactProjectManager::getInstance().getCurrentProjectSharedPtr();
@@ -307,6 +310,17 @@ namespace Artifact
                 ? QStringLiteral("render")
                 : info.completeBaseName();
             return info.dir().filePath(QStringLiteral("%1.__audio_tmp__.wav").arg(baseName));
+        }
+
+        // Intermediate WAV for an audio-only deliverable that will be transcoded
+        // to a compressed container (mp3/flac/ogg/m4a).
+        QString deriveAudioOnlyTempPath(const QString& finalOutputPath)
+        {
+            const QFileInfo info(finalOutputPath);
+            const QString baseName = info.completeBaseName().isEmpty()
+                ? QStringLiteral("audio")
+                : info.completeBaseName();
+            return info.dir().filePath(QStringLiteral("%1.__audio_encode_tmp__.wav").arg(baseName));
         }
 
         EffectiveRenderFrameRange effectiveRenderRangeForComposition(
@@ -2007,6 +2021,30 @@ namespace Artifact
             const QString normalized = compression.trimmed().toLower();
             jobs[index].exrCompression =
                 kSupported.contains(normalized) ? normalized : QStringLiteral("zip");
+            if (jobUpdated) jobUpdated(index);
+        }
+
+        ArtifactRenderJob::RateControlMode jobRateControlModeAt(int index) const {
+            if (index < 0 || index >= jobs.size()) return ArtifactRenderJob::RateControlMode::Crf;
+            return jobs[index].rateControlMode;
+        }
+
+        void setJobRateControlMode(int index, ArtifactRenderJob::RateControlMode mode) {
+            if (index < 0 || index >= jobs.size()) return;
+            jobs[index].rateControlMode = mode == ArtifactRenderJob::RateControlMode::Bitrate
+                ? ArtifactRenderJob::RateControlMode::Bitrate
+                : ArtifactRenderJob::RateControlMode::Crf;
+            if (jobUpdated) jobUpdated(index);
+        }
+
+        int jobCrfAt(int index) const {
+            if (index < 0 || index >= jobs.size()) return 18;
+            return jobs[index].crf;
+        }
+
+        void setJobCrf(int index, int crf) {
+            if (index < 0 || index >= jobs.size()) return;
+            jobs[index].crf = std::clamp(crf, 0, 51);
             if (jobUpdated) jobUpdated(index);
         }
 
@@ -4069,13 +4107,30 @@ namespace Artifact
                      << QStringLiteral("-pix_fmt") << ffmpegPixelFormatForJob(encodeJob);
             }
 
-            // Honour the job's video bitrate. The codec itself stays tied to
-            // the container above because this fallback path can only use the
+            // Honour the job's video bit allocation. The codec itself stays tied
+            // to the container above because this fallback path can only use the
             // built-in FFmpeg encoders; selecting an unsupported codec here
             // would silently produce an unplayable deliverable.
-            if (job.bitrate > 0) {
-                args << QStringLiteral("-b:v")
-                     << QString::number(job.bitrate) + QStringLiteral("k");
+            // gif/apng/webp are palette/lossless formats: neither knob applies.
+            const bool rateControlled = format != QStringLiteral("gif")
+                && format != QStringLiteral("apng")
+                && format != QStringLiteral("webp");
+            if (rateControlled) {
+                const bool bitrateMode =
+                    job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate;
+                if (bitrateMode) {
+                    if (job.bitrate > 0) {
+                        args << QStringLiteral("-b:v")
+                             << QString::number(job.bitrate) + QStringLiteral("k");
+                    }
+                } else {
+                    // libvpx only enters constant-quality mode when the target
+                    // bitrate is explicitly zeroed; libx264 ignores -b:v with -crf.
+                    if (encodeJob.codec == QStringLiteral("vp9")) {
+                        args << QStringLiteral("-b:v") << QStringLiteral("0");
+                    }
+                    args << QStringLiteral("-crf") << QString::number(std::clamp(job.crf, 0, 51));
+                }
             }
 
             args << finalOutputPath;
@@ -4534,9 +4589,8 @@ namespace Artifact
                         std::max(16, static_cast<int>(std::ceil(height * scale))));
                 }
             }
-            // Solid2D / SolidImage は sourceSize() が 0 を返すため localBounds() から取得
-            if (ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer) ||
-                ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer)) {
+            // SolidImage は sourceSize() が 0 を返すため localBounds() から取得
+            if (ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer)) {
                 const auto bounds = layer->localBounds();
                 if (bounds.isValid() && bounds.width() > 0 && bounds.height() > 0) {
                     return QSize(
@@ -4617,12 +4671,6 @@ namespace Artifact
             if (const auto solidLayer = ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer)) {
                 QImage image(layerSize, QImage::Format_ARGB32_Premultiplied);
                 image.fill(toQColor(solidLayer->color()));
-                return includeFluidSmoke(std::move(image));
-            }
-
-            if (const auto solid2DLayer = ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer)) {
-                QImage image(layerSize, QImage::Format_ARGB32_Premultiplied);
-                image.fill(toQColor(solid2DLayer->color()));
                 return includeFluidSmoke(std::move(image));
             }
 
@@ -5615,6 +5663,12 @@ namespace Artifact
                 archived.codecProfile = item.value(QStringLiteral("codecProfile")).toString();
                 archived.encoderBackend = item.value(QStringLiteral("encoderBackend")).toString(QStringLiteral("auto"));
                 archived.bitrate = std::clamp(item.value(QStringLiteral("bitrate")).toInt(8000), 0, 1000000);
+                archived.rateControlMode =
+                    item.value(QStringLiteral("rateControlMode")).toString(QStringLiteral("crf")).compare(
+                        QStringLiteral("bitrate"), Qt::CaseInsensitive) == 0
+                        ? ArtifactRenderJob::RateControlMode::Bitrate
+                        : ArtifactRenderJob::RateControlMode::Crf;
+                archived.crf = std::clamp(item.value(QStringLiteral("crf")).toInt(18), 0, 51);
                 archived.resolutionWidth = std::clamp(item.value(QStringLiteral("resolutionWidth")).toInt(1920), 1, 16384);
                 archived.resolutionHeight = std::clamp(item.value(QStringLiteral("resolutionHeight")).toInt(1080), 1, 16384);
                 const double historyFps = item.value(QStringLiteral("frameRate")).toDouble(30.0);
@@ -6385,6 +6439,28 @@ namespace Artifact
         impl_->syncCoreQueueModel();
     }
 
+    ArtifactRenderJob::RateControlMode ArtifactRenderQueueService::jobRateControlModeAt(int index) const
+    {
+        return impl_->queueManager.jobRateControlModeAt(index);
+    }
+
+    void ArtifactRenderQueueService::setJobRateControlModeAt(int index, ArtifactRenderJob::RateControlMode mode)
+    {
+        impl_->queueManager.setJobRateControlMode(index, mode);
+        impl_->syncCoreQueueModel();
+    }
+
+    int ArtifactRenderQueueService::jobCrfAt(int index) const
+    {
+        return impl_->queueManager.jobCrfAt(index);
+    }
+
+    void ArtifactRenderQueueService::setJobCrfAt(int index, int crf)
+    {
+        impl_->queueManager.setJobCrf(index, crf);
+        impl_->syncCoreQueueModel();
+    }
+
     QString ArtifactRenderQueueService::jobExrCompressionAt(int index) const
     {
         return impl_->queueManager.jobExrCompressionAt(index);
@@ -6981,7 +7057,10 @@ namespace Artifact
         const bool supportedAudioCodec = normalizedCodec == QStringLiteral("pcm_s16le") ||
             normalizedCodec == QStringLiteral("pcm_s24le") ||
             normalizedCodec == QStringLiteral("aac") ||
-            normalizedCodec == QStringLiteral("mp3");
+            normalizedCodec == QStringLiteral("mp3") ||
+            normalizedCodec == QStringLiteral("flac") ||
+            normalizedCodec == QStringLiteral("vorbis") ||
+            normalizedCodec == QStringLiteral("opus");
         // 画像連番はコーデック名をコンテナ名から自動設定するため、
         // コーデック一覧での検証は動画・音声ジョブに限定する。
         const bool imageSequenceOutput =
@@ -7052,6 +7131,7 @@ namespace Artifact
         }
 
         if (isAudioContainer(outputFormat) &&
+            audioCodecForContainer(outputFormat).isEmpty() &&
             normalizedCodec != QStringLiteral("pcm_s16le") &&
             normalizedCodec != QStringLiteral("pcm_s24le") &&
             !externalRendererConfigured) {
@@ -7080,6 +7160,18 @@ namespace Artifact
                         .arg(ext.isEmpty() ? QStringLiteral("selected") : ext)
                         .arg(job.bitDepth),
                     QStringLiteral("Use EXR or TIFF for 16-bit / 32-bit output"),
+                    compId));
+            } else if (!job.multiChannelExportEnabled && !job.deepExportEnabled) {
+                // The container can store the depth, but the single-channel render
+                // path reads back an RGBA8 target (RenderConfig::MainRTVFormat), so
+                // the samples are already 8-bit before the writer sees them. Say so
+                // instead of promising precision the pipeline does not produce.
+                result.addDiagnostic(makePreflightDiagnostic(
+                    ArtifactCore::DiagnosticSeverity::Warning,
+                    ArtifactCore::DiagnosticCategory::Configuration,
+                    QStringLiteral("Render target is 8-bit"),
+                    QStringLiteral("This job requests %1-bit output, but the single-channel render target is RGBA8: the file carries 8-bit precision even though it is written in a %1-bit container.").arg(job.bitDepth),
+                    QStringLiteral("Enable multi-channel AOV or Deep EXR export for higher-precision samples"),
                     compId));
             }
         }
@@ -7418,6 +7510,8 @@ namespace Artifact
 
         if (isAudioContainer(outputFormat) && !job.integratedRenderEnabled) {
             const QString audioPath = job.audioSourcePath.trimmed();
+            // The native path copies a WAV source verbatim; compressed targets
+            // transcode from a WAV mix, so only a WAV source is usable there too.
             const bool hasExternalWav = QFileInfo(audioPath).isFile() &&
                 QFileInfo(audioPath).suffix().compare(QStringLiteral("wav"),
                                                        Qt::CaseInsensitive) == 0;
@@ -7425,7 +7519,7 @@ namespace Artifact
                 result.addDiagnostic(makePreflightDiagnostic(
                     ArtifactCore::DiagnosticSeverity::Error,
                     ArtifactCore::DiagnosticCategory::Configuration,
-                    QStringLiteral("Audio-only WAV output has no source"),
+                    QStringLiteral("Audio-only output has no source"),
                     QStringLiteral("Provide composition audio or an existing WAV source file."),
                     QStringLiteral("Attach audio or set a valid WAV source path"),
                     compId));
@@ -7967,6 +8061,63 @@ namespace Artifact
             }
             snap.composition->evaluateTimelineTransitionsAtFrame(
                 snap.frameNumber, transitionEvaluations);
+            // Scene lighting for the offline pass. The viewport resolves the
+            // same values through ArtifactLightLayer::toSceneLight(), so a
+            // light layer now affects the exported image instead of being
+            // skipped as a non-drawable layer.
+            // std::vector is the existing setSceneLights() boundary contract;
+            // the capacity guard keeps the per-frame path reallocation free.
+            static thread_local std::vector<ArtifactLightLayer*> queueLightLayers;
+            static thread_local std::vector<ArtifactCore::Light> queueSceneLights;
+            static thread_local std::vector<ArtifactCore::Light> queueFilteredLights;
+            queueLightLayers.clear();
+            queueSceneLights.clear();
+            queueFilteredLights.clear();
+            if (queueLightLayers.capacity() < gpuLayers.size()) {
+                queueLightLayers.reserve(gpuLayers.size());
+            }
+            if (queueSceneLights.capacity() < gpuLayers.size()) {
+                queueSceneLights.reserve(gpuLayers.size());
+            }
+            if (queueFilteredLights.capacity() < gpuLayers.size()) {
+                queueFilteredLights.reserve(gpuLayers.size());
+            }
+            for (const auto& layer : gpuLayers) {
+                // Match the viewport: scene lights are resolved from every
+                // visible, active light layer. Layer filter / solo must not
+                // unlight a soloed model, so those gates stay out of this pass.
+                if (!layer || !layer->isVisible() || !layer->isActiveAt(gpuPos)) {
+                    continue;
+                }
+                auto* lightLayer = dynamic_cast<ArtifactLightLayer*>(layer.get());
+                if (!lightLayer) {
+                    continue;
+                }
+                lightLayer->goToFrame(snap.frameNumber);
+                queueLightLayers.push_back(lightLayer);
+                queueSceneLights.push_back(lightLayer->toSceneLight());
+            }
+            if (queueSceneLights.size() > kQueueMaxSceneLights) {
+                static bool reportedLightOverflow = false;
+                if (!reportedLightOverflow) {
+                    reportedLightOverflow = true;
+                    qWarning().noquote() << QStringLiteral(
+                        "[RenderQueue] %1 light layers are active but the forward "
+                        "path supports %2; the extra %3 are ignored.")
+                        .arg(static_cast<qulonglong>(queueSceneLights.size()))
+                        .arg(static_cast<qulonglong>(kQueueMaxSceneLights))
+                        .arg(static_cast<qulonglong>(
+                            queueSceneLights.size() - kQueueMaxSceneLights));
+                }
+            }
+            renderer->setSceneLights(queueSceneLights);
+
+            // Shadow casters stay viewport-only for now. The engine's shadow
+            // pass is a separate prepass over registered casters and the
+            // exported frames would need that two-pass ordering wired here;
+            // the lights themselves still illuminate through setSceneLights().
+            renderer->beginShadowMapFrame(QMatrix4x4{}, nullptr);
+
             const auto drawQueueGpuLayer = [&](
                 ArtifactAbstractLayer* layer,
                 const QHash<ArtifactCore::Id, QImage>* matteImages,
@@ -7976,6 +8127,29 @@ namespace Artifact
                     renderer->set3DCameraMatrices(cameraView, cameraProjection);
                     renderer->setPrevious3DCameraMatrices(
                         previousCameraView, previousCameraProjection);
+                }
+                if (auto* lightLayer = dynamic_cast<ArtifactLightLayer*>(layer)) {
+                    // A light layer contributes only its additive glow sprite
+                    // to the export; the gizmo stays viewport-only.
+                    lightLayer->drawFinalRenderGlow(renderer);
+                    if (has3DCamera) renderer->reset3DCameraMatrices();
+                    return;
+                }
+                auto* modelLayer = dynamic_cast<Artifact3DLayer*>(layer);
+                if (modelLayer) {
+                    // Light linking is resolved per layer, exactly like the
+                    // viewport pass, so Include/Exclude lists keep working.
+                    queueFilteredLights.clear();
+                    if (modelLayer->affectedByLights()) {
+                        for (size_t lightIndex = 0;
+                             lightIndex < queueLightLayers.size(); ++lightIndex) {
+                            if (queueLightLayers[lightIndex]->affectsLayer(modelLayer)) {
+                                queueFilteredLights.push_back(
+                                    queueSceneLights[lightIndex]);
+                            }
+                        }
+                    }
+                    renderer->setSceneLights(queueFilteredLights);
                 }
                 const bool transitionSource = applyTransitionOpacity &&
                     CompositionTimelineTransitionEvaluation::containsSourceLayer(
@@ -7992,6 +8166,7 @@ namespace Artifact
                     snap.gpuSurfaceCache, snap.gpuTextureCacheManager,
                     snap.frameNumber, true, DetailLevel::High, nullptr,
                     matteImages);
+                if (modelLayer) renderer->setSceneLights(queueSceneLights);
                 if (has3DCamera) renderer->reset3DCameraMatrices();
             };
             for (const auto& drawStep : gpuTransitionDrawSteps) {
@@ -8071,6 +8246,11 @@ namespace Artifact
                 for (const auto& layer : gpuLayers) {
                     if (!layer || !layer->isVisible() ||
                         !layer->isActiveAt(gpuPos)) {
+                        continue;
+                    }
+                    // Light layers have no drawable surface; their matte inputs
+                    // would only re-run the glow into a scratch target.
+                    if (dynamic_cast<ArtifactLightLayer*>(layer.get())) {
                         continue;
                     }
                     for (const auto& matteRef : layer->matteReferences()) {
@@ -8596,7 +8776,10 @@ namespace Artifact
                     velocityRTV, FloatColor{0.5f, 0.5f, 0.5f, 0.0f});
                 for (const auto& layer : gpuLayers) {
                     if (!shouldRenderGpuLayer(layer) || !layer->isVisible() ||
-                        !layer->isActiveAt(gpuPos) || !layer->is3D()) {
+                        !layer->isActiveAt(gpuPos) || !layer->is3D() ||
+                        // Light layers own scene lighting, not motion. Drawing
+                        // them here would stamp the gizmo/glow into velocity.
+                        dynamic_cast<ArtifactLightLayer*>(layer.get())) {
                         continue;
                     }
                     layer->goToFrame(snap.frameNumber);
@@ -10888,25 +11071,35 @@ namespace Artifact
                 const QString normalizedFormat = format.trimmed().toLower();
                 if (isAudioContainer(normalizedFormat)) {
                     const auto audioComposition = impl_->resolveComposition(effectiveJob);
-                    const int audioBitDepth = effectiveJob.codec.trimmed().toLower() ==
-                        QStringLiteral("pcm_s24le") ? 24 : 16;
+                    const QString targetAudioCodec =
+                        audioCodecForContainer(normalizedFormat);
+                    // Compressed containers are produced from a WAV mix, so the
+                    // intermediate always goes through the native writer.
+                    const bool needsTranscode = !targetAudioCodec.isEmpty();
+                    const int audioBitDepth =
+                        normalizeCodecName(effectiveJob.codec) ==
+                            QStringLiteral("pcm_s24le") ? 24 : 16;
                     QString audioError;
                     bool audioSuccess = false;
+                    QString wavPath = outputPath;
+                    if (needsTranscode) {
+                        wavPath = deriveAudioOnlyTempPath(outputPath);
+                    }
                     if (audioComposition && audioComposition->hasAudio()) {
                         audioSuccess = exportCompositionAudioToWav(
-                            audioComposition, startF, endF, outputPath, &audioError,
+                            audioComposition, startF, endF, wavPath, &audioError,
                             audioBitDepth);
                     } else {
                         const QString sourcePath = effectiveJob.audioSourcePath.trimmed();
                         const QFileInfo sourceInfo(sourcePath);
                         if (sourceInfo.isFile() && sourceInfo.suffix().compare(
                                 QStringLiteral("wav"), Qt::CaseInsensitive) == 0) {
-                            const QFileInfo destinationInfo(outputPath);
+                            const QFileInfo destinationInfo(wavPath);
                             if (sourceInfo.absoluteFilePath() == destinationInfo.absoluteFilePath()) {
                                 audioSuccess = true;
                             } else {
-                                QFile::remove(outputPath);
-                                audioSuccess = QFile::copy(sourcePath, outputPath);
+                                QFile::remove(wavPath);
+                                audioSuccess = QFile::copy(sourcePath, wavPath);
                             }
                             if (!audioSuccess) {
                                 audioError = QStringLiteral("Failed to copy WAV audio source");
@@ -10914,6 +11107,20 @@ namespace Artifact
                         } else {
                             audioError = QStringLiteral("No composition audio or WAV source is available");
                         }
+                    }
+                    if (audioSuccess && needsTranscode) {
+                        const int transcodeBitrate =
+                            effectiveJob.audioBitrateKbps > 0
+                                ? effectiveJob.audioBitrateKbps * 1000
+                                : 192000;
+                        audioSuccess = ArtifactCore::FFmpegAudioEncoder::encodeAudio(
+                            wavPath, outputPath, targetAudioCodec,
+                            transcodeBitrate, effectiveJob.audioSampleRate);
+                        if (!audioSuccess) {
+                            audioError = QStringLiteral("Failed to encode %1 output")
+                                             .arg(normalizedFormat);
+                        }
+                        QFile::remove(wavPath);
                     }
                     if (audioSuccess) {
                         completedJobs.insert(i);
@@ -11399,6 +11606,9 @@ namespace Artifact
             obj["exrCompression"] = job.exrCompression;
             obj["alphaState"] = Artifact::alphaStateName(job.alphaState);
             obj["bitrate"] = job.bitrate;
+            obj["rateControlMode"] = job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate
+                ? QStringLiteral("bitrate") : QStringLiteral("crf");
+            obj["crf"] = job.crf;
             obj["startFrame"] = job.startFrame;
             obj["endFrame"] = job.endFrame;
             obj["frameRangeMode"] = static_cast<int>(job.frameRangeMode);
@@ -11458,6 +11668,9 @@ namespace Artifact
                 {QStringLiteral("codecProfile"), job.codecProfile},
                 {QStringLiteral("encoderBackend"), job.encoderBackend},
                 {QStringLiteral("bitrate"), job.bitrate},
+                {QStringLiteral("rateControlMode"), job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate
+                    ? QStringLiteral("bitrate") : QStringLiteral("crf")},
+                {QStringLiteral("crf"), job.crf},
                 {QStringLiteral("resolutionWidth"), job.resolutionWidth},
                 {QStringLiteral("resolutionHeight"), job.resolutionHeight},
                 {QStringLiteral("frameRate"), job.frameRate},
@@ -11667,6 +11880,12 @@ namespace Artifact
                 job.alphaState = ArtifactRenderJob::AlphaState::Auto;
             }
             job.bitrate = std::clamp(obj["bitrate"].toInt(8000), 0, 1000000);
+            job.rateControlMode =
+                obj["rateControlMode"].toString(QStringLiteral("crf")).compare(
+                    QStringLiteral("bitrate"), Qt::CaseInsensitive) == 0
+                    ? ArtifactRenderJob::RateControlMode::Bitrate
+                    : ArtifactRenderJob::RateControlMode::Crf;
+            job.crf = std::clamp(obj["crf"].toInt(18), 0, 51);
             job.startFrame = std::max(0, obj["startFrame"].toInt(0));
             job.endFrame = std::max(job.startFrame, obj["endFrame"].toInt(100));
             job.frameRangeMode = intToFrameRange(obj["frameRangeMode"].toInt(0));

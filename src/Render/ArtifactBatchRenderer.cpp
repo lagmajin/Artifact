@@ -317,6 +317,10 @@ int ArtifactBatchRenderer::addCompositionsWithTemplate(
                     tmpl.overrideHeight > 0 ? tmpl.overrideHeight : h,
                     tmpl.overrideFps > 0.0 ? tmpl.overrideFps : fps,
                     useBitrate);
+                if (tmpl.forceBitrateMode) {
+                    queue->setJobRateControlModeAt(
+                        idx, ArtifactRenderJob::RateControlMode::Bitrate);
+                }
             }
             if (tmpl.startFrame >= 0 && tmpl.endFrame >= tmpl.startFrame) {
                 queue->setJobFrameRangeAt(idx, tmpl.startFrame, tmpl.endFrame);
@@ -374,6 +378,7 @@ QVector<BatchTemplate> ArtifactBatchRenderer::availableTemplates() const
         tmpl.codec = obj["codec"].toString();
         tmpl.codecProfile = obj["codecProfile"].toString();
         tmpl.overrideBitrate = obj["overrideBitrate"].toInt(0);
+        tmpl.forceBitrateMode = obj["forceBitrateMode"].toBool(false);
         tmpl.framePadding = obj["framePadding"].toInt(4);
         result.push_back(tmpl);
     }
@@ -403,6 +408,7 @@ bool ArtifactBatchRenderer::saveTemplate(const BatchTemplate& tmpl)
     obj["codec"] = tmpl.codec;
     obj["codecProfile"] = tmpl.codecProfile;
     obj["overrideBitrate"] = tmpl.overrideBitrate;
+    obj["forceBitrateMode"] = tmpl.forceBitrateMode;
     obj["framePadding"] = tmpl.framePadding;
 
     QSaveFile file(dir.filePath(templateName + ".json"));

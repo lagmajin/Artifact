@@ -25,7 +25,6 @@ import Artifact.Composition.Abstract;
 import Artifact.Event.Layer.Change.Types;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Image;
-import Artifact.Layer.Solid2D;
 import Artifact.Layers.SolidImage;
 import Artifact.Layer.SourceCrop;
 import Event.Bus;
@@ -606,24 +605,19 @@ class SolidSizeUndoCommand final : public UndoCommand {
   bool apply(const QSize& expected, const QSize& size, bool allowPreApplied) {
     auto layer = layer_.lock();
     if (!layer) return false;
-    const auto solidLayer =
-        ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer);
-    const auto solidImage = solidLayer
-        ? ArtifactCore::SharedPtr<ArtifactSolidImageLayer>{}
-        : ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer);
-    if (!solidLayer && !solidImage) return false;
+    const auto solidImage =
+        ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer);
+    if (!solidImage) return false;
     const auto current = layer->sourceSize();
     if (current.width == size.width() && current.height == size.height())
       return allowPreApplied; // Viewport drag applies before the initial push.
     if (current.width != expected.width() || current.height != expected.height() ||
         size.width() < 1 || size.width() > 16384 ||
         size.height() < 1 || size.height() > 16384) return false;
-    if (solidLayer) solidLayer->setSize(size.width(), size.height());
-    else solidImage->setSize(size.width(), size.height());
+    solidImage->setSize(size.width(), size.height());
     const auto applied = layer->sourceSize();
     if (applied.width != size.width() || applied.height != size.height()) {
-      if (solidLayer) solidLayer->setSize(expected.width(), expected.height());
-      else solidImage->setSize(expected.width(), expected.height());
+      solidImage->setSize(expected.width(), expected.height());
       return false;
     }
     layer->setDirty(LayerDirtyFlag::Source);
@@ -710,14 +704,10 @@ class SolidGradientUndoCommand final : public UndoCommand {
              bool allowPreApplied) {
     auto layer = layer_.lock();
     if (!layer) return false;
-    // Solid2D and SolidImage share the solid.gradient* property paths.
-    const auto solid2D =
-        ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer);
+    // SolidImage gradient edits go through the solid.gradient* property paths.
     const auto solidImage =
-        solid2D ? ArtifactAbstractLayerPtr{}
-                : ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(
-                      layer);
-    if (!solid2D && !solidImage) return false;
+        ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer);
+    if (!solidImage) return false;
     const double expectedValues[] = {expected.centerX, expected.centerY,
                                      expected.angleDegrees};
     const double values[] = {snapshot.centerX, snapshot.centerY,
@@ -740,11 +730,7 @@ class SolidGradientUndoCommand final : public UndoCommand {
     if (alreadyApplied) return allowPreApplied;
     if (!expectedMatches) return false;
     const auto applyPath = [&](const QString &path, double value) {
-      if (solid2D) {
-        solid2D->setLayerPropertyValue(path, value);
-      } else {
-        solidImage->setLayerPropertyValue(path, value);
-      }
+      solidImage->setLayerPropertyValue(path, value);
     };
     applyPath(QStringLiteral("solid.gradientCenterX"), snapshot.centerX);
     applyPath(QStringLiteral("solid.gradientCenterY"), snapshot.centerY);

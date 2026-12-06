@@ -1117,6 +1117,88 @@ float CompositionRenderController::ghostedContextOpacity() const {
 
 }
 
+void CompositionRefiningTracker::begin() {
+
+  state_ = CompositionRefiningState::Refining;
+  tilesDone_ = 0;
+  tilesTotal_ = 0;
+  percent_ = 0;
+  durationMs_ = 0;
+  completedAtMs_ = 0;
+
+}
+
+void CompositionRefiningTracker::cancel() {
+
+  state_ = CompositionRefiningState::Idle;
+  tilesDone_ = 0;
+  tilesTotal_ = 0;
+  percent_ = 0;
+  durationMs_ = 0;
+  completedAtMs_ = 0;
+
+}
+
+void CompositionRefiningTracker::accumulate(int scheduledTiles,
+                                            int deferredTiles) {
+
+  if (state_ != CompositionRefiningState::Refining) {
+    return;
+  }
+  tilesDone_ += std::max(0, scheduledTiles);
+  const int estimatedTotal = tilesDone_ + std::max(0, deferredTiles);
+  if (estimatedTotal > tilesTotal_) {
+    tilesTotal_ = estimatedTotal;
+  }
+  percent_ = tilesTotal_ > 0
+      ? std::min(100, tilesDone_ * 100 / tilesTotal_)
+      : 0;
+
+}
+
+void CompositionRefiningTracker::complete(qint64 elapsedMs) {
+
+  if (state_ != CompositionRefiningState::Refining) {
+    return;
+  }
+  state_ = CompositionRefiningState::Completed;
+  percent_ = 100;
+  durationMs_ = elapsedMs;
+  completedAtMs_ = elapsedMs;
+
+}
+
+void CompositionRefiningTracker::expireIfNeeded(qint64 elapsedMs) {
+
+  if (state_ == CompositionRefiningState::Completed &&
+      elapsedMs - completedAtMs_ >= kFlashDurationMs) {
+    cancel();
+  }
+
+}
+
+CompositionRefiningState CompositionRefiningTracker::state() const {
+
+  return state_;
+
+}
+
+int CompositionRefiningTracker::progressPercent() const {
+
+  if (state_ == CompositionRefiningState::Completed) return 100;
+  if (state_ != CompositionRefiningState::Refining) return 0;
+  return tilesTotal_ > 0 ? percent_ : -1;
+
+}
+
+qint64 CompositionRefiningTracker::durationMs(qint64 elapsedMs) const {
+
+  if (state_ == CompositionRefiningState::Refining) return elapsedMs;
+  if (state_ == CompositionRefiningState::Completed) return durationMs_;
+  return 0;
+
+}
+
 void CompositionRenderController::setShapeContourVisibilityMode(
     CompositionShapeContourVisibilityMode mode) {
 

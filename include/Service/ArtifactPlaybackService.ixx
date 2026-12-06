@@ -152,6 +152,8 @@ public:
   void setWorkAreaStartAtCurrentFrame();
   void setWorkAreaEndAtCurrentFrame();
   void moveWorkAreaToCurrentFrame();
+  bool setWorkAreaRange(const ArtifactCompositionPtr &composition,
+                        const FrameRange &range);
 
   // Playback speed
   float playbackSpeed() const;

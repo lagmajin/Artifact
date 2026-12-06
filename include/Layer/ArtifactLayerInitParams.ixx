@@ -1,4 +1,4 @@
-﻿module;
+module;
 #include <cstdint>
 #include <wobjectdefs.h>
 #include <QString>
@@ -123,6 +123,22 @@ export namespace Artifact {
   ArtifactCore::ProceduralTexturePreset preset() const;
   void setPreset(ArtifactCore::ProceduralTexturePreset preset);
  };
+
+class ArtifactGaussianSplatLayerInitParams : public ArtifactLayerInitParams
+{
+private:
+  class Impl;
+  Impl* impl_;
+public:
+  explicit ArtifactGaussianSplatLayerInitParams(const QString& name);
+  ArtifactGaussianSplatLayerInitParams(const ArtifactGaussianSplatLayerInitParams& other);
+  ArtifactGaussianSplatLayerInitParams(ArtifactGaussianSplatLayerInitParams&& other) noexcept;
+  ArtifactGaussianSplatLayerInitParams& operator=(const ArtifactGaussianSplatLayerInitParams& other);
+  ArtifactGaussianSplatLayerInitParams& operator=(ArtifactGaussianSplatLayerInitParams&& other) noexcept;
+  ~ArtifactGaussianSplatLayerInitParams();
+  QString sourcePath() const;
+  void setSourcePath(const QString& path);
+};
 
  class ArtifactNullLayerInitParams : public ArtifactLayerInitParams
  {

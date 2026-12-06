@@ -140,14 +140,17 @@ public:
   MotionPathGroupUndoCommand(ArtifactAbstractLayerPtr layer,
                              int64_t timeScale,
                              QVector<MotionPathKeySnapshot> before,
-                             QVector<MotionPathKeySnapshot> after)
-      : layer_(layer), before_(std::move(before)), timeScale_(timeScale), after_(std::move(after)) {}
+                             QVector<MotionPathKeySnapshot> after,
+                             bool sculptGrab = false)
+      : layer_(layer), before_(std::move(before)), timeScale_(timeScale),
+        after_(std::move(after)), sculptGrab_(sculptGrab) {}
 
   void undo() override { lastOperationSucceeded_ = apply(before_); }
   void redo() override { lastOperationSucceeded_ = apply(after_); }
   bool lastOperationSucceeded() const override { return lastOperationSucceeded_; }
   QString label() const override {
-    return QStringLiteral("Transform Motion Path Keys");
+    return sculptGrab_ ? QStringLiteral("Sculpt 2D Motion Path")
+                       : QStringLiteral("Transform Motion Path Keys");
   }
 
 private:
@@ -177,6 +180,7 @@ private:
   QVector<MotionPathKeySnapshot> before_;
   int64_t timeScale_ = 1;
   QVector<MotionPathKeySnapshot> after_;
+  bool sculptGrab_ = false;
   bool lastOperationSucceeded_ = true;
 };
 

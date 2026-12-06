@@ -41,6 +41,7 @@ import Artifact.Service.Playback;
 import Artifact.Service.ActiveContext;
 import Artifact.Mask.LayerMask;
 import Artifact.Mask.Path;
+import UI.ShortcutBindings;
 import Core.ArtifactTuple;
 import Undo.UndoManager;
 import Event.Bus;
@@ -92,6 +93,7 @@ import Artifact.Widgets.LayerEditor.ViewMoveController;
 import Artifact.Widgets.LayerEditor.ViewKeyInputController;
 import Artifact.Widgets.LayerEditor.ViewPressController;
 import Artifact.Widgets.LayerEditor.ViewWheelController;
+import Artifact.Widgets.LayerEditor.ViewHistory;
 import Artifact.Effect.Abstract;
 import Property.Abstract;
 
@@ -111,6 +113,20 @@ W_OBJECT_IMPL(ArtifactLayerEditorWidget)
 
 namespace {
 Q_LOGGING_CATEGORY(layerViewPerfLog, "artifact.layerviewperf")
+
+LayerEditorViewState captureLayerEditorViewState(const ArtifactIRenderer *renderer) {
+  LayerEditorViewState state;
+  if (!renderer) {
+    return state;
+  }
+  float panX = 0.0f;
+  float panY = 0.0f;
+  renderer->getPan(panX, panY);
+  state.panX = panX;
+  state.panY = panY;
+  state.zoom = renderer->getZoom();
+  return state;
+}
 
 using LayerBackgroundMode = LayerEditorBackgroundMode;
 using LayerSurfaceMode = LayerEditorSurfaceMode;
@@ -197,6 +213,7 @@ ArtifactCore::Coordinates::CompositionExtent2 compositionExtentFromQSize(
   quint64 renderExecutedCount_ = 0;
   LayerEditorRenderScheduler renderScheduler_;
   bool renderInProgress_ = false;
+  LayerEditorViewHistory viewHistory_;
   ArtifactCore::EventBus eventBus_ = ArtifactCore::globalEventBus();
   std::vector<ArtifactCore::EventBus::Subscription> eventBusSubscriptions_;
   
@@ -553,8 +570,7 @@ bool ArtifactLayerEditorWidget::Impl::toggleLayerState(int stateIndex)
    return;
   }
   const LayerEditorViewKeyInputState state{
-      .key = event->key(),
-      .altModifier = event->modifiers().testFlag(Qt::AltModifier),
+      .event = event,
       .autoRepeat = event->isAutoRepeat(),
       .hasTargetLayer = static_cast<bool>(targetLayer()),
       .viewportCenter = ArtifactCore::Coordinates::toScreenPhysical(
@@ -577,6 +593,10 @@ bool ArtifactLayerEditorWidget::Impl::toggleLayerState(int stateIndex)
           toolService->setDisplayMode(mode);
          }
         }
+      },
+      .recordViewStateBeforeNavigation = [this]() {
+        if (!renderer_) return;
+        viewHistory_.push(captureLayerEditorViewState(renderer_.get()));
       }};
   const auto result = viewKeyInputController_.handle(
       state, callbacks, *renderer_);
@@ -1435,9 +1455,24 @@ void ArtifactLayerEditorWidget::Impl::cancelModalTransform()
  void ArtifactLayerEditorWidget::keyPressEvent(QKeyEvent* event)
  {
   if (!event) return;
+  // View navigation history. Handled before the key controllers because they
+  // treat every Ctrl combination as "not mine" rather than unhandled.
+  {
+   const auto& bindings = ArtifactCore::ShortcutBindings::instance();
+   if (bindings.matches(event, ArtifactCore::ShortcutId::LayerEditorUndoView)) {
+    undoView();
+    event->accept();
+    return;
+   }
+   if (bindings.matches(event, ArtifactCore::ShortcutId::LayerEditorRedoView)) {
+    redoView();
+    event->accept();
+    return;
+   }
+  }
   LayerEditorKeyInputState state{
       .key = event->key(),
-      .controlModifier = event->modifiers().testFlag(Qt::ControlModifier),
+      .event = event,
       .maskEditing = impl_->editMode_ == EditMode::Mask,
       .shapeEditing = impl_->displayMode_ != DisplayMode::Mask &&
                       isShapeEditingMode(impl_->editMode_),
@@ -1577,6 +1612,9 @@ void ArtifactLayerEditorWidget::Impl::cancelModalTransform()
   if (viewResult.consumed) {
    switch (viewResult.cursor) {
     case LayerEditorViewPressCursor::Pan:
+     // One history entry per pan gesture, recorded before the drag moves
+     // anything; mouse-move must not push or the stack fills per frame.
+     recordViewStateBeforeNavigation();
      setCursor(layerEditorHudCursor(QStringLiteral("hud_cursor_pan.svg"),
                          Qt::ClosedHandCursor));
      break;
@@ -2342,6 +2380,56 @@ void ArtifactLayerEditorWidget::setPan(
  {
   return impl_->zoomLevel_;
  }
+
+void ArtifactLayerEditorWidget::recordViewStateBeforeNavigation()
+{
+  if (!impl_->renderer_) {
+    return;
+  }
+  impl_->viewHistory_.push(captureLayerEditorViewState(impl_->renderer_.get()));
+}
+
+bool ArtifactLayerEditorWidget::canUndoView() const
+{
+  return impl_->viewHistory_.canUndo();
+}
+
+bool ArtifactLayerEditorWidget::canRedoView() const
+{
+  return impl_->viewHistory_.canRedo();
+}
+
+void ArtifactLayerEditorWidget::undoView()
+{
+  if (!impl_->renderer_) {
+    return;
+  }
+  LayerEditorViewState state;
+  if (!impl_->viewHistory_.undo(state)) {
+    return;
+  }
+  impl_->viewHistory_.pushRedo(captureLayerEditorViewState(impl_->renderer_.get()));
+  impl_->renderer_->setPan(state.panX, state.panY);
+  impl_->renderer_->setZoom(state.zoom);
+  impl_->zoomLevel_ = {state.zoom};
+  impl_->requestRender();
+}
+
+void ArtifactLayerEditorWidget::redoView()
+{
+  if (!impl_->renderer_) {
+    return;
+  }
+  LayerEditorViewState state;
+  if (!impl_->viewHistory_.redo(state)) {
+    return;
+  }
+  impl_->viewHistory_.pushUndo(captureLayerEditorViewState(impl_->renderer_.get()));
+  impl_->renderer_->setPan(state.panX, state.panY);
+  impl_->renderer_->setZoom(state.zoom);
+  impl_->zoomLevel_ = {state.zoom};
+  impl_->requestRender();
+}
 
 void ArtifactLayerEditorWidget::setTargetLayer(LayerID& id)
 {

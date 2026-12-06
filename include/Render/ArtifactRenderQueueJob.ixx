@@ -56,6 +56,15 @@ public:
         AlphaOnly
     };
 
+    // How the encoder is allowed to spend bits. Crf is the historical default
+    // (constant quality, bitrate ignored) and keeps saved jobs identical.
+    // Bitrate makes the Bitrate field authoritative: it is the only mode where
+    // the size estimate in the output settings dialog is meaningful.
+    enum class RateControlMode {
+        Crf,
+        Bitrate
+    };
+
     struct RenderPassConfig {
         QString name;
         LayerFilterMode layerFilter = LayerFilterMode::All;
@@ -118,6 +127,12 @@ public:
     // RenderMatrixDialog UI offers this, so the job has to honour it.
     bool autoVersionOutput = true;
     int bitrate;
+    // Crf keeps the historical constant-quality encode and ignores bitrate.
+    // Bitrate makes the value above authoritative for h264/h265/vp9.
+    RateControlMode rateControlMode = RateControlMode::Crf;
+    // Constant-quality target used when rateControlMode is Crf. 0-51, lower is
+    // higher quality. 18 matches the value the encoder used to hardcode.
+    int crf = 18;
     int startFrame;
     int endFrame;
     FrameRangeMode frameRangeMode = FrameRangeMode::Composition;

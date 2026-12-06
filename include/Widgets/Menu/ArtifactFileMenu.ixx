@@ -4,9 +4,13 @@
 #include <wobjectdefs.h>
 #include <QMenu>
 #include <QWidget>
+#include <QString>
 
 export module Artifact.Menu.File;
 
+
+namespace Artifact {
+}
 
 export namespace Artifact {
 
@@ -37,6 +41,8 @@ export namespace Artifact {
   W_SLOT(quitApplication, ());
  };
 
+void importOtioTimelineFile(QWidget* parent);
+void exportCurrentCompositionOtioFile(QWidget* parent);
 
 
 

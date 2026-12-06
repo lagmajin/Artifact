@@ -12,6 +12,7 @@ module;
 #include <QVector3D>
 
 module Artifact.Layer.FluidRuntimeState;
+import Color.Float;
 
 namespace Artifact {
 

@@ -209,7 +209,6 @@ import Artifact.Layer.Video;
 
 import Video.VideoFrame;
 
-import Artifact.Layer.Solid2D;
 
 import Artifact.Layers.SolidImage;
 
@@ -1124,7 +1123,8 @@ void CompositionRenderController::handleMouseRelease() {
         auto *mgr = UndoManager::instance();
         bool pushed = mgr == nullptr;
         if (mgr) {
-          if (impl_->draggingMotionPathGroupBefore_.size() > 1) {
+          if (impl_->draggingMotionPathGrab_ ||
+              impl_->draggingMotionPathGroupBefore_.size() > 1) {
             QVector<MotionPathKeySnapshot> groupAfter;
             for (const auto &beforeKey :
                  impl_->draggingMotionPathGroupBefore_) {
@@ -1140,7 +1140,8 @@ void CompositionRenderController::handleMouseRelease() {
                groupAfter.push_back(current);
              }
             pushed = mgr->push(std::make_unique<MotionPathGroupUndoCommand>(
-                layer, time.scale(), impl_->draggingMotionPathGroupBefore_, groupAfter));
+                layer, time.scale(), impl_->draggingMotionPathGroupBefore_,
+                groupAfter, impl_->draggingMotionPathGrab_));
           } else {
             pushed = mgr->push(std::make_unique<MotionPathUndoCommand>(
                 layer, time,

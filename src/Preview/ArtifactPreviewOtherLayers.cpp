@@ -10,6 +10,7 @@ import Artifact.Layer.Svg;
 import Artifact.Layer.FormParticle;
 import Artifact.Layer.Clone;
 import Artifact.Layer.Abstract;
+import Memory.SharedPtr;
 import Color.Float;
 
 namespace Artifact

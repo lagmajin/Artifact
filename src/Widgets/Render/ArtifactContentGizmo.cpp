@@ -14,7 +14,6 @@ module Artifact.Widgets.ContentGizmo;
 
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Image;
-import Artifact.Layer.Solid2D;
 import Artifact.Layers.SolidImage;
 import Artifact.Layer.SourceCrop;
 import Artifact.Layer.InitParams;
@@ -113,8 +112,7 @@ void ContentGizmo::setLayer(ArtifactAbstractLayerPtr layer) {
   }
   if (ArtifactCore::dynamicPointerCast<ArtifactImageLayer>(layer_)) {
     targetKind_ = TargetKind::ImageCrop;
-  } else if (ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer_) ||
-             ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
+  } else if (ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
     targetKind_ = TargetKind::Solid;
   }
 }
@@ -241,13 +239,8 @@ QPointF ContentGizmo::gradientCenterCanvas(ArtifactIRenderer* renderer) const {
   }
   double cx = 0.5;
   double cy = 0.5;
-  if (const auto solid =
-          ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer_)) {
-    cx = solid->gradientCenterX();
-    cy = solid->gradientCenterY();
-  } else if (const auto image =
-                 ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(
-                     layer_)) {
+  if (const auto image =
+          ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
     cx = image->gradientCenterX();
     cy = image->gradientCenterY();
   } else {
@@ -271,15 +264,8 @@ QPointF ContentGizmo::gradientAngleCanvas(ArtifactIRenderer* renderer) const {
   double scale = 1.0;
   double offset = 0.0;
   bool reverse = false;
-  if (const auto solid =
-          ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer_)) {
-    angle = solid->gradientAngleDegrees();
-    scale = solid->gradientScale();
-    offset = solid->gradientOffset();
-    reverse = solid->gradientReverse();
-  } else if (const auto image =
-                 ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(
-                     layer_)) {
+  if (const auto image =
+          ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
     angle = image->gradientAngleDegrees();
     scale = image->gradientScale();
     offset = image->gradientOffset();
@@ -503,14 +489,8 @@ bool ContentGizmo::handleMousePress(const QPointF& viewportPos,
     dragSizeBefore_ = QSize(sourceSize.width, sourceSize.height);
     dragSizeStart_ = dragSizeBefore_;
     dragGradientChanged_ = false;
-    if (const auto solid =
-            ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer_)) {
-      dragGradientCenterX_ = solid->gradientCenterX();
-      dragGradientCenterY_ = solid->gradientCenterY();
-      dragGradientAngle_ = solid->gradientAngleDegrees();
-    } else if (const auto image =
-                   ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(
-                       layer_)) {
+    if (const auto image =
+            ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
       dragGradientCenterX_ = image->gradientCenterX();
       dragGradientCenterY_ = image->gradientCenterY();
       dragGradientAngle_ = image->gradientAngleDegrees();
@@ -724,12 +704,8 @@ bool ContentGizmo::handleMouseMove(const QPointF& viewportPos,
       }
       dragGradientChanged_ = true;
       const auto writeGradient = [&](const QString& path, double value) {
-        if (const auto solid =
-                ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer_)) {
-          solid->setLayerPropertyValue(path, value);
-        } else if (const auto image =
-                       ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(
-                           layer_)) {
+        if (const auto image =
+                ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
           image->setLayerPropertyValue(path, value);
         }
       };
@@ -774,12 +750,8 @@ bool ContentGizmo::handleMouseMove(const QPointF& viewportPos,
       dragLastCanvasPos_ = canvas;
       return true;
     }
-    if (const auto solid =
-            ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer_)) {
-      solid->setSize(newWidth, newHeight);
-    } else if (const auto image =
-                   ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(
-                       layer_)) {
+    if (const auto image =
+            ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
       image->setSize(newWidth, newHeight);
     } else {
       return false;
@@ -833,12 +805,8 @@ void ContentGizmo::handleMouseRelease() {
       auto* manager = UndoManager::instance();
       if (manager && !manager->push(std::make_unique<SolidSizeUndoCommand>(
                                 layer_, dragSizeBefore_, afterSize))) {
-        if (const auto solid =
-                ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer_)) {
-          solid->setSize(dragSizeBefore_.width(), dragSizeBefore_.height());
-        } else if (const auto image =
-                       ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(
-                           layer_)) {
+        if (const auto image =
+                ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
           image->setSize(dragSizeBefore_.width(), dragSizeBefore_.height());
         }
         layer_->setDirty(LayerDirtyFlag::Source);
@@ -864,13 +832,8 @@ void ContentGizmo::handleMouseRelease() {
         if (manager && !manager->push(std::make_unique<SolidGradientUndoCommand>(
                                   layer_, beforeState, afterState))) {
           const auto restore = [&](const QString& path, double value) {
-            if (const auto solid =
-                    ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(
-                        layer_)) {
-              solid->setLayerPropertyValue(path, value);
-            } else if (const auto image =
-                           ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(
-                               layer_)) {
+            if (const auto image =
+                    ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
               image->setLayerPropertyValue(path, value);
             }
           };
@@ -909,12 +872,8 @@ bool ContentGizmo::cancelInteraction() {
           QStringLiteral("sourceCrop.cropHeight"), cropStart.height());
     }
   } else if (targetKind_ == TargetKind::Solid) {
-    if (const auto solid =
-            ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer_)) {
-      solid->setSize(dragSizeBefore_.width(), dragSizeBefore_.height());
-    } else if (const auto image =
-                   ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(
-                       layer_)) {
+    if (const auto image =
+            ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer_)) {
       image->setSize(dragSizeBefore_.width(), dragSizeBefore_.height());
     }
     layer_->setDirty(LayerDirtyFlag::Source);

@@ -1,4 +1,6 @@
 module;
+#include "../../../include/Widgets/Render/ArtifactDeformationUndoAccess.hpp"
+#include <memory>
 
 #include <QPointF>
 #include <QJsonObject>
@@ -11,6 +13,8 @@ module;
 
 export module Artifact.Widgets.CompositionTextPuppetUndoCommands;
 
+import Utils.Id;
+import Utils.String.UniString;
 import Artifact.Composition.Abstract;
 import Artifact.Event.Layer.Change.Types;
 import Artifact.Layer.Abstract;
@@ -278,3 +282,13 @@ private:
 };
 
 } // namespace Artifact
+
+extern "C++" bool Artifact::pushCompositionDeformationUndo(
+    void* undo, const void* layer, const QJsonObject& before,
+    const QJsonObject& after, const QString& label, void* tool)
+{
+  return static_cast<UndoManager*>(undo)->push(
+      std::make_unique<Deformation2DStateUndoCommand>(
+          *static_cast<const ArtifactAbstractLayerPtr*>(layer), before, after,
+          label, static_cast<ArtifactPuppetTool*>(tool)));
+}

@@ -15,6 +15,7 @@ import Audio.Segment;
 import Frame.Position;
 import Memory.SharedPtr;
 import Audio.Spatial.Params;
+import Property.Group;
 
 export namespace Artifact {
 

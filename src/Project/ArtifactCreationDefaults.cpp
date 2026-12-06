@@ -10,6 +10,7 @@ import Serialization.Registry;
 import Serialization.SchemaMigration;
 import Color.Float;
 import Artifact.Layer.Type;
+import Utils.String.UniString;
 
 
 namespace Artifact {

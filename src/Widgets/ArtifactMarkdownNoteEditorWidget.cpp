@@ -18,7 +18,6 @@ module;
 
 module Artifact.Widgets.MarkdownNoteEditorWidget;
 
-import Artifact.Application.Manager;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
 import Artifact.Layers.Selection.Manager;
@@ -28,7 +27,7 @@ import Artifact.Event.Layer.Selection.Types;
 import Artifact.Event.Layer.Change.Types;
 import Artifact.Event.Project.State.Types;
 import Artifact.Event.Project.Composition.Types;
-import Widgets.Utils.CSS;
+import Artifact.Widgets.DccThemeAccess;
 import Utils.Id;
 
 namespace Artifact {
@@ -116,11 +115,14 @@ public:
     layout->addWidget(subtitleLabel_);
     layout->addWidget(editor_, 1);
 
-    const auto theme = ArtifactCore::currentDCCTheme();
+    const QColor background = artifactDccThemeColor(ArtifactDccThemeColorRole::Background);
+    const QColor text = artifactDccThemeColor(ArtifactDccThemeColorRole::Text);
+    const QColor secondaryBackground =
+        artifactDccThemeColor(ArtifactDccThemeColorRole::SecondaryBackground);
     owner_->setAutoFillBackground(true);
     QPalette pal = owner_->palette();
-    pal.setColor(QPalette::Window, QColor(theme.backgroundColor));
-    pal.setColor(QPalette::WindowText, QColor(theme.textColor));
+    pal.setColor(QPalette::Window, background);
+    pal.setColor(QPalette::WindowText, text);
     owner_->setPalette(pal);
     editor_->setPalette(pal);
 
@@ -130,14 +132,14 @@ public:
     titleLabel_->setFont(titleFont);
 
     QPalette subtitlePal = subtitleLabel_->palette();
-    subtitlePal.setColor(QPalette::WindowText, QColor(theme.textColor).darker(135));
+    subtitlePal.setColor(QPalette::WindowText, text.darker(135));
     subtitleLabel_->setPalette(subtitlePal);
 
     editor_->setAutoFillBackground(true);
     QPalette editorPal = editor_->palette();
-    editorPal.setColor(QPalette::Base, QColor(theme.secondaryBackgroundColor));
-    editorPal.setColor(QPalette::Text, QColor(theme.textColor));
-    editorPal.setColor(QPalette::PlaceholderText, QColor(theme.textColor).darker(145));
+    editorPal.setColor(QPalette::Base, secondaryBackground);
+    editorPal.setColor(QPalette::Text, text);
+    editorPal.setColor(QPalette::PlaceholderText, text.darker(145));
     editor_->setPalette(editorPal);
 
     owner_->setAutoFillBackground(true);
@@ -266,8 +268,7 @@ public:
       return;
     }
 
-    auto* app = ArtifactApplicationManager::instance();
-    auto* selection = app ? app->layerSelectionManager() : nullptr;
+    auto* selection = ArtifactLayerSelectionManager::instance();
     const auto layer = selection ? selection->currentLayer() : ArtifactAbstractLayerPtr{};
     if (!layer || !comp->containsLayerById(layer->id())) {
       currentLayerId_ = LayerID();
@@ -300,8 +301,7 @@ public:
       return;
     }
 
-    auto* app = ArtifactApplicationManager::instance();
-    auto* selection = app ? app->layerSelectionManager() : nullptr;
+    auto* selection = ArtifactLayerSelectionManager::instance();
     const auto layer = selection ? selection->currentLayer() : ArtifactAbstractLayerPtr{};
     if (layer && layer->layerNote() != text) {
       layer->setLayerNote(text);

@@ -12,19 +12,152 @@
   },
   "app": {
     "name": "Artifact",
-    "ready": "Ready",
-    "modified": "Modified"
+    "ready": "جاهز",
+    "modified": "تم التعديل"
   },
   "menu": {
     "file": {
-      "label": "File",
-      "new_project": "New Project",
-      "open_project": "Open Project",
-      "save_project": "Save Project",
-      "save_as": "Save As...",
-      "import": "Import...",
-      "export": "Export...",
-      "quit": "Quit"
+      "label": "ملف",
+      "new_project": "مشروع جديد",
+      "open_project": "فتح مشروع",
+      "save_project": "حفظ المشروع",
+      "save_as": "حفظ باسم...",
+      "close_project": "إغلاق المشروع",
+      "import": "استيراد...",
+      "reveal_folder": "فتح مجلد المشروع",
+      "export_fonts": "تصدير تقرير استخدام الخطوط...",
+      "restart": "إعادة التشغيل",
+      "recent_projects": "المشاريع الأخيرة",
+      "export": "تصدير...",
+      "quit": "إنهاء",
+      "open_project_accel": "فتح المشروع (&O)...",
+      "save_numbered_accel": "حفظ نسخة مرقمة (&V)",
+      "save_numbered": {
+        "tooltip": "حفظ المشروع الحالي كنسخة مرقمة. لن يتغير المشروع الحالي."
+      },
+      "restore_backup": "استعادة أحدث نسخة احتياطية",
+      "new_project_accel": "مشروع جديد (&N)...",
+      "import_accel": "استيراد (&I)...",
+      "import_title": "استيراد",
+      "import_otio": "استيراد OpenTimelineIO...",
+      "import_psd": "استيراد طبقات PSD...",
+      "import_otio_title": "استيراد OpenTimelineIO",
+      "export_title": "تصدير",
+      "export_game_ui": "تصدير التكوين كواجهة لعبة...",
+      "export_otio": "تصدير OpenTimelineIO...",
+      "export_otio_title": "تصدير OpenTimelineIO",
+      "export_manifest": "تصدير بيان الملفات الخارجية...",
+      "export_current_frame": "تصدير الإطار الحالي...",
+      "export_current_frame_title": "تصدير الإطار الحالي",
+      "export_work_area": "تصدير منطقة العمل...",
+      "export_package": "تجميع المشروع...",
+      "export_fonts_accel": "تصدير تقرير استخدام الخطوط...",
+      "reveal_folder_title": "فتح مجلد المشروع",
+      "label_accel": "ملف (&F)",
+      "recent_projects_title": "المشاريع الأخيرة",
+      "quit_accel": "إنهاء (&Q)",
+      "restart_title": "إعادة التشغيل",
+      "close_project_title": "إغلاق المشروع",
+      "save_project_accel": "حفظ (&S)"
+    },
+    "edit": {
+      "label": "تحرير",
+      "undo": "تراجع",
+      "redo": "إعادة",
+      "cut": "قص",
+      "copy": "نسخ",
+      "paste": "لصق",
+      "delete": "حذف",
+      "select_all": "تحديد الكل",
+      "duplicate": "تكرار",
+      "split_layer": "تقسيم الطبقة",
+      "trim_in": "قص نقطة البداية إلى الوقت الحالي",
+      "trim_out": "قص نقطة النهاية إلى الوقت الحالي",
+      "select_none": "إلغاء التحديد",
+      "invert_selection": "عكس التحديد",
+      "select_same_type": "تحديد النوع نفسه",
+      "find": "بحث...",
+      "undo_history": "محفوظات التراجع...",
+      "preferences": "التفضيلات",
+      "select_group": "تحديد",
+      "undo_label": "تراجع: %1 (&U)",
+      "undo_accel": "تراجع (&U)",
+      "redo_label": "إعادة: %1 (&R)",
+      "redo_accel": "إعادة (&R)",
+      "paste_label": "لصق (&P): %1",
+      "paste_accel": "لصق (&P)"
+    },
+    "composition": {
+      "label": "تكوين",
+      "new_composition": "تكوين جديد",
+      "composition_settings": "إعدادات التكوين",
+      "new_composition_accel": "تكوين جديد (&C)...",
+      "new_composition_n": "تكوين جديد (&N)...",
+      "create_from_preset": "إنشاء من إعداد مسبق (&P)",
+      "duplicate": "تكرار التكوين (&D)",
+      "rename": "إعادة التسمية (&R)...",
+      "delete": "حذف التكوين (&X)...",
+      "settings": "الإعدادات (&S)...",
+      "background_color": "لون الخلفية (&B)...",
+      "send_to_main": "إرسال إلى المشروع الرئيسي (&T)...",
+      "add_to_render_queue": "إضافة إلى قائمة انتظار التصيير (&Q)",
+      "add_current_frame": "إضافة الإطار الحالي إلى قائمة انتظار التصيير",
+      "add_work_area": "إضافة منطقة العمل إلى قائمة انتظار التصيير",
+      "add_selected_layers": "إضافة الطبقات المحددة فقط إلى قائمة انتظار التصيير",
+      "render_selected_current_frame": "تصيير الطبقات المحددة للإطار الحالي فقط",
+      "render_selected_work_area": "تصيير الطبقات المحددة لمنطقة العمل فقط",
+      "open_advanced_render_settings": "فتح إعدادات التصيير المتقدمة…",
+      "render_queue_add": "إضافة إلى قائمة انتظار التصيير"
+    },
+    "time": {
+      "label": "الوقت",
+      "play": "تشغيل",
+      "stop": "إيقاف",
+      "pause": "إيقاف مؤقت",
+      "step_backward": "خطوة إلى الخلف إطارًا واحدًا",
+      "step_forward": "خطوة إلى الأمام إطارًا واحدًا",
+      "seek_start": "الانتقال إلى البداية",
+      "seek_end": "الانتقال إلى النهاية",
+      "prev_marker": "الانتقال إلى العلامة السابقة",
+      "next_marker": "الانتقال إلى العلامة التالية",
+      "set_in_point": "تعيين نقطة البداية عند الموضع الحالي",
+      "set_out_point": "تعيين نقطة النهاية عند الموضع الحالي",
+      "clear_in_out": "مسح نقطتي البداية والنهاية",
+      "loop": "تشغيل متكرر"
+    },
+    "help": {
+      "label": "مساعدة",
+      "about": "حول التطبيق"
+    },
+    "render": {
+      "label": "تصيير",
+      "add_to_queue": "إضافة إلى قائمة انتظار التصيير (&A)",
+      "show_queue": "إظهار قائمة انتظار التصيير (&Q)...",
+      "show_manager": "إظهار مدير التصيير (&M)...",
+      "output_settings": "إعدادات إخراج التصيير (&S)...",
+      "start": "بدء التصيير / استئنافه (&S)",
+      "pause": "إيقاف التصيير مؤقتًا",
+      "clear_all": "مسح كل المهام (&C)",
+      "cancel_all": "إلغاء كل المهام",
+      "add_all_compositions": "إضافة كل التكوينات إلى القائمة (&A)"
+    },
+    "option": {
+      "preferences": "التفضيلات (&P)...",
+      "safe_mode": "الوضع الآمن",
+      "reset_menu_font": "إعادة تعيين خط القائمة إلى الافتراضي",
+      "reset_dock_font": "إعادة تعيين خط الألواح إلى الافتراضي",
+      "open_app_data": "فتح مجلد بيانات التطبيق"
+    },
+    "effect": {
+      "label": "تأثير",
+      "controls": "عناصر التحكم في التأثيرات",
+      "remove_all": "إزالة كل التأثيرات من الطبقة المحددة"
+    },
+    "script": {
+      "label": "نص برمجي"
+    },
+    "options": {
+      "label": "خيارات"
     },
     "layer": {
       "new_mpm_sand": "محاكاة رمل MPM (2D)",
@@ -91,5 +224,128 @@
     "menu_trans_sources_title": "مصادر الانتقال",
     "menu_trans_source_a": "المصدر A",
     "menu_trans_source_b": "المصدر B"
+  },
+  "dialog": {
+    "button": {
+      "yes": "نعم",
+      "no": "لا",
+      "cancel": "إلغاء",
+      "save": "حفظ",
+      "discard": "تجاهل",
+      "close": "إغلاق"
+    },
+    "save": {
+      "confirm_title": "حفظ التغييرات",
+      "changes": "حفظ التغييرات في %1؟",
+      "unsaved_warning": "قد تُفقد التغييرات غير المحفوظة.",
+      "error": "فشل الحفظ",
+      "error_detail": "تعذّر حفظ التغييرات. يُرجى التحقق من الوجهة وحالة المشروع.",
+      "error_with_detail": "تعذّر حفظ التغييرات: %1",
+      "project_title": "حفظ المشروع",
+      "failed": "فشل حفظ المشروع: %1"
+    },
+    "export": {
+      "done": "اكتمل التصدير",
+      "no_composition": "فشل إنشاء التكوين للاستيراد.",
+      "no_project": "تعذّر الحصول على بيانات المشروع.",
+      "no_composition_selected": "لم يتم تحديد تكوين.",
+      "composition_success": "تم تصدير التكوين.",
+      "composition_name": "اسم التكوين",
+      "preset": "إعداد مسبق:",
+      "no_project_open": "لا يوجد مشروع مفتوح."
+    },
+    "new_project": {
+      "title": "إنشاء مشروع جديد",
+      "failed": "فشل إنشاء المشروع.",
+      "name": "اسم المشروع:",
+      "starter": "قالب البدء:",
+      "standard_template": "قالب قياسي (إعدادات المشروع)",
+      "simple": "مشروع جديد"
+    },
+    "open": {
+      "failed": "فشل فتح المشروع: %1",
+      "not_found": "الملف غير موجود: %1",
+      "title": "فتح مشروع",
+      "confirm": "فتح مشروع مختلف",
+      "simple": "فتح مشروع"
+    },
+    "new_composition": {
+      "title": "تكوين جديد",
+      "confirm": "إنشاء تكوين جديد؟\nلن تتغير التكوينات الموجودة.",
+      "success": "تم إنشاء تكوين جديد.\nالطبقات: %1"
+    },
+    "quit": {
+      "title": "إنهاء"
+    },
+    "save_as": {
+      "title": "حفظ باسم"
+    },
+    "warning": {
+      "prefix": "\n\nتحذير:\n"
+    },
+    "find": {
+      "title": "بحث",
+      "layer_name_prompt": "أدخل جزءًا من اسم الطبقة:"
+    },
+    "app_data": {
+      "title": "بيانات التطبيق",
+      "open_failed": "تعذّر فتح مجلد بيانات التطبيق."
+    },
+    "recent_projects": {
+      "empty": "لا يوجد",
+      "open": "فتح مشروع حديث"
+    }
+  },
+  "status": {
+    "zoom": "التكبير: {0}%",
+    "position": "الموضع: {0}، {1}",
+    "frame": "الإطار: {0}",
+    "fps": "معدل الإطارات: {0}",
+    "memory": "RAM: {0} ميغابايت",
+    "project": "المشروع: {0}",
+    "drops": "الإطارات المفقودة: {0}",
+    "timeline_debug": "[الخط الزمني: {0}]",
+    "waiting": "انتظار",
+    "playhead": "مؤشر التشغيل: {0}",
+    "playhead_seek": "مؤشر التشغيل: {0} (انتقال)",
+    "playhead_scrub": "مؤشر التشغيل: {0} (تمرير)",
+    "layer_info_resize": "الطبقة: {0} | البداية: {1} | المدة: {2} (تغيير الحجم)",
+    "layer_info_move": "الطبقة: {0} | البداية: {1} (نقل)",
+    "added_to_queue": "تمت الإضافة إلى القائمة بتنسيق {0}:"
+  },
+  "file_dialog": {
+    "image_filter": "الصور (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;كل الملفات (*.*)",
+    "media_filter": "ملفات الوسائط (*.mp4 *.mov *.mkv *.avi *.webm *.mp3 *.wav *.flac *.aac *.m4a *.ogg);;كل الملفات (*.*)"
+  },
+  "viewer": {
+    "fps_na": "معدل الإطارات: غير متاح",
+    "mem_na": "الذاكرة: غير متاح",
+    "comp1": "Comp1"
+  },
+  "import": {
+    "group": {
+      "sequence": "تسلسل",
+      "still_images": "صور ثابتة (غير متسلسلة)",
+      "video": "فيديو",
+      "audio": "صوت",
+      "other": "أخرى"
+    },
+    "other_files_suffix": "%1 وأخرى"
+  },
+  "project_view": {
+    "empty": {
+      "project_open_title": "لا يوجد مشروع مفتوح",
+      "project_items_title": "لا توجد عناصر مشروع لعرضها",
+      "project_open_hint": "افتح مشروعًا للبدء، أو أنشئ تكوينًا من شريط الإجراءات.",
+      "project_items_hint": "عدّل البحث أو عوامل التصفية، أو استورد الأصول وأنشئ تكوينًا.",
+      "nothing_selected_title": "لم يتم تحديد شيء",
+      "select_item_hint": "حدد عنصر مشروع لفحص تفاصيله وإجراءاته.",
+      "inspect_items_hint": "افتح مشروعًا لفحص عناصره.",
+      "select_details_hint": "حدد عنصرًا لفحص التفاصيل",
+      "inspect_details_hint": "افتح مشروعًا لفحص التفاصيل",
+      "project_title": "المشروع",
+      "thumbnail_preview": "معاينة",
+      "thumbnail_no_project": "لا يوجد مشروع"
+    }
   }
 }

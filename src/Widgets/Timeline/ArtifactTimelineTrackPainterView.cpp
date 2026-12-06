@@ -11386,8 +11386,13 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
         maxOut = std::max(maxOut, layer->outPoint().framePosition());
       }
       if (minIn != std::numeric_limits<qint64>::max() && maxOut > minIn) {
-        composition->setWorkAreaRange(ArtifactCore::FrameRange(minIn, maxOut));
-        changed = true;
+        if (auto *playback = ArtifactPlaybackService::instance()) {
+          changed = playback->setWorkAreaRange(
+              composition, ArtifactCore::FrameRange(minIn, maxOut));
+        } else {
+          composition->setWorkAreaRange(ArtifactCore::FrameRange(minIn, maxOut));
+          changed = true;
+        }
       }
     }
 

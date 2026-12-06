@@ -8,7 +8,6 @@ module;
 module Artifact.Preview.Pipeline;
 
 import Artifact.Layer.CloneEffectSupport;
-import Artifact.Layer.Solid2D;
 import Artifact.Layers.SolidImage;
 import Artifact.Layer.Abstract;
 import Color.Float;
@@ -20,68 +19,6 @@ float previewLayerOpacity(const ArtifactAbstractLayer* layerPtr);
 QColor toPreviewQColor(const FloatColor& color);
 bool previewLayerHasRasterizerEffects(const ArtifactAbstractLayer* layerPtr);
 void applyPreviewRasterizerEffects(ArtifactAbstractLayer* targetLayer, QImage& surface);
-
-bool tryDrawSolid2DPreview(ArtifactIRenderer* renderer,
-                           ArtifactAbstractLayer* layerPtr,
-                           const QRectF& localRect,
-                           const ArtifactCore::LayerID& selectedLayerId)
-{
-  if (const auto solid2D = dynamic_cast<ArtifactSolid2DLayer*>(layerPtr)) {
-    if (previewLayerHasRasterizerEffects(layerPtr)) {
-     const QSize surfaceSize(
-         std::max(1, static_cast<int>(std::ceil(localRect.width()))),
-         std::max(1, static_cast<int>(std::ceil(localRect.height()))));
-     QImage surface(surfaceSize, QImage::Format_ARGB32_Premultiplied);
-     surface.fill(toPreviewQColor(solid2D->color()));
-     applyPreviewRasterizerEffects(layerPtr, surface);
-     const QMatrix4x4 baseTransform = layerPtr->getGlobalTransform4x4();
-     drawWithClonerEffect(layerPtr, baseTransform, [renderer, localRect, surface, layerPtr, selectedLayerId](const QMatrix4x4& transform, float weight) {
-      const float opacity = previewLayerOpacity(layerPtr);
-      renderer->drawSpriteTransformed(static_cast<float>(localRect.x()),
-                                      static_cast<float>(localRect.y()),
-                                      static_cast<float>(localRect.width()),
-                                      static_cast<float>(localRect.height()),
-                                      transform, surface,
-                                      opacity * weight);
-     });
-    } else if (solid2D->isGradientEnabled()) {
-     const QMatrix4x4 baseTransform = layerPtr->getGlobalTransform4x4();
-     drawWithClonerEffect(layerPtr, baseTransform, [renderer, localRect, solid2D, layerPtr, selectedLayerId](const QMatrix4x4& transform, float weight) {
-      const float opacity = previewLayerOpacity(layerPtr);
-      renderer->drawGradientRectTransformed(static_cast<float>(localRect.x()),
-                                         static_cast<float>(localRect.y()),
-                                         static_cast<float>(localRect.width()),
-                                         static_cast<float>(localRect.height()),
-                                         transform,
-                                         solid2D->gradientStartColor(),
-                                         solid2D->gradientEndColor(),
-                                         static_cast<int>(solid2D->fillType()),
-                                         solid2D->gradientAngleDegrees(),
-                                         solid2D->gradientReverse(),
-                                         solid2D->gradientCenterX(),
-                                         solid2D->gradientCenterY(),
-                                         solid2D->gradientScale(),
-                                         solid2D->gradientOffset(),
-                                         opacity * weight);
-     });
-    } else {
-     const QMatrix4x4 baseTransform = layerPtr->getGlobalTransform4x4();
-     drawWithClonerEffect(layerPtr, baseTransform, [renderer, localRect, solid2D, layerPtr, selectedLayerId](const QMatrix4x4& transform, float weight) {
-      const float opacity = previewLayerOpacity(layerPtr);
-      const FloatColor c = solid2D->color();
-      renderer->drawSolidRectTransformed(static_cast<float>(localRect.x()),
-                                         static_cast<float>(localRect.y()),
-                                         static_cast<float>(localRect.width()),
-                                         static_cast<float>(localRect.height()),
-                                         transform,
-                                         c,
-                                         opacity * weight);
-     });
-    }
-    return true;
-   }
-  return false;
-}
 
 bool tryDrawSolidImagePreview(ArtifactIRenderer* renderer,
                            ArtifactAbstractLayer* layerPtr,

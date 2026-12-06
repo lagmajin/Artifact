@@ -1,4 +1,5 @@
 module;
+#include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
 #include <memory>
 
@@ -17,6 +18,8 @@ import Artifact.Layer.Group;
 import Artifact.Layer.InitParams;
 import Artifact.Composition.Nodes;
 import Memory.SharedPtr;
+import Color.Float;
+import Utils.Id;
 
 namespace Artifact {
 
@@ -209,3 +212,8 @@ export int runLayerGroupTests()
 }
 
 } // namespace Artifact
+
+extern "C++" int Artifact::TestRenderContracts::runLayerGroupTests()
+{
+    return Artifact::runLayerGroupTests();
+}

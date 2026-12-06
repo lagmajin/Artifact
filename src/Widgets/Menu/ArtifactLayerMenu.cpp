@@ -848,6 +848,7 @@ public:
     QAction* createAudioAction = nullptr;
     QAction* createSpatialAudioAction = nullptr;
     QAction* createSvgAction = nullptr;
+    QAction* createGaussianSplatAction = nullptr;
     QAction* createModel3DAction = nullptr;
     QAction* createPlane3DAction = nullptr;
     QAction* createBox3DAction = nullptr;
@@ -994,6 +995,7 @@ public:
     void handleCreateLight();
     void handleCreateAudio(bool spatial = false);
     void handleCreateSvg();
+    void handleCreateGaussianSplat();
     void handleCreateModel3D();
     void handleCreatePlane3D();
     void handleCreateBox3D();
@@ -1163,6 +1165,9 @@ ArtifactLayerMenu::Impl::Impl(ArtifactLayerMenu* menu) : menu_(menu)
 
     createSvgAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.new_svg_shape"), QStringLiteral("SVG シェイプレイヤー(&V)...")), createMenu);
     createSvgAction->setIcon(QIcon(resolveIconPath("Studio/layermenu_svg_layer.svg")));
+    createGaussianSplatAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.new_gaussian_splat"), QStringLiteral("Gaussian Splat レイヤー(&G)...")), createMenu);
+    createGaussianSplatAction->setIcon(QIcon(resolveIconPath("Studio/layermenu_model3d.svg")));
+    createGaussianSplatAction->setToolTip(QStringLiteral("Import a 3D Gaussian splat .ply file as a layer"));
     createModel3DAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.new_3d_model"), QStringLiteral("3Dモデルレイヤー(&3)...")), createMenu);
     createModel3DAction->setIcon(QIcon(resolveIconPath("Studio/layermenu_model3d.svg")));
     createModel3DAction->setToolTip(QStringLiteral("Import a 3D model as a layer"));
@@ -1245,11 +1250,11 @@ ArtifactLayerMenu::Impl::Impl(ArtifactLayerMenu* menu) : menu_(menu)
     createShapeEllipseAction->setIcon(QIcon(resolveIconPath("Studio/layermenu_shape_ellipse.svg")));
     createShapeStarAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.polygon_star"), QStringLiteral("星形")), createShapeMenu);
     createShapeStarAction->setIcon(QIcon(resolveIconPath("Studio/layermenu_shape_star.svg")));
-    createShapeBlockArrowAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.block_arrow"), QStringLiteral("ブロック矢印")), createShapeMenu);
-    createShapeHeartAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.heart"), QStringLiteral("ハート")), createShapeMenu);
-    createShapeDiamondAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.diamond"), QStringLiteral("ひし形")), createShapeMenu);
-    createShapeGearAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.gear"), QStringLiteral("歯車")), createShapeMenu);
-    createShapeCrossAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.cross"), QStringLiteral("十字")), createShapeMenu);
+    createShapeBlockArrowAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.block_arrow"), QStringLiteral("Block Arrow")), createShapeMenu);
+    createShapeHeartAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.heart"), QStringLiteral("Heart")), createShapeMenu);
+    createShapeDiamondAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.diamond"), QStringLiteral("Diamond")), createShapeMenu);
+    createShapeGearAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.gear"), QStringLiteral("Gear")), createShapeMenu);
+    createShapeCrossAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.cross"), QStringLiteral("Cross")), createShapeMenu);
     createShapeLineAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.line"), QStringLiteral("ライン")), createShapeMenu);
     createShapeLineAction->setIcon(QIcon(resolveIconPath("Studio/toolbar_tool_shape.svg")));
     createShapeDashedLineAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.dashed"), QStringLiteral("破線")), createShapeMenu);
@@ -1300,6 +1305,7 @@ ArtifactLayerMenu::Impl::Impl(ArtifactLayerMenu* menu) : menu_(menu)
     create2DMenu->addAction(createPaintAction);
     create2DMenu->addAction(createMpmSandAction);
     create2DMenu->addAction(createSvgAction);
+    create2DMenu->addAction(createGaussianSplatAction);
 
     createUtilityMenu = new QMenu(TranslationManager::instance().tr(QStringLiteral("menu.layer.utility_layers"), QStringLiteral("補助レイヤー(&U)")), createMenu);
     createUtilityMenu->setIcon(QIcon(resolveIconPath("Studio/layermenu_settings.svg")));
@@ -1740,6 +1746,7 @@ ArtifactLayerMenu::Impl::Impl(ArtifactLayerMenu* menu) : menu_(menu)
         if (action == createSpatialAudioAction) { handleCreateAudio(true); return; }
         if (action == createAudioAction) { handleCreateAudio(); return; }
         if (action == createSvgAction) { handleCreateSvg(); return; }
+        if (action == createGaussianSplatAction) { handleCreateGaussianSplat(); return; }
         if (action == createModel3DAction) { handleCreateModel3D(); return; }
         if (action == createPlane3DAction) { handleCreatePlane3D(); return; }
         if (action == createBox3DAction) { handleCreateBox3D(); return; }
@@ -2209,6 +2216,7 @@ void ArtifactLayerMenu::Impl::refreshEnabledState()
     createAudioAction->setEnabled(hasProject);
     createSpatialAudioAction->setEnabled(hasProject);
     createSvgAction->setEnabled(hasProject);
+    createGaussianSplatAction->setEnabled(hasProject);
     createModel3DAction->setEnabled(hasProject);
     createPlane3DAction->setEnabled(hasProject);
     createBox3DAction->setEnabled(hasProject);
@@ -3083,6 +3091,32 @@ void ArtifactLayerMenu::Impl::handleCreateSvg()
         params.setSvgPath(importedPaths.first());
     service->addLayerToCurrentComposition(params, true, placeAtCurrentFrameRequested());
     });
+}
+
+void ArtifactLayerMenu::Impl::handleCreateGaussianSplat()
+{
+    auto* service = ArtifactProjectService::instance();
+    if (!ensureCurrentComposition()) {
+        QMessageBox::warning(menu_ ? menu_->window() : nullptr, "Layer", TranslationManager::instance().tr(QStringLiteral("dialog.layer.no_composition_selected"), QStringLiteral("コンポジションが選択されていません。")));
+        return;
+    }
+    if (!service) {
+        return;
+    }
+
+    const QString filePath = QFileDialog::getOpenFileName(
+        menu_ ? menu_->window() : nullptr,
+        TranslationManager::instance().tr(QStringLiteral("dialog.layer.gaussian_splat_select"), QStringLiteral("Gaussian Splat (.ply) を選択")),
+        QString(),
+        QStringLiteral("PLY (*.ply);;All Files (*.*)"));
+    if (filePath.isEmpty()) {
+        return;
+    }
+
+    ArtifactGaussianSplatLayerInitParams params(
+        uniqueLayerName(QFileInfo(filePath).completeBaseName()));
+    params.setSourcePath(filePath);
+    service->addLayerToCurrentComposition(params, true, placeAtCurrentFrameRequested());
 }
 
 namespace {

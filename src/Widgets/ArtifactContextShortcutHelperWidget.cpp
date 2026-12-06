@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <QVBoxLayout>
 #include <QLineEdit>
 #include <QTreeWidget>
@@ -109,3 +110,8 @@ void ArtifactContextShortcutHelperWidget::setWorkspaceMode(WorkspaceMode mode) {
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createContextShortcutHelperWidget(QWidget* parent)
+{
+  return new Artifact::ArtifactContextShortcutHelperWidget(parent);
+}

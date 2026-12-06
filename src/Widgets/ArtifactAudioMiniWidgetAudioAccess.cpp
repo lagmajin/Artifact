@@ -8,6 +8,7 @@ module Artifact.Widgets.AudioMiniWidget;
 
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Audio;
+import Memory.SharedPtr;
 
 namespace Artifact {
 

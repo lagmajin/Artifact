@@ -12,6 +12,21 @@ import Artifact.Layer.Abstract;
 import Artifact.Layer.InitParams;
 import Artifact.Layer.Result;
 
+namespace Artifact {
+ArtifactAbstractLayerPtr createLayerFactoryVisualTypes(
+    const ArtifactLayerInitParams& params) noexcept;
+ArtifactAbstractLayerPtr createLayerFactoryParticleTypes(
+    const ArtifactLayerInitParams& params) noexcept;
+ArtifactAbstractLayerPtr createLayerFactoryMediaTypes(
+    const ArtifactLayerInitParams& params) noexcept;
+ArtifactAbstractLayerPtr createLayerFactoryCompositionTypes(
+    const ArtifactLayerInitParams& params) noexcept;
+ArtifactAbstractLayerPtr createLayerFactorySimulationTypes(
+    const ArtifactLayerInitParams& params) noexcept;
+ArtifactAbstractLayerPtr createLayerFactoryAdvancedTypes(
+    const ArtifactLayerInitParams& params) noexcept;
+}
+
 export namespace Artifact {
  
  

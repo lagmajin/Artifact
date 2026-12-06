@@ -209,7 +209,6 @@ import Artifact.Layer.Video;
 
 import Video.VideoFrame;
 
-import Artifact.Layer.Solid2D;
 
 import Artifact.Layers.SolidImage;
 
@@ -340,6 +339,7 @@ import Event.Bus;
 import Artifact.Event.Layer.Change.Types;
 
 import Undo.UndoManager;
+import Property.Abstract;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
 
@@ -2390,6 +2390,58 @@ void CompositionRenderController::handleMousePress(QMouseEvent *event) {
         8.0f * Accessibility::targetScale(),
         12.0f * Accessibility::targetScale() /
             impl_->renderer_->getZoom());
+
+    if (event->modifiers() == (Qt::ControlModifier | Qt::AltModifier) &&
+        (activeTool == ToolType::Selection || activeTool == ToolType::Move) &&
+        impl_->isFrontOrthographicViewport() && !selectedLayer->is3D() &&
+        !selectedLayer->parentLayer() && !selectedLayer->isLocked() &&
+        !selectedLayer->isSelectionLocked() &&
+        hitTestMotionPathSample(motionPathSamples, QPointF(cPos.x, cPos.y),
+                                hitThreshold, hitSample)) {
+      const auto &transform = selectedLayer->transform3D();
+      const auto xChannel = transform.channelProperty(ArtifactCore::TransformChannel::PositionX);
+      const auto yChannel = transform.channelProperty(ArtifactCore::TransformChannel::PositionY);
+      const auto snapshotAt = [&](int64_t frame) {
+        const auto time = gizmoTransformTime(selectedLayer, frame);
+        MotionPathKeySnapshot snapshot;
+        snapshot.frame = frame;
+        snapshot.value.hasPositionKey = xChannel && yChannel &&
+            xChannel->hasKeyFrameAt(time) && yChannel->hasKeyFrameAt(time);
+        snapshot.value.position.x = transform.positionXAt(time);
+        snapshot.value.position.y = transform.positionYAt(time);
+        snapshot.hasTangents = transform.positionKeyFrameSpatialTangentsAt(
+            time, snapshot.tangents);
+        return snapshot;
+      };
+      const auto center = snapshotAt(hitSample.framePosition);
+      if (center.value.hasPositionKey) {
+        impl_->beginMotionPathDrag(selectedLayer, center.frame,
+                                   {cPos.x, cPos.y}, center.value,
+                                   Qt::NoModifier);
+        impl_->draggingMotionPathGrab_ = true;
+        auto &keys = impl_->draggingMotionPathGroupBefore_;
+        keys.clear();
+        for (const auto &sample : motionPathSamples) {
+          if (sample.kind != MotionPathSampleKind::Keyframe ||
+              std::abs(static_cast<double>(sample.framePosition) - center.frame) >=
+                  impl_->motionPathGrabRadiusFrames ||
+              std::any_of(keys.cbegin(), keys.cend(), [&](const auto &key) {
+                return key.frame == sample.framePosition;
+              })) {
+            continue;
+          }
+          const auto key = snapshotAt(sample.framePosition);
+          if (key.value.hasPositionKey) keys.push_back(key);
+        }
+        setInfoOverlayText(QStringLiteral("Motion Sculpt — Grab"),
+                           QStringLiteral("Influence tapers over ±12 frames"));
+      } else {
+        setInfoOverlayText(QStringLiteral("Motion Sculpt — Grab"),
+                           QStringLiteral("Grab requires paired X and Y keys"));
+      }
+      event->accept();
+      return;
+    }
 
     int64_t tangentFrame = 0;
     MotionPathTangentHandle tangentHandle = MotionPathTangentHandle::None;

@@ -1,0 +1,351 @@
+{
+  "depth_displacement": {
+    "group": "Spostamento di profondità",
+    "enabled": "Abilitato",
+    "depth_map": "Mappa di profondità",
+    "depth_amount": "Quantità di profondità",
+    "mesh_columns": "Colonne mesh",
+    "mesh_rows": "Righe mesh",
+    "invert_depth": "Inverti profondità",
+    "enabled_tooltip": "Trasforma questa immagine in una superficie 3D. Se non è impostata una mappa di profondità, la luminanza dell’immagine fissa definisce il terreno. Le sequenze di immagini non sono supportate.",
+    "depth_map_tooltip": "Percorso facoltativo per un’immagine in scala di grigi. Lasciare vuoto per usare la luminanza di questa immagine; il bianco crea un’altezza maggiore del nero. Inverti profondità inverte il risultato. Una mappa mancante resta referenziata e lo spostamento resta disabilitato finché non viene ricollegata."
+  },
+  "app": {
+    "name": "Artifact",
+    "ready": "Pronto",
+    "modified": "Modificato"
+  },
+  "menu": {
+    "file": {
+      "label": "File",
+      "new_project": "Nuovo progetto",
+      "open_project": "Apri progetto",
+      "save_project": "Salva progetto",
+      "save_as": "Salva con nome...",
+      "close_project": "Chiudi progetto",
+      "import": "Importa...",
+      "reveal_folder": "Apri cartella del progetto",
+      "export_fonts": "Esporta rapporto uso dei caratteri...",
+      "restart": "Riavvia",
+      "recent_projects": "Progetti recenti",
+      "export": "Esporta...",
+      "quit": "Esci",
+      "open_project_accel": "Apri progetto (&O)...",
+      "save_numbered_accel": "Salva copia numerata (&V)",
+      "save_numbered": {
+        "tooltip": "Salva il progetto attuale come copia numerata. Il progetto attuale non cambierà."
+      },
+      "restore_backup": "Ripristina ultimo backup",
+      "new_project_accel": "Nuovo progetto (&N)...",
+      "import_accel": "Importa (&I)...",
+      "import_title": "Importa",
+      "import_otio": "Importa OpenTimelineIO...",
+      "import_psd": "Importa livelli PSD...",
+      "import_otio_title": "Importa OpenTimelineIO",
+      "export_title": "Esporta",
+      "export_game_ui": "Esporta composizione come interfaccia di gioco...",
+      "export_otio": "Esporta OpenTimelineIO...",
+      "export_otio_title": "Esporta OpenTimelineIO",
+      "export_manifest": "Esporta manifesto dei file esterni...",
+      "export_current_frame": "Esporta fotogramma corrente...",
+      "export_current_frame_title": "Esporta fotogramma corrente",
+      "export_work_area": "Esporta area di lavoro...",
+      "export_package": "Crea pacchetto progetto...",
+      "export_fonts_accel": "Esporta rapporto uso dei caratteri...",
+      "reveal_folder_title": "Apri cartella del progetto",
+      "label_accel": "File (&F)",
+      "recent_projects_title": "Progetti recenti",
+      "quit_accel": "Esci (&Q)",
+      "restart_title": "Riavvia",
+      "close_project_title": "Chiudi progetto",
+      "save_project_accel": "Salva (&S)"
+    },
+    "edit": {
+      "label": "Modifica",
+      "undo": "Annulla",
+      "redo": "Ripristina",
+      "cut": "Taglia",
+      "copy": "Copia",
+      "paste": "Incolla",
+      "delete": "Elimina",
+      "select_all": "Seleziona tutto",
+      "duplicate": "Duplica",
+      "split_layer": "Dividi livello",
+      "trim_in": "Ritaglia punto di ingresso al tempo corrente",
+      "trim_out": "Ritaglia punto di uscita al tempo corrente",
+      "select_none": "Deseleziona",
+      "invert_selection": "Inverti selezione",
+      "select_same_type": "Seleziona stesso tipo",
+      "find": "Trova...",
+      "undo_history": "Cronologia annullamenti...",
+      "preferences": "Preferenze",
+      "select_group": "Seleziona",
+      "undo_label": "Annulla: %1 (&U)",
+      "undo_accel": "Annulla (&U)",
+      "redo_label": "Ripristina: %1 (&R)",
+      "redo_accel": "Ripristina (&R)",
+      "paste_label": "Incolla (&P): %1",
+      "paste_accel": "Incolla (&P)"
+    },
+    "composition": {
+      "label": "Composizione",
+      "new_composition": "Nuova composizione",
+      "composition_settings": "Impostazioni composizione",
+      "new_composition_accel": "Nuova composizione (&C)...",
+      "new_composition_n": "Nuova composizione (&N)...",
+      "create_from_preset": "Crea da preset (&P)",
+      "duplicate": "Duplica composizione (&D)",
+      "rename": "Rinomina (&R)...",
+      "delete": "Elimina composizione (&X)...",
+      "settings": "Impostazioni (&S)...",
+      "background_color": "Colore di sfondo (&B)...",
+      "send_to_main": "Invia al progetto principale (&T)...",
+      "add_to_render_queue": "Aggiungi alla coda di rendering (&Q)",
+      "add_current_frame": "Aggiungi fotogramma corrente alla coda di rendering",
+      "add_work_area": "Aggiungi area di lavoro alla coda di rendering",
+      "add_selected_layers": "Aggiungi solo i livelli selezionati alla coda di rendering",
+      "render_selected_current_frame": "Renderizza solo i livelli selezionati per il fotogramma corrente",
+      "render_selected_work_area": "Renderizza solo i livelli selezionati per l’area di lavoro",
+      "open_advanced_render_settings": "Apri impostazioni di rendering avanzate…",
+      "render_queue_add": "Aggiungi alla coda di rendering"
+    },
+    "time": {
+      "label": "Tempo",
+      "play": "Riproduci",
+      "stop": "Arresta",
+      "pause": "Pausa",
+      "step_backward": "Indietro di un fotogramma",
+      "step_forward": "Avanti di un fotogramma",
+      "seek_start": "Vai all’inizio",
+      "seek_end": "Vai alla fine",
+      "prev_marker": "Vai al segnalibro precedente",
+      "next_marker": "Vai al segnalibro successivo",
+      "set_in_point": "Imposta punto di ingresso alla posizione corrente",
+      "set_out_point": "Imposta punto di uscita alla posizione corrente",
+      "clear_in_out": "Cancella ingresso/uscita",
+      "loop": "Riproduzione in loop"
+    },
+    "help": {
+      "label": "Aiuto",
+      "about": "Informazioni"
+    },
+    "render": {
+      "label": "Rendering",
+      "add_to_queue": "Aggiungi alla coda di rendering (&A)",
+      "show_queue": "Mostra coda di rendering (&Q)...",
+      "show_manager": "Mostra gestore di rendering (&M)...",
+      "output_settings": "Impostazioni output di rendering (&S)...",
+      "start": "Avvia / riprendi rendering (&S)",
+      "pause": "Pausa rendering",
+      "clear_all": "Cancella tutti i lavori (&C)",
+      "cancel_all": "Annulla tutti i lavori",
+      "add_all_compositions": "Aggiungi tutte le composizioni alla coda (&A)"
+    },
+    "option": {
+      "preferences": "Preferenze (&P)...",
+      "safe_mode": "Modalità sicura",
+      "reset_menu_font": "Reimposta carattere dei menu predefinito",
+      "reset_dock_font": "Reimposta carattere dei pannelli predefinito",
+      "open_app_data": "Apri cartella dati dell’app"
+    },
+    "effect": {
+      "label": "Effetto",
+      "controls": "Controlli effetti",
+      "remove_all": "Rimuovi tutti gli effetti dal livello selezionato"
+    },
+    "script": {
+      "label": "Script"
+    },
+    "options": {
+      "label": "Opzioni"
+    },
+    "layer": {
+      "new_mpm_sand": "Simulazione di sabbia MPM (2D)",
+      "new_mpm_sand_tooltip": "Aggiungi una simulazione 2D di materiale granulare con il metodo dei punti materiali.",
+      "mpm_sand": {
+        "group": "Sabbia MPM",
+        "young_modulus": "Modulo di Young",
+        "friction_angle": "Angolo di attrito iniziale",
+        "poisson_ratio": "Rapporto di Poisson",
+        "density": "Densità",
+        "damping": "Smorzamento",
+        "gravity_y": "Gravità Y",
+        "gravity_tooltip": "Accelerazione di gravità in pixel di composizione al secondo quadrato.",
+        "columns": "Colonne",
+        "rows": "Righe",
+        "backlog_warning": "La simulazione della sabbia è in ritardo. Parte del tempo simulato potrebbe essere saltata se l’arretrato raggiunge il limite.",
+        "grid_limit_warning": "La simulazione della sabbia ha raggiunto il limite della griglia. Il movimento delle particelle è vincolato."
+      }
+    }
+  },
+  "render_queue": {
+    "accessible_name": "Coda di rendering",
+    "accessible_description": "Rivedi, riordina e monitora i lavori di rendering delle composizioni.",
+    "title": "Gestore di rendering",
+    "search": "Cerca lavori...",
+    "add_composition": "Aggiungi composizione",
+    "all": "Tutto",
+    "ready": "Pronto",
+    "rendering": "Rendering in corso",
+    "completed": "Completato",
+    "needs_attention": "Richiede attenzione",
+    "queue_title": "Coda di rendering",
+    "column_job": "Lavoro",
+    "column_output": "Output",
+    "column_status": "Stato",
+    "remove": "Rimuovi",
+    "retry_failed": "Riprova non riuscite",
+    "job_settings": "Impostazioni lavoro",
+    "no_job": "Nessun lavoro selezionato",
+    "preflight_select": "CONTROLLO PRELIMINARE  •  SELEZIONA UN LAVORO",
+    "select_preview": "Seleziona un lavoro da visualizzare in anteprima",
+    "ranges_none": "Intervalli: nessuno",
+    "output_settings": "Impostazioni di output",
+    "browse": "Sfoglia",
+    "format": "Formato...",
+    "frame_range": "Intervallo fotogrammi",
+    "selective_render": "Rendering selettivo",
+    "wait": "IN ATTESA",
+    "composition_missing": "Composizione mancante",
+    "latest_frame": "Ultimo fotogramma renderizzato",
+    "presets": "Preset",
+    "history": "Cronologia",
+    "progress_rendering": "Rendering in corso  •  %1%",
+    "progress": "Avanzamento  •  %1%",
+    "queue_running": "Rendering di %1 di %2 lavori",
+    "queue_empty": "Coda vuota",
+    "queue_ready": "Coda pronta"
+  },
+  "layer_panel": {
+    "menu_trans_stack_position": "Cambia posizione di composizione...",
+    "menu_trans_stack_position_title": "Pila di transizioni",
+    "menu_trans_stack_position_prompt": "Posizione del livello (-1 usa la posizione della sorgente A)",
+    "menu_trans_sources": "Cambia sorgenti...",
+    "menu_trans_sources_title": "Sorgenti di transizione",
+    "menu_trans_source_a": "Sorgente A",
+    "menu_trans_source_b": "Sorgente B"
+  },
+  "dialog": {
+    "button": {
+      "yes": "Sì",
+      "no": "No",
+      "cancel": "Annulla",
+      "save": "Salva",
+      "discard": "Scarta",
+      "close": "Chiudi"
+    },
+    "save": {
+      "confirm_title": "Salva modifiche",
+      "changes": "Salvare le modifiche in %1?",
+      "unsaved_warning": "Le modifiche non salvate potrebbero andare perse.",
+      "error": "Salvataggio non riuscito",
+      "error_detail": "Impossibile salvare le modifiche. Controlla destinazione e stato del progetto.",
+      "error_with_detail": "Impossibile salvare le modifiche: %1",
+      "project_title": "Salva progetto",
+      "failed": "Salvataggio del progetto non riuscito: %1"
+    },
+    "export": {
+      "done": "Esportazione completata",
+      "no_composition": "Impossibile creare la composizione per l’importazione.",
+      "no_project": "Impossibile ottenere i dati del progetto.",
+      "no_composition_selected": "Nessuna composizione selezionata.",
+      "composition_success": "Composizione esportata.",
+      "composition_name": "Nome della composizione",
+      "preset": "Preset:",
+      "no_project_open": "Nessun progetto aperto."
+    },
+    "new_project": {
+      "title": "Crea nuovo progetto",
+      "failed": "Creazione del progetto non riuscita.",
+      "name": "Nome del progetto:",
+      "starter": "Modello iniziale:",
+      "standard_template": "Modello standard (impostazioni del progetto)",
+      "simple": "Nuovo progetto"
+    },
+    "open": {
+      "failed": "Apertura del progetto non riuscita: %1",
+      "not_found": "File non trovato: %1",
+      "title": "Apri progetto",
+      "confirm": "Apri un altro progetto",
+      "simple": "Apri progetto"
+    },
+    "new_composition": {
+      "title": "Nuova composizione",
+      "confirm": "Creare una nuova composizione?\nLe composizioni esistenti non verranno modificate.",
+      "success": "Nuova composizione creata.\nLivelli: %1"
+    },
+    "quit": {
+      "title": "Esci"
+    },
+    "save_as": {
+      "title": "Salva con nome"
+    },
+    "warning": {
+      "prefix": "\n\nAvviso:\n"
+    },
+    "find": {
+      "title": "Trova",
+      "layer_name_prompt": "Inserisci parte del nome di un livello:"
+    },
+    "app_data": {
+      "title": "Dati dell’app",
+      "open_failed": "Impossibile aprire la cartella dei dati dell’app."
+    },
+    "recent_projects": {
+      "empty": "Nessuno",
+      "open": "Apri progetto recente"
+    }
+  },
+  "status": {
+    "zoom": "Zoom: {0} %",
+    "position": "Posizione: {0}, {1}",
+    "frame": "Fotogramma: {0}",
+    "fps": "FPS: {0}",
+    "memory": "RAM: {0} MB",
+    "project": "Progetto: {0}",
+    "drops": "Fotogrammi persi: {0}",
+    "timeline_debug": "[Linea temporale: {0}]",
+    "waiting": "In attesa",
+    "playhead": "Testina di riproduzione: {0}",
+    "playhead_seek": "Testina di riproduzione: {0} (ricerca)",
+    "playhead_scrub": "Testina di riproduzione: {0} (scorrimento)",
+    "layer_info_resize": "Livello: {0} | Inizio: {1} | Durata: {2} (ridimensionamento)",
+    "layer_info_move": "Livello: {0} | Inizio: {1} (spostamento)",
+    "added_to_queue": "Aggiunto alla coda nel formato {0}:"
+  },
+  "file_dialog": {
+    "image_filter": "Immagini (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;Tutti i file (*.*)",
+    "media_filter": "File multimediali (*.mp4 *.mov *.mkv *.avi *.webm *.mp3 *.wav *.flac *.aac *.m4a *.ogg);;Tutti i file (*.*)"
+  },
+  "viewer": {
+    "fps_na": "FPS: N/D",
+    "mem_na": "Memoria: N/D",
+    "comp1": "Comp1"
+  },
+  "import": {
+    "group": {
+      "sequence": "Sequenza",
+      "still_images": "Immagini fisse (senza sequenza)",
+      "video": "Video",
+      "audio": "Audio",
+      "other": "Altro"
+    },
+    "other_files_suffix": "%1 e altri"
+  },
+  "project_view": {
+    "empty": {
+      "project_open_title": "Nessun progetto aperto",
+      "project_items_title": "Nessun elemento del progetto da mostrare",
+      "project_open_hint": "Apri un progetto per iniziare oppure crea una composizione dalla barra delle azioni.",
+      "project_items_hint": "Modifica ricerca o filtri, oppure importa risorse e crea una composizione.",
+      "nothing_selected_title": "Nulla di selezionato",
+      "select_item_hint": "Seleziona un elemento del progetto per esaminarne dettagli e azioni.",
+      "inspect_items_hint": "Apri un progetto per esaminarne gli elementi.",
+      "select_details_hint": "Seleziona un elemento per esaminare i dettagli",
+      "inspect_details_hint": "Apri un progetto per esaminare i dettagli",
+      "project_title": "Progetto",
+      "thumbnail_preview": "ANTEPRIMA",
+      "thumbnail_no_project": "NESSUN PROGETTO"
+    }
+  }
+}

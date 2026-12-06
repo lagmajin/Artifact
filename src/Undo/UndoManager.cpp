@@ -64,8 +64,12 @@ module Undo.UndoManager;
 
 import Utils.String.UniString;
 import Artifact.Effect.Abstract;
+import :EffectPresetSnapshot;
+import :MotionTrackerUndo;
+import :EventNotifications;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Abstract.Utilities;
+import Artifact.Mask.Path;
 import Artifact.Layer.Audio;
 import Artifact.Layer.Text;
 import Artifact.Layer.Clone;
@@ -74,26 +78,15 @@ import Artifact.Layer.Factory;
 import Artifact.Layer.MpmSand2D;
 import Artifact.Mask.LayerMask;
 import Artifact.Composition.Abstract;
+import Frame.Range;
+import Frame.Rate;
+import Frame.Position;
+import Artifact.Project;
 import Artifact.Project.Manager;
 import Artifact.Project.Items;
 import Artifact.Project.PresetManager;
-import ColorBalanceEffect;
-import ChannelMixerEffect;
-import LevelsEffect;
-import ColoramaEffect;
-import SelectiveColorEffect;
-import PhotoFilterEffect;
-import TritoneEffect;
-import GradientRampEffect;
-import FillEffect;
-import Tracking.MotionTracker;
-import Artifact.Layer.Video;
 import Artifact.Undo.ProjectItemSupport;
-import Artifact.Event.Layer.Change.Types;
-import Artifact.Event.Project.State.Types;
 import Math.Interpolate;
-import Artifact.Event.Undo.Types;
-import Event.Bus;
 import Animation.Transform3D;
 import Time.Rational;
 import Artifact.Layers.Selection.Manager;
@@ -204,10 +197,8 @@ void notifyLayerTransformChanged(const ArtifactAbstractLayerPtr& layer) {
     layer->changed();
     if (auto* composition = static_cast<ArtifactAbstractComposition*>(
             layer->composition())) {
-        ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
-            LayerChangedEvent{composition->id().toString(),
-                              layer->id().toString(),
-                              LayerChangedEvent::ChangeType::Modified});
+        publishUndoManagerLayerModified(composition->id().toString(),
+                                      layer->id().toString());
     }
 }
 
@@ -232,10 +223,8 @@ void notifyLayerPropertyChanged(const ArtifactAbstractLayerPtr& layer,
     layer->changed();
     if (auto* composition = static_cast<ArtifactAbstractComposition*>(
             layer->composition())) {
-        ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
-            LayerChangedEvent{composition->id().toString(),
-                              layer->id().toString(),
-                              LayerChangedEvent::ChangeType::Modified});
+        publishUndoManagerLayerModified(composition->id().toString(),
+                                      layer->id().toString());
     }
 }
 
@@ -1056,147 +1045,6 @@ QStringList EffectPresetSnapshotCommand::collaborationTargetLayerIds() const {
     return collaborationLayersForEffect(effect_);
 }
 
-namespace {
-const QString kColorBalancePresetPinSnapshotKey =
-    QStringLiteral("_artifact_undo_color_balance_custom_preset_pinned");
-const QString kChannelMixerPresetPinSnapshotKey =
-    QStringLiteral("_artifact_undo_channel_mixer_custom_preset_pinned");
-const QString kLevelsPresetPinSnapshotKey =
-    QStringLiteral("_artifact_undo_levels_custom_preset_pinned");
-const QString kColoramaPresetPinSnapshotKey =
-    QStringLiteral("_artifact_undo_colorama_custom_preset_pinned");
-const QString kSelectiveColorPresetPinSnapshotKey =
-    QStringLiteral("_artifact_undo_selective_color_custom_preset_pinned");
-const QString kPhotoFilterPresetPinSnapshotKey =
-    QStringLiteral("_artifact_undo_photo_filter_custom_preset_pinned");
-const QString kTritonePresetPinSnapshotKey =
-    QStringLiteral("_artifact_undo_tritone_custom_preset_pinned");
-const QString kGradientRampPresetPinSnapshotKey =
-    QStringLiteral("_artifact_undo_gradient_ramp_custom_preset_pinned");
-const QString kFillPresetPinSnapshotKey =
-    QStringLiteral("_artifact_undo_fill_custom_preset_pinned");
-
-bool applyEffectPresetSnapshot(const ArtifactAbstractEffectPtr& effect,
-                               const QJsonObject& snapshot,
-                               const QJsonObject& compensation) {
-    if (!effect || snapshot.isEmpty()) return false;
-    const auto applySnapshot = [&](const QJsonObject& sourceSnapshot) {
-        QJsonObject targetSnapshot = sourceSnapshot;
-        const bool tracksColorBalanceCustomPresetPinned =
-            targetSnapshot.contains(kColorBalancePresetPinSnapshotKey);
-        const bool targetCustomPresetPinned =
-            targetSnapshot.value(kColorBalancePresetPinSnapshotKey).toBool();
-        const bool tracksChannelMixerCustomPresetPinned =
-            targetSnapshot.contains(kChannelMixerPresetPinSnapshotKey);
-        const bool targetChannelMixerCustomPresetPinned =
-            targetSnapshot.value(kChannelMixerPresetPinSnapshotKey).toBool();
-        const bool tracksLevelsCustomPresetPinned =
-            targetSnapshot.contains(kLevelsPresetPinSnapshotKey);
-        const bool targetLevelsCustomPresetPinned =
-            targetSnapshot.value(kLevelsPresetPinSnapshotKey).toBool();
-        const bool tracksColoramaCustomPresetPinned =
-            targetSnapshot.contains(kColoramaPresetPinSnapshotKey);
-        const bool targetColoramaCustomPresetPinned =
-            targetSnapshot.value(kColoramaPresetPinSnapshotKey).toBool();
-        const bool tracksSelectiveColorPresetPin =
-            targetSnapshot.contains(kSelectiveColorPresetPinSnapshotKey);
-        const bool targetSelectiveColorCustomPresetPinned =
-            targetSnapshot.value(kSelectiveColorPresetPinSnapshotKey).toBool();
-        const bool tracksPhotoFilterCustomPresetPinned =
-            targetSnapshot.contains(kPhotoFilterPresetPinSnapshotKey);
-        const bool targetPhotoFilterCustomPresetPinned =
-            targetSnapshot.value(kPhotoFilterPresetPinSnapshotKey).toBool();
-        const bool tracksTritoneCustomPresetPinned =
-            targetSnapshot.contains(kTritonePresetPinSnapshotKey);
-        const bool targetTritoneCustomPresetPinned =
-            targetSnapshot.value(kTritonePresetPinSnapshotKey).toBool();
-        const bool tracksGradientRampCustomPresetPinned =
-            targetSnapshot.contains(kGradientRampPresetPinSnapshotKey);
-        const bool targetGradientRampCustomPresetPinned =
-            targetSnapshot.value(kGradientRampPresetPinSnapshotKey).toBool();
-        const bool tracksFillCustomPresetPinned =
-            targetSnapshot.contains(kFillPresetPinSnapshotKey);
-        const bool targetFillCustomPresetPinned =
-            targetSnapshot.value(kFillPresetPinSnapshotKey).toBool();
-        targetSnapshot.remove(kColorBalancePresetPinSnapshotKey);
-        targetSnapshot.remove(kChannelMixerPresetPinSnapshotKey);
-        targetSnapshot.remove(kLevelsPresetPinSnapshotKey);
-        targetSnapshot.remove(kColoramaPresetPinSnapshotKey);
-        targetSnapshot.remove(kSelectiveColorPresetPinSnapshotKey);
-        targetSnapshot.remove(kPhotoFilterPresetPinSnapshotKey);
-        targetSnapshot.remove(kTritonePresetPinSnapshotKey);
-        targetSnapshot.remove(kGradientRampPresetPinSnapshotKey);
-        targetSnapshot.remove(kFillPresetPinSnapshotKey);
-        auto target = effect;
-        if (!ArtifactPresetManager::applyPresetJsonToEffect(target, targetSnapshot)) {
-            return false;
-        }
-        if (tracksColorBalanceCustomPresetPinned) {
-            auto* colorBalance = dynamic_cast<ColorBalanceEffect*>(target.get());
-            if (!colorBalance) return false;
-            colorBalance->restoreCustomPresetPinnedForSnapshot(
-                targetCustomPresetPinned);
-        }
-        if (tracksChannelMixerCustomPresetPinned) {
-            auto* channelMixer = dynamic_cast<ChannelMixerEffect*>(target.get());
-            if (!channelMixer) return false;
-            channelMixer->restoreCustomPresetPinnedForSnapshot(
-                targetChannelMixerCustomPresetPinned);
-        }
-        if (tracksLevelsCustomPresetPinned) {
-            auto* levels = dynamic_cast<LevelsEffect*>(target.get());
-            if (!levels) return false;
-            levels->restoreCustomPresetPinnedForSnapshot(
-                targetLevelsCustomPresetPinned);
-        }
-        if (tracksSelectiveColorPresetPin) {
-            auto* selectiveColor = dynamic_cast<SelectiveColorEffect*>(target.get());
-            if (!selectiveColor) return false;
-            selectiveColor->restoreCustomPresetPinnedForSnapshot(
-                targetSelectiveColorCustomPresetPinned);
-        }
-        if (tracksPhotoFilterCustomPresetPinned) {
-            auto* photoFilter = dynamic_cast<PhotoFilterEffect*>(target.get());
-            if (!photoFilter) return false;
-            photoFilter->restoreCustomPresetPinnedForSnapshot(
-                targetPhotoFilterCustomPresetPinned);
-        }
-        if (tracksTritoneCustomPresetPinned) {
-            auto* tritone = dynamic_cast<TritoneEffect*>(target.get());
-            if (!tritone) return false;
-            tritone->restoreCustomPresetPinnedForSnapshot(
-                targetTritoneCustomPresetPinned);
-        }
-        if (tracksGradientRampCustomPresetPinned) {
-            auto* gradientRamp = dynamic_cast<GradientRampEffect*>(target.get());
-            if (!gradientRamp) return false;
-            gradientRamp->restoreCustomPresetPinnedForSnapshot(
-                targetGradientRampCustomPresetPinned);
-        }
-        if (tracksFillCustomPresetPinned) {
-            auto* fillEffect = dynamic_cast<FillEffect*>(target.get());
-            if (!fillEffect) return false;
-            fillEffect->restoreCustomPresetPinnedForSnapshot(
-                targetFillCustomPresetPinned);
-        }
-        if (tracksColoramaCustomPresetPinned) {
-            auto* colorama = dynamic_cast<ColoramaEffect*>(target.get());
-            if (!colorama) return false;
-            colorama->restoreCustomPresetPinnedForSnapshot(
-                targetColoramaCustomPresetPinned);
-        }
-        return ArtifactPresetManager::effectToPresetJson(effect) == targetSnapshot;
-    };
-    if (applySnapshot(snapshot)) {
-        return true;
-    }
-    if (!compensation.isEmpty()) {
-        applySnapshot(compensation);
-    }
-    return false;
-}
-}
-
 void EffectPresetSnapshotCommand::undo() {
     lastOperationSucceeded_ = applyEffectPresetSnapshot(
         effect_.lock(), before_, after_);
@@ -1232,106 +1080,8 @@ size_t EffectPresetSnapshotCommand::estimatedMemoryBytes() const {
 
 bool EffectPresetSnapshotCommand::canSerialize() const {
     const auto effect = effect_.lock();
-    const bool beforeTracksColorBalancePresetPin =
-        before_.contains(kColorBalancePresetPinSnapshotKey);
-    const bool afterTracksColorBalancePresetPin =
-        after_.contains(kColorBalancePresetPinSnapshotKey);
-    const bool tracksColorBalancePresetPin =
-        beforeTracksColorBalancePresetPin || afterTracksColorBalancePresetPin;
-    const bool beforeTracksChannelMixerPresetPin =
-        before_.contains(kChannelMixerPresetPinSnapshotKey);
-    const bool afterTracksChannelMixerPresetPin =
-        after_.contains(kChannelMixerPresetPinSnapshotKey);
-    const bool tracksChannelMixerPresetPin =
-        beforeTracksChannelMixerPresetPin || afterTracksChannelMixerPresetPin;
-    const bool beforeTracksLevelsPresetPin =
-        before_.contains(kLevelsPresetPinSnapshotKey);
-    const bool afterTracksLevelsPresetPin =
-        after_.contains(kLevelsPresetPinSnapshotKey);
-    const bool tracksLevelsPresetPin =
-        beforeTracksLevelsPresetPin || afterTracksLevelsPresetPin;
-    const bool beforeTracksColoramaPresetPin =
-        before_.contains(kColoramaPresetPinSnapshotKey);
-    const bool afterTracksColoramaPresetPin =
-        after_.contains(kColoramaPresetPinSnapshotKey);
-    const bool tracksColoramaPresetPin =
-        beforeTracksColoramaPresetPin || afterTracksColoramaPresetPin;
-    const bool beforeTracksSelectiveColorPresetPin =
-        before_.contains(kSelectiveColorPresetPinSnapshotKey);
-    const bool afterTracksSelectiveColorPresetPin =
-        after_.contains(kSelectiveColorPresetPinSnapshotKey);
-    const bool tracksSelectiveColorPresetPin =
-        beforeTracksSelectiveColorPresetPin || afterTracksSelectiveColorPresetPin;
-    const bool beforeTracksPhotoFilterPresetPin =
-        before_.contains(kPhotoFilterPresetPinSnapshotKey);
-    const bool afterTracksPhotoFilterPresetPin =
-        after_.contains(kPhotoFilterPresetPinSnapshotKey);
-    const bool tracksPhotoFilterPresetPin =
-        beforeTracksPhotoFilterPresetPin || afterTracksPhotoFilterPresetPin;
-    const bool beforeTracksTritonePresetPin =
-        before_.contains(kTritonePresetPinSnapshotKey);
-    const bool afterTracksTritonePresetPin =
-        after_.contains(kTritonePresetPinSnapshotKey);
-    const bool tracksTritonePresetPin =
-        beforeTracksTritonePresetPin || afterTracksTritonePresetPin;
-    const bool beforeTracksGradientRampPresetPin =
-        before_.contains(kGradientRampPresetPinSnapshotKey);
-    const bool afterTracksGradientRampPresetPin =
-        after_.contains(kGradientRampPresetPinSnapshotKey);
-    const bool tracksGradientRampPresetPin =
-        beforeTracksGradientRampPresetPin || afterTracksGradientRampPresetPin;
-    const bool beforeTracksFillPresetPin =
-        before_.contains(kFillPresetPinSnapshotKey);
-    const bool afterTracksFillPresetPin =
-        after_.contains(kFillPresetPinSnapshotKey);
-    const bool tracksFillPresetPin =
-        beforeTracksFillPresetPin || afterTracksFillPresetPin;
     return !effectId_.isEmpty() && effect &&
-           (!tracksColorBalancePresetPin ||
-            (beforeTracksColorBalancePresetPin && afterTracksColorBalancePresetPin &&
-             before_.value(kColorBalancePresetPinSnapshotKey).isBool() &&
-             after_.value(kColorBalancePresetPinSnapshotKey).isBool() &&
-             dynamic_cast<ColorBalanceEffect*>(effect.get()) != nullptr)) &&
-           (!tracksChannelMixerPresetPin ||
-            (beforeTracksChannelMixerPresetPin && afterTracksChannelMixerPresetPin &&
-             before_.value(kChannelMixerPresetPinSnapshotKey).isBool() &&
-             after_.value(kChannelMixerPresetPinSnapshotKey).isBool() &&
-             dynamic_cast<ChannelMixerEffect*>(effect.get()) != nullptr)) &&
-           (!tracksLevelsPresetPin ||
-            (beforeTracksLevelsPresetPin && afterTracksLevelsPresetPin &&
-             before_.value(kLevelsPresetPinSnapshotKey).isBool() &&
-             after_.value(kLevelsPresetPinSnapshotKey).isBool() &&
-             dynamic_cast<LevelsEffect*>(effect.get()) != nullptr)) &&
-           (!tracksColoramaPresetPin ||
-            (beforeTracksColoramaPresetPin && afterTracksColoramaPresetPin &&
-             before_.value(kColoramaPresetPinSnapshotKey).isBool() &&
-             after_.value(kColoramaPresetPinSnapshotKey).isBool() &&
-             dynamic_cast<ColoramaEffect*>(effect.get()) != nullptr)) &&
-           (!tracksSelectiveColorPresetPin ||
-            (beforeTracksSelectiveColorPresetPin && afterTracksSelectiveColorPresetPin &&
-             before_.value(kSelectiveColorPresetPinSnapshotKey).isBool() &&
-             after_.value(kSelectiveColorPresetPinSnapshotKey).isBool() &&
-             dynamic_cast<SelectiveColorEffect*>(effect.get()) != nullptr)) &&
-           (!tracksPhotoFilterPresetPin ||
-            (beforeTracksPhotoFilterPresetPin && afterTracksPhotoFilterPresetPin &&
-             before_.value(kPhotoFilterPresetPinSnapshotKey).isBool() &&
-             after_.value(kPhotoFilterPresetPinSnapshotKey).isBool() &&
-             dynamic_cast<PhotoFilterEffect*>(effect.get()) != nullptr)) &&
-           (!tracksTritonePresetPin ||
-            (beforeTracksTritonePresetPin && afterTracksTritonePresetPin &&
-             before_.value(kTritonePresetPinSnapshotKey).isBool() &&
-             after_.value(kTritonePresetPinSnapshotKey).isBool() &&
-             dynamic_cast<TritoneEffect*>(effect.get()) != nullptr)) &&
-           (!tracksGradientRampPresetPin ||
-            (beforeTracksGradientRampPresetPin && afterTracksGradientRampPresetPin &&
-             before_.value(kGradientRampPresetPinSnapshotKey).isBool() &&
-             after_.value(kGradientRampPresetPinSnapshotKey).isBool() &&
-             dynamic_cast<GradientRampEffect*>(effect.get()) != nullptr)) &&
-           (!tracksFillPresetPin ||
-            (beforeTracksFillPresetPin && afterTracksFillPresetPin &&
-             before_.value(kFillPresetPinSnapshotKey).isBool() &&
-             after_.value(kFillPresetPinSnapshotKey).isBool() &&
-             dynamic_cast<FillEffect*>(effect.get()) != nullptr)) &&
+           effectPresetSnapshotPinsMatch(effect, before_, after_) &&
            !before_.isEmpty() && !after_.isEmpty() && !label_.isEmpty();
 }
 
@@ -3786,8 +3536,7 @@ bool applyCompositionDisplayNameForUndo(
         }
         project->projectChanged();
     }
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-        {QString(), QString()});
+    publishUndoManagerProjectChanged();
     if (auto* undo = UndoManager::instance()) {
         undo->notifyAnythingChanged();
     }
@@ -5749,10 +5498,8 @@ void notifyLayerBlendModeChanged(const ArtifactAbstractLayerPtr& layer) {
     }
     if (auto* composition =
             static_cast<ArtifactAbstractComposition*>(layer->composition())) {
-        ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
-            LayerChangedEvent{composition->id().toString(),
-                              layer->id().toString(),
-                              LayerChangedEvent::ChangeType::Modified});
+        publishUndoManagerLayerModified(composition->id().toString(),
+                                      layer->id().toString());
     }
 }
 
@@ -6365,13 +6112,11 @@ UndoManager::~UndoManager() { delete impl_; }
 
 void UndoManager::notifyPropertyChanged(const QString& effectId) {
     markEffectOwnersDirty(effectId);
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::PropertyChanged, effectId});
+    publishUndoManagerPropertyChanged(effectId);
 }
 
 void UndoManager::notifyAnythingChanged() {
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::AnythingChanged, {}});
+    publishUndoManagerAnythingChanged();
 }
 
 UndoManager* UndoManager::instance() {
@@ -6467,8 +6212,7 @@ bool UndoManager::push(std::unique_ptr<UndoCommand> cmd) {
         impl_->enforceBudget();
         impl_->applyOffloadPolicy();
     }
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::HistoryChanged, {}});
+    publishUndoManagerHistoryChanged();
     return true;
 }
 
@@ -6504,8 +6248,7 @@ bool UndoManager::acknowledgeCollaborativeOperation(
     pending.reset();
     impl_->enforceBudget();
     impl_->applyOffloadPolicy();
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::HistoryChanged, {}});
+    publishUndoManagerHistoryChanged();
     return true;
 }
 
@@ -6566,8 +6309,7 @@ bool UndoManager::rejectCollaborativeOperation(
 
     if (impl_->actionRecording_) impl_->actionRecordingFailed_ = true;
     pending.reset();
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::HistoryChanged, {}});
+    publishUndoManagerHistoryChanged();
     return true;
 }
 
@@ -6581,8 +6323,7 @@ bool UndoManager::applyCollaborativePropertySet(
         resolveLayer(layerId), propertyPath, expectedValue, value);
     if (applied) {
         notifyAnythingChanged();
-        ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-            {QString(), QString()});
+        publishUndoManagerProjectChanged();
     }
     return applied;
 }
@@ -6729,16 +6470,14 @@ bool UndoManager::applyCollaborativePropertyBatch(const QJsonObject& payload) {
             }
             if (!rollbackSucceeded) {
                 notifyAnythingChanged();
-                ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-                    {QString(), QString()});
+                publishUndoManagerProjectChanged();
             }
             return false;
         }
     }
 
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-        {QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -6804,8 +6543,7 @@ bool UndoManager::applyCollaborativePropertyKeyframes(
         return false;
     }
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-        {QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -6823,7 +6561,7 @@ bool UndoManager::applyCollaborativePropertyExpression(
     if (property->getExpression() != next.toString()) return false;
     notifyLayerPropertyChanged(layer, propertyPath);
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -6843,7 +6581,7 @@ bool UndoManager::applyCollaborativeLayerComponents(
     }
     notifyLayerPropertyChanged(layer, QStringLiteral("component.descriptors"));
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -6889,7 +6627,7 @@ bool UndoManager::applyCollaborativeLayerStack(
                          ? QStringLiteral("text.animators")
                          : QStringLiteral("clone.effectors"));
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -6919,8 +6657,7 @@ bool UndoManager::applyCollaborativeLayerModulation(
         return false;
     }
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-        {QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -6959,7 +6696,7 @@ bool UndoManager::applyCollaborativeLayerAudioDeClickRanges(
         return false;
     }
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -6982,7 +6719,7 @@ bool UndoManager::applyCollaborativeLayerAnimationStack(
     }
     layer->changed();
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7006,11 +6743,10 @@ bool UndoManager::applyCollaborativeLayerText(
     notifyAnythingChanged();
     if (auto* composition = static_cast<ArtifactAbstractComposition*>(
             textLayer->composition())) {
-        ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
-            LayerChangedEvent{composition->id().toString(), textLayer->id().toString(),
-                              LayerChangedEvent::ChangeType::Modified});
+        publishUndoManagerLayerModified(composition->id().toString(),
+                                        textLayer->id().toString());
     }
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7030,7 +6766,7 @@ bool UndoManager::applyCollaborativeLayerRename(
     }
     notifyLayerPropertyChanged(layer, QStringLiteral("layer.name"));
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7054,7 +6790,7 @@ bool UndoManager::applyCollaborativeLayerVariant(
     }
     notifyLayerPropertyChanged(layer, QStringLiteral("layer.variant"));
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7080,7 +6816,7 @@ bool UndoManager::applyCollaborativeLayerBlendMode(
     }
     notifyLayerPropertyChanged(layer, QStringLiteral("layer.blendMode"));
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7103,7 +6839,7 @@ bool UndoManager::applyCollaborativeLayerOpacity(
     }
     notifyLayerPropertyChanged(layer, QStringLiteral("layer.opacity"));
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7132,7 +6868,7 @@ bool UndoManager::applyCollaborativeLayerParent(
     }
     notifyLayerTransformChanged(layer);
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7150,7 +6886,7 @@ bool UndoManager::applyCollaborativeLayerVisibility(
     }
     notifyLayerPropertyChanged(layer, QStringLiteral("layer.visible"));
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7179,7 +6915,7 @@ bool UndoManager::applyCollaborativeLayerFlag(
         layer, flag == QStringLiteral("solo")
                    ? QStringLiteral("layer.solo") : QStringLiteral("layer.shy"));
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7197,7 +6933,7 @@ bool UndoManager::applyCollaborativeLayerEditLock(
     }
     notifyLayerPropertyChanged(layer, QStringLiteral("layer.editLocked"));
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7233,7 +6969,7 @@ bool UndoManager::applyCollaborativeLayerMembership(
             return false;
         }
         notifyAnythingChanged();
-        ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+        publishUndoManagerProjectChanged();
         return true;
     }
     if (operationType == QStringLiteral("layer.add")) {
@@ -7314,7 +7050,7 @@ bool UndoManager::applyCollaborativeLayerMembership(
         return false;
     }
     notifyAnythingChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
+    publishUndoManagerProjectChanged();
     return true;
 }
 
@@ -7450,8 +7186,7 @@ void UndoManager::undo() {
         pending.previousVersion = previousVersion;
         impl_->pendingCollaborationEdit_ = std::move(pending);
     }
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::HistoryChanged, {}});
+    publishUndoManagerHistoryChanged();
 }
 
 void UndoManager::redo() {
@@ -7515,8 +7250,7 @@ void UndoManager::redo() {
         pending.previousVersion = previousVersion;
         impl_->pendingCollaborationEdit_ = std::move(pending);
     }
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::HistoryChanged, {}});
+    publishUndoManagerHistoryChanged();
 }
 
 bool UndoManager::canUndo() const {
@@ -7536,8 +7270,7 @@ void UndoManager::clearHistory() {
     impl_->nextStateId_ = 1;
     impl_->version_ = 0;
     impl_->savedVersion_ = 0;
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::HistoryChanged, {}});
+    publishUndoManagerHistoryChanged();
 }
 
 size_t UndoManager::undoCount() const { return impl_->undoStack.size(); }
@@ -7575,8 +7308,7 @@ void UndoManager::setMaxHistorySize(size_t maxSize) {
     if (impl_->pendingCollaborationEdit_) return;
     impl_->budget_.maxEntryCount = std::max<size_t>(1, maxSize);
     impl_->enforceBudget();
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::HistoryChanged, {}});
+    publishUndoManagerHistoryChanged();
 }
 
 size_t UndoManager::maxHistorySize() const { return impl_->maxHistorySize_; }
@@ -7585,8 +7317,7 @@ void UndoManager::setBudget(const UndoBudget& budget) {
     impl_->budget_ = budget;
     impl_->budget_.maxEntryCount = std::max<size_t>(1, impl_->budget_.maxEntryCount);
     impl_->enforceBudget();
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::HistoryChanged, {}});
+    publishUndoManagerHistoryChanged();
 }
 const UndoManager::UndoBudget& UndoManager::budget() const { return impl_->budget_; }
 size_t UndoManager::currentMemoryBytes() const {
@@ -7771,8 +7502,7 @@ bool UndoManager::loadSessionHistory(const QString& path) {
     }
     impl_->version_ = restoredVersion;
     impl_->enforceBudget();
-    ArtifactCore::globalEventBus().publish<UndoManagerChangedEvent>(
-        {UndoManagerChangeKind::HistoryChanged, {}});
+    publishUndoManagerHistoryChanged();
     return true;
 }
 bool UndoManager::hasUnsavedChanges() const {
@@ -8149,8 +7879,7 @@ bool applyProjectItemNameForUndo(const QString& itemId, const QString& name) {
         return false;
     }
     project->projectChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-        {QString(), QString()});
+    publishUndoManagerProjectChanged();
     if (auto* undo = UndoManager::instance()) {
         undo->notifyAnythingChanged();
     }
@@ -8197,8 +7926,7 @@ bool applyProjectItemTagsForUndo(const QString& itemId,
         return false;
     }
     project->projectChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-        {QString(), QString()});
+    publishUndoManagerProjectChanged();
     if (auto* undo = UndoManager::instance()) {
         undo->notifyAnythingChanged();
     }
@@ -8220,8 +7948,7 @@ bool applyFootageAssetRoleForUndo(const QString& itemId,
         return false;
     }
     project->projectChanged();
-    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-        {QString(), QString()});
+    publishUndoManagerProjectChanged();
     if (auto* undo = UndoManager::instance()) undo->notifyAnythingChanged();
     return true;
 }
@@ -8353,122 +8080,6 @@ bool SetFootageAssetRoleCommand::deserialize(const QJsonObject& data) {
     newUsage_ = static_cast<ProjectAssetUsage>(newUsage);
     newRole_ = static_cast<ProjectRenderInputRole>(newRole);
     return !itemId_.isEmpty();
-}
-
-static bool applyTrackerJsonForUndo(int trackerId, const QString& json) {
-    if (trackerId <= 0 || json.isEmpty()) {
-        return false;
-    }
-    ArtifactCore::MotionTracker* tracker =
-        ArtifactCore::TrackerManager::instance().tracker(trackerId);
-    return tracker && tracker->fromJson(json);
-}
-
-TrackerResultCommand::TrackerResultCommand(int trackerId, const QString& oldJson,
-                                           const QString& newJson)
-    : trackerId_(trackerId), oldJson_(oldJson), newJson_(newJson) {}
-
-TrackerResultCommand::TrackerResultCommand(int trackerId, const QString& oldJson,
-                                           const QString& newJson,
-                                           bool alreadyApplied)
-    : TrackerResultCommand(trackerId, oldJson, newJson) {
-    alreadyApplied_ = alreadyApplied;
-}
-
-void TrackerResultCommand::undo() {
-    lastOperationSucceeded_ = applyTrackerJsonForUndo(trackerId_, oldJson_);
-}
-
-void TrackerResultCommand::redo() {
-    if (alreadyApplied_) {
-        // Skip only the first redo invoked when the command is pushed; later
-        // redo calls must restore newJson_ after an undo.
-        alreadyApplied_ = false;
-        lastOperationSucceeded_ = true;
-        return;
-    }
-    lastOperationSucceeded_ = applyTrackerJsonForUndo(trackerId_, newJson_);
-}
-
-QString TrackerResultCommand::label() const {
-    return QStringLiteral("Motion Tracking Result");
-}
-
-size_t TrackerResultCommand::estimatedMemoryBytes() const {
-    return sizeof(*this) +
-           static_cast<size_t>(oldJson_.size() + newJson_.size()) * sizeof(QChar);
-}
-
-QJsonObject TrackerResultCommand::serialize() const {
-    return QJsonObject{{QStringLiteral("trackerId"), trackerId_},
-                       {QStringLiteral("oldJson"), oldJson_},
-                       {QStringLiteral("newJson"), newJson_}};
-}
-
-bool TrackerResultCommand::deserialize(const QJsonObject& data) {
-    const int trackerId = data.value(QStringLiteral("trackerId")).toInt(0);
-    if (trackerId <= 0) {
-        return false;
-    }
-    trackerId_ = trackerId;
-    oldJson_ = data.value(QStringLiteral("oldJson")).toString();
-    newJson_ = data.value(QStringLiteral("newJson")).toString();
-    return !oldJson_.isEmpty() && !newJson_.isEmpty();
-}
-
-SetLayerMotionTrackerCommand::SetLayerMotionTrackerCommand(
-    const ArtifactAbstractLayerPtr& layer, int oldTrackerId, int newTrackerId)
-    : layer_(ArtifactCore::dynamicPointerCast<ArtifactVideoLayer>(layer)),
-      layerId_(layer ? layer->id().toQString() : QString()),
-      oldTrackerId_(oldTrackerId), newTrackerId_(newTrackerId) {}
-
-QStringList SetLayerMotionTrackerCommand::collaborationTargetLayerIds() const {
-    return layerId_.isEmpty() ? QStringList{} : QStringList{layerId_};
-}
-
-void SetLayerMotionTrackerCommand::undo() {
-    const auto videoLayer =
-        ArtifactCore::dynamicPointerCast<ArtifactVideoLayer>(layer_);
-    if (!videoLayer) {
-        lastOperationSucceeded_ = false;
-        return;
-    }
-    videoLayer->setMotionTrackerId(oldTrackerId_);
-    videoLayer->changed();
-    lastOperationSucceeded_ = videoLayer->motionTrackerId() == oldTrackerId_;
-}
-
-void SetLayerMotionTrackerCommand::redo() {
-    const auto videoLayer =
-        ArtifactCore::dynamicPointerCast<ArtifactVideoLayer>(layer_);
-    if (!videoLayer) {
-        lastOperationSucceeded_ = false;
-        return;
-    }
-    videoLayer->setMotionTrackerId(newTrackerId_);
-    videoLayer->changed();
-    lastOperationSucceeded_ = videoLayer->motionTrackerId() == newTrackerId_;
-}
-
-QString SetLayerMotionTrackerCommand::label() const {
-    return QStringLiteral("Link Motion Tracker");
-}
-
-size_t SetLayerMotionTrackerCommand::estimatedMemoryBytes() const {
-    return sizeof(*this) + static_cast<size_t>(layerId_.size()) * sizeof(QChar);
-}
-
-QJsonObject SetLayerMotionTrackerCommand::serialize() const {
-    return QJsonObject{{QStringLiteral("layerId"), layerId_},
-                       {QStringLiteral("oldTrackerId"), oldTrackerId_},
-                       {QStringLiteral("newTrackerId"), newTrackerId_}};
-}
-
-bool SetLayerMotionTrackerCommand::deserialize(const QJsonObject& data) {
-    layerId_ = data.value(QStringLiteral("layerId")).toString();
-    oldTrackerId_ = data.value(QStringLiteral("oldTrackerId")).toInt(0);
-    newTrackerId_ = data.value(QStringLiteral("newTrackerId")).toInt(0);
-    return !layerId_.isEmpty();
 }
 
 MoveProjectItemCommand::MoveProjectItemCommand(ProjectItem* item,

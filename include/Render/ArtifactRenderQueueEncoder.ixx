@@ -31,6 +31,11 @@ bool isImageSequenceContainer(const QString& format);
 QString sequenceExtension(const QString& format, const QString& codec);
 bool isVideoContainer(const QString& format);
 bool isAudioContainer(const QString& format);
+
+// Compressed audio-only container -> audio codec name understood by
+// FFmpegAudioEncoder::encodeAudio. Empty for WAV (PCM flavour comes from
+// job.codec) and for non-audio containers.
+QString audioCodecForContainer(const QString& format);
 QString normalizeCodecName(const QString& codec);
 
 // Alpha contract helpers. The canonical names are stable enough to be used

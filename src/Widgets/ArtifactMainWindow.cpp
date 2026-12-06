@@ -1,4 +1,6 @@
 module;
+#include "../../include/Widgets/Render/ArtifactCompositionFocusReview.hpp"
+#include "../../include/Widgets/Render/ArtifactDeformationUndoAccess.hpp"
 #include <algorithm>
 #include <utility>
 #if defined(_WIN32)
@@ -72,16 +74,13 @@ module;
 module Artifact.MainWindow;
 
 import Widgets.Common.DialogPlacement;
-import Artifact.Application.Manager;
+import Artifact.Application.Manager.Access;
 import Artifact.Tool.MotionSketchTool;
 import Artifact.Tool.Brush;
 import Artifact.Tool.PuppetTool;
-import Artifact.Widgets.CompositionTextPuppetUndoCommands;
-import Artifact.Widgets.CompositionEditor;
-import Artifact.Widgets.CompositionRenderController;
-import Artifact.Service.Playback;
+import Artifact.Service.PlaybackTransport;
 import Artifact.Tool.Manager;
-import Artifact.Composition.Abstract;
+import Artifact.Composition.Access;
 import Artifact.Event.Layer.Selection.Types;
 import Artifact.Event.Layer.Change.Types;
 import Artifact.Event.Project.State.Types;
@@ -1212,11 +1211,8 @@ public:
   QString nativeImmersiveTargetDock_;
   bool focusMode_ = false;
   Qt::WindowStates focusWindowState_{};
-  QPointer<ArtifactCompositionEditor> focusReviewEditor_;
-  bool focusShowGuides_ = false;
-  bool focusShowSafeMargins_ = false;
-  bool focusShowGizmo_ = false;
-  bool focusShowGrid_ = false;
+  QPointer<QWidget> focusReviewEditor_;
+  CompositionFocusReviewState focusReviewState_;
   QHash<QWidget *, bool> focusChromeVisibility_;
 #if defined(ARTIFACT_QADS_COMPAT_BACKEND)
   QHash<CDockWidget *, bool> focusDockVisibility_;
@@ -1397,8 +1393,7 @@ public:
       return;
     }
 
-    auto *app = ArtifactApplicationManager::instance();
-    auto *selection = app ? app->layerSelectionManager() : nullptr;
+    auto *selection = ArtifactLayerSelectionManager::instance();
     const auto current =
         selection ? selection->currentLayer() : ArtifactAbstractLayerPtr{};
     const auto textLayer = ArtifactCore::dynamicPointerCast<ArtifactTextLayer>(current);
@@ -1424,8 +1419,7 @@ public:
       return;
     }
 
-    auto *app = ArtifactApplicationManager::instance();
-    auto *selection = app ? app->layerSelectionManager() : nullptr;
+    auto *selection = ArtifactLayerSelectionManager::instance();
     const auto current =
         selection ? selection->currentLayer() : ArtifactAbstractLayerPtr{};
     const auto shapeLayer =
@@ -1467,27 +1461,26 @@ public:
 
   void syncPuppetToolOptions(ArtifactMainWindow *owner) {
     if (!owner || !toolOptionsBar) return;
-    auto *app = ArtifactApplicationManager::instance();
-    auto *selection = app ? app->layerSelectionManager() : nullptr;
+    auto *selection = ArtifactLayerSelectionManager::instance();
     const auto current = selection ? selection->currentLayer()
                                    : ArtifactAbstractLayerPtr{};
     const auto layer = current;
-    const auto *toolManager = app ? app->toolManager() : nullptr;
+    const auto *toolManager = static_cast<ArtifactToolManager*>(applicationToolManagerOpaque());
     const auto activeTool = toolManager ? toolManager->activeTool()
                                         : ToolType::Selection;
     const bool puppetActive = activeTool == ToolType::Puppet;
-    if (!layer || !app || !app->puppetTool()) {
+    if (!layer || !static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque())) {
       toolOptionsBar->setPuppetOptions(0, 5, 5, !puppetActive);
       return;
     }
     const auto state = layer->deformation2DData();
     toolOptionsBar->setPuppetOptions(
-        static_cast<int>(app->puppetTool()->deformation2DMode(layer->id())),
+        static_cast<int>(static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque())->deformation2DMode(layer->id())),
         std::clamp(state.value(QStringLiteral("columns")).toInt(5), 2, 64),
         std::clamp(state.value(QStringLiteral("rows")).toInt(5), 2, 64),
         puppetActive, state.value(QStringLiteral("enabled")).toBool(true),
-        app->puppetTool()->isProportionalEditingEnabled(),
-        static_cast<double>(app->puppetTool()->proportionalEditRadius()));
+        static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque())->isProportionalEditingEnabled(),
+        static_cast<double>(static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque())->proportionalEditRadius()));
   }
 };
 
@@ -1651,8 +1644,7 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
         const QString &toolName = event.toolName;
         const QString &optionName = event.optionName;
         const QVariant &value = event.value;
-        auto *app = ArtifactApplicationManager::instance();
-        auto *selection = app ? app->layerSelectionManager() : nullptr;
+        auto *selection = ArtifactLayerSelectionManager::instance();
         const auto current =
             selection ? selection->currentLayer() : ArtifactAbstractLayerPtr{};
 
@@ -1665,7 +1657,7 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
 
         if (toolName == QStringLiteral("パペット")) {
           const auto layer = current;
-          auto *puppet = app ? app->puppetTool() : nullptr;
+          auto *puppet = static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque());
           if (!layer || !puppet) return;
           const auto state = layer->deformation2DData();
           const int columns = std::clamp(state.value(QStringLiteral("columns")).toInt(5), 2, 64);
@@ -1679,9 +1671,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
               after[QStringLiteral("enabled")] = enabled;
               layer->setDeformation2DData(after);
               if (auto *undo = UndoManager::instance()) {
-                if (!undo->push(std::make_unique<Deformation2DStateUndoCommand>(
-                        current, before, after,
-                        QStringLiteral("Toggle 2D Deformer"), puppet))) {
+                if (!pushCompositionDeformationUndo(undo, &current, before, after,
+                        QStringLiteral("Toggle 2D Deformer"), puppet)) {
                   puppet->restoreLayerData(layer->id(), before, layer.get());
                   impl_->syncPuppetToolOptions(this);
                 }
@@ -1696,9 +1687,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
                 impl_->syncPuppetToolOptions(this);
                 if (auto *undo = UndoManager::instance()) {
                   const QJsonObject after = layer->deformation2DData();
-                  if (!undo->push(std::make_unique<Deformation2DStateUndoCommand>(
-                          current, before, after,
-                          QStringLiteral("Change 2D Deformer Mode"), puppet))) {
+                  if (!pushCompositionDeformationUndo(undo, &current, before, after,
+                        QStringLiteral("Change 2D Deformer Mode"), puppet)) {
                     puppet->restoreLayerData(layer->id(), before, layer.get());
                     impl_->syncPuppetToolOptions(this);
                   }
@@ -1714,9 +1704,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
               impl_->syncPuppetToolOptions(this);
               if (auto *undo = UndoManager::instance()) {
                 const QJsonObject after = layer->deformation2DData();
-                if (!undo->push(std::make_unique<Deformation2DStateUndoCommand>(
-                        current, before, after,
-                        QStringLiteral("Change Deformer Grid Columns"), puppet))) {
+                if (!pushCompositionDeformationUndo(undo, &current, before, after,
+                        QStringLiteral("Change Deformer Grid Columns"), puppet)) {
                   puppet->restoreLayerData(layer->id(), before, layer.get());
                   impl_->syncPuppetToolOptions(this);
                 }
@@ -1729,9 +1718,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
               impl_->syncPuppetToolOptions(this);
               if (auto *undo = UndoManager::instance()) {
                 const QJsonObject after = layer->deformation2DData();
-                if (!undo->push(std::make_unique<Deformation2DStateUndoCommand>(
-                        current, before, after,
-                        QStringLiteral("Change Deformer Grid Rows"), puppet))) {
+                if (!pushCompositionDeformationUndo(undo, &current, before, after,
+                        QStringLiteral("Change Deformer Grid Rows"), puppet)) {
                   puppet->restoreLayerData(layer->id(), before, layer.get());
                   impl_->syncPuppetToolOptions(this);
                 }
@@ -1750,7 +1738,7 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
         if (toolName == QStringLiteral("ブラシ") ||
             toolName == QStringLiteral("消しゴム") ||
             toolName == QStringLiteral("コピースタンプ")) {
-          auto *brushTool = app ? app->brushTool() : nullptr;
+          auto *brushTool = static_cast<ArtifactBrushTool*>(applicationBrushToolOpaque());
           if (!brushTool) {
             return;
           }
@@ -1853,8 +1841,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             optionName == QStringLiteral("smoothing")) {
           QSettings motionSettings;
           motionSettings.setValue(QStringLiteral("motionSketch/smoothing"), value);
-          if (app && app->motionSketchTool()) {
-            app->motionSketchTool()->setSmoothing(
+          if (static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())) {
+            static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())->setSmoothing(
                 std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
           }
           return;
@@ -1864,8 +1852,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             optionName == QStringLiteral("sampleRate")) {
           QSettings motionSettings;
           motionSettings.setValue(QStringLiteral("motionSketch/sampleRate"), value);
-          if (app && app->motionSketchTool()) {
-            app->motionSketchTool()->setSampleRate(
+          if (static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())) {
+            static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())->setSampleRate(
                 std::clamp(value.toFloat(), 1.0f, 60.0f));
           }
           return;
@@ -1875,8 +1863,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             optionName == QStringLiteral("showWireframe")) {
           QSettings motionSettings;
           motionSettings.setValue(QStringLiteral("motionSketch/showWireframe"), value);
-          if (app && app->motionSketchTool()) {
-            app->motionSketchTool()->setShowWireframe(value.toBool());
+          if (static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())) {
+            static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())->setShowWireframe(value.toBool());
           }
           return;
         }
@@ -1957,7 +1945,7 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
           textLayer->setDirty(LayerDirtyFlag::Property);
           textLayer->addDirtyReason(LayerDirtyReason::UserEdit);
           textLayer->changed();
-          if (auto *comp = static_cast<ArtifactAbstractComposition *>(
+          if (auto *comp = static_cast<ArtifactAbstractCompositionAccess *>(
                   textLayer->composition())) {
             ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
                 LayerChangedEvent{comp->id().toString(),
@@ -2104,7 +2092,7 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
 
         shapeLayer->setDirty(LayerDirtyFlag::Property);
         shapeLayer->addDirtyReason(LayerDirtyReason::UserEdit);
-        if (auto *comp = static_cast<ArtifactAbstractComposition *>(
+        if (auto *comp = static_cast<ArtifactAbstractCompositionAccess *>(
                 shapeLayer->composition())) {
           ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
               LayerChangedEvent{comp->id().toString(),
@@ -2116,8 +2104,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
   // Restore the shared brush profile after the option route is established.
   // The toolbar widgets may be recreated independently, so the BrushTool is
   // the single source of truth for the restored values.
-  if (auto *app = ArtifactApplicationManager::instance()) {
-    if (auto *brushTool = app->brushTool()) {
+  {
+    if (auto *brushTool = static_cast<ArtifactBrushTool*>(applicationBrushToolOpaque())) {
       QSettings brushSettings;
       brushTool->setRadius(brushSettings.value(QStringLiteral("brush/brushSize"),
                                                brushTool->radius()).toFloat());
@@ -2204,8 +2192,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
     }
   }
   impl_->toolOptionsBar->syncBrushOptionsFromTool();
-  if (auto *app = ArtifactApplicationManager::instance()) {
-    if (auto *motion = app->motionSketchTool()) {
+  {
+    if (auto *motion = static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())) {
       QSettings motionSettings;
       motion->setSmoothing(motionSettings.value(
           QStringLiteral("motionSketch/smoothing"), motion->smoothing() * 100.0f).toFloat() /
@@ -2236,8 +2224,7 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
               if (!impl_) {
                 return;
               }
-              auto *app = ArtifactApplicationManager::instance();
-              auto *selection = app ? app->layerSelectionManager() : nullptr;
+              auto *selection = ArtifactLayerSelectionManager::instance();
               const auto current = selection ? selection->currentLayer()
                                              : ArtifactAbstractLayerPtr{};
               if (!current || current->id().toString() != layerId) {
@@ -3334,21 +3321,8 @@ void ArtifactMainWindow::enterFocusMode() {
 
   impl_->focusMode_ = true;
   impl_->focusWindowState_ = windowState();
-  impl_->focusReviewEditor_ =
-      qobject_cast<ArtifactCompositionEditor *>(impl_->centralWorkspaceWidget);
-  if (impl_->focusReviewEditor_) {
-    impl_->focusReviewEditor_->setPresentationMode(true);
-    if (auto *controller = impl_->focusReviewEditor_->renderController()) {
-      impl_->focusShowGuides_ = controller->isShowGuides();
-      impl_->focusShowSafeMargins_ = controller->isShowSafeMargins();
-      impl_->focusShowGizmo_ = controller->isShowGizmoOverlay();
-      impl_->focusShowGrid_ = controller->isShowGrid();
-      controller->setShowGuides(false);
-      controller->setShowSafeMargins(false);
-      controller->setShowGizmoOverlay(false);
-      controller->setShowGrid(false);
-    }
-  }
+  impl_->focusReviewEditor_ = beginCompositionFocusReview(
+      impl_->centralWorkspaceWidget, impl_->focusReviewState_);
   showFullScreen();
   impl_->focusChromeVisibility_.clear();
 #if defined(ARTIFACT_QADS_COMPAT_BACKEND)
@@ -3413,13 +3387,7 @@ void ArtifactMainWindow::exitFocusMode() {
 
   impl_->focusMode_ = false;
   if (impl_->focusReviewEditor_) {
-    impl_->focusReviewEditor_->setPresentationMode(false);
-    if (auto *controller = impl_->focusReviewEditor_->renderController()) {
-      controller->setShowGuides(impl_->focusShowGuides_);
-      controller->setShowSafeMargins(impl_->focusShowSafeMargins_);
-      controller->setShowGizmoOverlay(impl_->focusShowGizmo_);
-      controller->setShowGrid(impl_->focusShowGrid_);
-    }
+    endCompositionFocusReview(impl_->focusReviewEditor_, impl_->focusReviewState_);
     impl_->focusReviewEditor_.clear();
   }
   setWindowState(impl_->focusWindowState_);
@@ -3469,6 +3437,10 @@ void ArtifactMainWindow::toggleFocusMode() {
   } else {
     enterFocusMode();
   }
+}
+
+void ArtifactMainWindow::setWorkspaceModeFromText(const QString& text) {
+  setWorkspaceMode(workspaceModeInfoForText(text).mode);
 }
 
 void ArtifactMainWindow::setWorkspaceMode(WorkspaceMode mode) {
@@ -5345,15 +5317,11 @@ bool ArtifactMainWindow::eventFilter(QObject *watched, QEvent *event) {
         } else if (impl_->focusReviewEditor_) {
           if (keyEvent->key() == Qt::Key_Space) {
             if (!keyEvent->isAutoRepeat()) {
-              impl_->focusReviewEditor_->togglePlayPause();
+              toggleCompositionFocusReviewPlayback(impl_->focusReviewEditor_);
             }
-          } else if (auto *playback = ArtifactPlaybackService::instance()) {
-            impl_->focusReviewEditor_->pause();
-            if (keyEvent->key() == Qt::Key_Left) {
-              playback->goToPreviousFrame();
-            } else {
-              playback->goToNextFrame();
-            }
+          } else if (playbackTransportAvailable()) {
+            pauseCompositionFocusReviewPlayback(impl_->focusReviewEditor_);
+            stepCurrentComposition(keyEvent->key() == Qt::Key_Left);
           }
         }
         keyEvent->accept();

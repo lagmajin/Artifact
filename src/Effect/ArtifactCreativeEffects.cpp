@@ -23,6 +23,7 @@ module Artifact.Effect.Creative;
 import Artifact.Effect.Abstract;
 import Artifact.Effect.ImplBase;
 import Image.ImageF32x4_RGBA;
+import Image.EffectCommon;
 import Graphics.SurfaceColorContract;
 import Image.ImageF32x4RGBAWithCache;
 import Image.MultiChannelImage;
@@ -4333,6 +4334,107 @@ void ArtifactOldTVEffect::apply(const ImageF32x4RGBAWithCache& src, ImageF32x4RG
             dst[3] = c[3];
         }
     });
+}
+
+class ArtifactHalationEffect::Impl {
+public:
+    float threshold = 0.78f;
+    float softKnee = 0.22f;
+    float radius = 24.0f;
+    float strength = 0.85f;
+    float tintR = 1.0f;
+    float tintG = 0.38f;
+    float tintB = 0.14f;
+    float corePreservation = 0.35f;
+    float mix = 1.0f;
+
+    ArtifactCore::EffectCommonWorkspace workspace;
+    ArtifactCore::ImageF32x4_RGBA highlightBuffer;
+    ArtifactCore::ImageF32x4_RGBA blurBuffer;
+};
+
+ArtifactHalationEffect::ArtifactHalationEffect() : impl_(new Impl()) {
+    setEffectID(ArtifactCore::UniString("builtin.halation"));
+    setDisplayName(ArtifactCore::UniString("Halation / Film Bloom"));
+    setPipelineStage(EffectPipelineStage::Rasterizer);
+    setAllowOverscan(true);
+}
+
+ArtifactHalationEffect::~ArtifactHalationEffect() {
+    delete impl_;
+}
+
+void ArtifactHalationEffect::apply(const ImageF32x4RGBAWithCache& src,
+                                   ImageF32x4RGBAWithCache& dst) {
+    const auto& srcImg = src.image();
+    auto& dstImg = dst.image();
+    const int w = srcImg.width();
+    const int h = srcImg.height();
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+
+    dstImg = srcImg;
+    if (impl_->strength <= 0.0f || impl_->mix <= 0.0f) {
+        return;
+    }
+
+    ArtifactCore::HighlightExtractParams extractParams;
+    extractParams.threshold = impl_->threshold;
+    extractParams.softKnee = impl_->softKnee;
+    extractParams.intensity = 1.0f;
+    ArtifactCore::extractHighlights(srcImg, impl_->highlightBuffer, extractParams);
+
+    ArtifactCore::MultiScaleBlurParams blurParams;
+    blurParams.radius = impl_->radius;
+    blurParams.levels = 4;
+    ArtifactCore::applyMultiScaleBlur(impl_->highlightBuffer, impl_->blurBuffer, impl_->workspace, blurParams);
+
+    ArtifactCore::CompositeTintParams compParams;
+    compParams.tintR = impl_->tintR;
+    compParams.tintG = impl_->tintG;
+    compParams.tintB = impl_->tintB;
+    compParams.strength = impl_->strength * impl_->mix;
+    compParams.corePreservation = impl_->corePreservation;
+    compParams.blendMode = ArtifactCore::EffectBlendMode::Add;
+    ArtifactCore::compositeEffectLayer(dstImg, impl_->blurBuffer, compParams);
+}
+
+std::vector<ArtifactCore::AbstractProperty> ArtifactHalationEffect::getProperties() const {
+    std::vector<ArtifactCore::AbstractProperty> p;
+    addCreativeFloat(p, "threshold", "Threshold", impl_->threshold, 0.0f, 2.0f);
+    addCreativeFloat(p, "softKnee", "Soft Knee", impl_->softKnee, 0.01f, 1.0f);
+    addCreativeFloat(p, "radius", "Spread Radius", impl_->radius, 1.0f, 128.0f);
+    addCreativeFloat(p, "strength", "Strength", impl_->strength, 0.0f, 4.0f);
+    addCreativeFloat(p, "tintR", "Scatter Red", impl_->tintR, 0.0f, 2.0f);
+    addCreativeFloat(p, "tintG", "Scatter Green", impl_->tintG, 0.0f, 2.0f);
+    addCreativeFloat(p, "tintB", "Scatter Blue", impl_->tintB, 0.0f, 2.0f);
+    addCreativeFloat(p, "corePreservation", "Core Preservation", impl_->corePreservation, 0.0f, 1.0f);
+    addCreativeFloat(p, "mix", "Mix", impl_->mix, 0.0f, 1.0f);
+    return p;
+}
+
+void ArtifactHalationEffect::setPropertyValue(const ArtifactCore::UniString& name,
+                                              const QVariant& value) {
+    const QString k = name.toQString();
+    const float raw = value.toFloat();
+    const float n = std::isfinite(raw) ? raw : 0.0f;
+    if (k == QStringLiteral("threshold")) impl_->threshold = std::clamp(n, 0.0f, 2.0f);
+    else if (k == QStringLiteral("softKnee")) impl_->softKnee = std::clamp(n, 0.01f, 1.0f);
+    else if (k == QStringLiteral("radius")) impl_->radius = std::clamp(n, 1.0f, 128.0f);
+    else if (k == QStringLiteral("strength")) impl_->strength = std::clamp(n, 0.0f, 4.0f);
+    else if (k == QStringLiteral("tintR")) impl_->tintR = std::clamp(n, 0.0f, 2.0f);
+    else if (k == QStringLiteral("tintG")) impl_->tintG = std::clamp(n, 0.0f, 2.0f);
+    else if (k == QStringLiteral("tintB")) impl_->tintB = std::clamp(n, 0.0f, 2.0f);
+    else if (k == QStringLiteral("corePreservation")) impl_->corePreservation = std::clamp(n, 0.0f, 1.0f);
+    else if (k == QStringLiteral("mix")) impl_->mix = std::clamp(n, 0.0f, 1.0f);
+    else ArtifactAbstractEffect::setPropertyValue(name, value);
+}
+
+EffectROIHint ArtifactHalationEffect::roiHint() const {
+    return {.kind = EffectROIHintKind::Glow,
+            .expansionPixels = impl_->radius * 2.0f,
+            .requiresFullFrame = false};
 }
 
 } // namespace Artifact

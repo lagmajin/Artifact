@@ -1,4 +1,5 @@
 module;
+#include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
 #include <memory>
 
@@ -65,3 +66,8 @@ export int runAdjustmentLayerTests()
 }
 
 } // namespace Artifact
+
+extern "C++" int Artifact::TestRenderContracts::runAdjustmentLayerTests()
+{
+    return Artifact::runAdjustmentLayerTests();
+}

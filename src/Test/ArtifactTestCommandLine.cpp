@@ -1,4 +1,5 @@
 module;
+#include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
 #include <QDebug>
 #include <QStringList>
@@ -167,3 +168,8 @@ int runCommandLineTests()
 }
 
 } // namespace Artifact
+
+extern "C++" int Artifact::TestRenderContracts::runCommandLineTests()
+{
+    return Artifact::runCommandLineTests();
+}

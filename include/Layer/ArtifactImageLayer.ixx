@@ -9,6 +9,7 @@
 #include <QStringList>
 #include <QVariant>
 #include <QUuid>
+#include <TextureView.h>
 #include <wobjectimpl.h>
 #include <opencv2/core/mat.hpp>
 export module Artifact.Layer.Image;

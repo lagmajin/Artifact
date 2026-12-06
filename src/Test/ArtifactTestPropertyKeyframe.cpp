@@ -1,4 +1,5 @@
 module;
+#include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
 #include <memory>
 #include <utility>
@@ -490,3 +491,8 @@ export int runPropertyKeyframeTests()
 }
 
 } // namespace Artifact
+
+extern "C++" int Artifact::TestRenderContracts::runPropertyKeyframeTests()
+{
+    return Artifact::runPropertyKeyframeTests();
+}

@@ -1,4 +1,5 @@
 module;
+#include "../../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <wobjectimpl.h>
 #include <QWidget>
 #include <QHBoxLayout>
@@ -2411,3 +2412,8 @@ void ArtifactPlaybackSpeedWidget::setSpeedPreset(float speed)
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createPlaybackControlWidget(QWidget* parent)
+{
+  return new Artifact::ArtifactPlaybackControlWidget(parent);
+}

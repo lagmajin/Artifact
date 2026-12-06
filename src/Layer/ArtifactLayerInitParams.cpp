@@ -186,6 +186,48 @@ bool ArtifactNoiseLayerInitParams::hasPreset() const { return impl_->presetEnabl
 ArtifactCore::ProceduralTexturePreset ArtifactNoiseLayerInitParams::preset() const { return impl_->preset_; }
 void ArtifactNoiseLayerInitParams::setPreset(ArtifactCore::ProceduralTexturePreset value) { impl_->preset_ = value; impl_->presetEnabled_ = true; }
 
+class ArtifactGaussianSplatLayerInitParams::Impl {
+public:
+  QString sourcePath_;
+};
+
+ArtifactGaussianSplatLayerInitParams::ArtifactGaussianSplatLayerInitParams(const QString& name)
+  : ArtifactLayerInitParams(name, LayerType::GaussianSplat), impl_(new Impl()) {}
+
+ArtifactGaussianSplatLayerInitParams::ArtifactGaussianSplatLayerInitParams(
+    const ArtifactGaussianSplatLayerInitParams& other)
+  : ArtifactLayerInitParams(other), impl_(new Impl(*other.impl_)) {}
+
+ArtifactGaussianSplatLayerInitParams::ArtifactGaussianSplatLayerInitParams(
+    ArtifactGaussianSplatLayerInitParams&& other) noexcept
+  : ArtifactLayerInitParams(std::move(other)), impl_(other.impl_) {
+  other.impl_ = nullptr;
+}
+
+ArtifactGaussianSplatLayerInitParams& ArtifactGaussianSplatLayerInitParams::operator=(
+    const ArtifactGaussianSplatLayerInitParams& other) {
+  if (this != &other) {
+    ArtifactLayerInitParams::operator=(other);
+    *impl_ = *other.impl_;
+  }
+  return *this;
+}
+
+ArtifactGaussianSplatLayerInitParams& ArtifactGaussianSplatLayerInitParams::operator=(
+    ArtifactGaussianSplatLayerInitParams&& other) noexcept {
+  if (this != &other) {
+    ArtifactLayerInitParams::operator=(std::move(other));
+    delete impl_;
+    impl_ = other.impl_;
+    other.impl_ = nullptr;
+  }
+  return *this;
+}
+
+ArtifactGaussianSplatLayerInitParams::~ArtifactGaussianSplatLayerInitParams() { delete impl_; }
+QString ArtifactGaussianSplatLayerInitParams::sourcePath() const { return impl_->sourcePath_; }
+void ArtifactGaussianSplatLayerInitParams::setSourcePath(const QString& path) { impl_->sourcePath_ = path; }
+
 class ArtifactSolidLayerInitParams::Impl {
 public:
   int width_ = 1920;

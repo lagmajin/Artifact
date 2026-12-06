@@ -74,6 +74,7 @@ import Artifact.Layer.CloneEffectSupport;
 import Artifact.Color.OCIOManager;
 
 import Artifact.Layers.Abstract._2D;
+import Artifact.Layer.Component.System;
 import Artifact.Render.IRenderer;
 import Utils.String.UniString;
 import Color.Float;
@@ -91,6 +92,7 @@ import Text.LayoutContract;
 import Text.GlyphLayout;
 import Text.ShapingBackend;
 import Text.Animator;
+import Math.Interpolation.Types;
 import Time.Rational;
 import Artifact.Mask.Path;
 import Artifact.Mask.LayerMask;

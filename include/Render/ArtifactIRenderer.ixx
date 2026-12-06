@@ -944,6 +944,13 @@ public:
   void setOverrideDSV(Diligent::ITextureView *dsv);
 
   void setSceneLights(const std::vector<ArtifactCore::Light> &lights);
+  // Builds (and caches) an IES photometric LUT for every distinct
+  // Light::iesProfilePath() in the current scene lights and binds it to the
+  // mesh renderers. Call after setSceneLights(); the viewport and the offline
+  // render queue both use it so the exported cone matches the preview.
+  // Missing or unparsable files clear the binding; the light keeps its
+  // analytic cone falloff.
+  void refreshIesLightProfiles();
   void setEnvironmentMap(const QString &path, float intensity = 1.0f);
   void setEnvironmentRotation(float degrees);
   void setEnvironmentBackgroundVisible(bool visible);

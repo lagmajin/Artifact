@@ -1,4 +1,5 @@
 module;
+#include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
 #include <QDebug>
 #include <QJsonArray>
@@ -774,3 +775,8 @@ int runAIToolBridgeTests()
 }
 
 } // namespace Artifact
+
+extern "C++" int Artifact::TestRenderContracts::runAIToolBridgeTests()
+{
+    return Artifact::runAIToolBridgeTests();
+}

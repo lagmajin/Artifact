@@ -3155,6 +3155,37 @@ void ArtifactPlaybackService::syncWorkAreaAfterUndo(
   impl_->applyCurrentPlaybackFrameRangeToEngine();
 }
 
+bool ArtifactPlaybackService::setWorkAreaRange(
+    const ArtifactCompositionPtr &composition, const FrameRange &range) {
+  if (!impl_ || !composition) {
+    return false;
+  }
+  const auto before = composition->workAreaRange();
+  FrameRange wanted = range.normalized();
+  wanted.clip(composition->frameRange());
+  if (!wanted.isValid() || wanted.isEmpty()) {
+    return false;
+  }
+  if (before.start() == wanted.start() && before.end() == wanted.end()) {
+    return false;
+  }
+  if (auto* undo = UndoManager::instance()) {
+    return undo->push(std::make_unique<SetCompositionWorkAreaCommand>(
+        composition, before.start(), before.end(), wanted.start(), wanted.end(),
+        [this](const ArtifactCompositionPtr &changed, qint64, qint64) {
+          syncWorkAreaAfterUndo(changed);
+        }));
+  }
+  composition->setWorkAreaRange(wanted);
+  if (composition->workAreaRange().start() != wanted.start() ||
+      composition->workAreaRange().end() != wanted.end()) {
+    composition->setWorkAreaRange(before);
+    return false;
+  }
+  syncWorkAreaAfterUndo(composition);
+  return true;
+}
+
 void ArtifactPlaybackService::setWorkAreaStartAtCurrentFrame() {
   if (!impl_->currentComposition_) {
     return;

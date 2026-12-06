@@ -1,5 +1,9 @@
 
 module;
+#include "../include/Application/ArtifactMcpServerEntry.hpp"
+#include "../include/Application/ArtifactStartupWidgetFactories.hpp"
+#include "../include/Application/ArtifactPastedLayerArray.hpp"
+#include "../include/Test/ArtifactBuiltInTestEntryPoints.hpp"
 
 #define _CRT_SECURE_NO_WARNINGS
 #pragma warning(disable : 4996)
@@ -132,8 +136,6 @@ extern "C" __declspec(dllexport) const char* D3D12SDKPath = ".\\";
 #endif
 
 import Memory.SharedPtr;
-import Core.AI.Context;
-import Core.AI.McpBridge;
 import Core.Diagnostics.Recorder;
 import Core.Diagnostics.Snapshot;
 
@@ -142,14 +144,9 @@ import Settings.Accessibility;
 import Configuration.ConfigLayer;
 import Configuration.LayeredConfigStore;
 import Thread.PreciseTicker;
-import Artifact.Widgets.PlaybackControlWidget;
-import Artifact.Widgets.PlaybackControlTestWidget;
-import Artifact.Layer.Factory;
-import Artifact.Layer.Clone;
 import Artifact.Layer.Image;
 import Artifact.Layer.Video;
 import Artifact.Layer.Shape;
-import Artifact.Layer.Solid2D;
 import Artifact.Layer.Text;
 import Artifact.Layers.SolidImage;
 
@@ -158,10 +155,8 @@ import Artifact.Layers.SolidImage;
 // import HalideTest;
 import UI.Layout.State;
 import Core.FastSettingsStore;
-import Artifact.Workspace.Modes;
 import Artifact.AI.WorkspaceAutomation;
 
-import Artifact.TestRunner;
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
 
@@ -849,13 +844,13 @@ protected:
       int processedFrames = 0;
       ++dispatchDepth_;
       while (client_ && processedFrames < 8 &&
-             ArtifactCore::McpBridge::tryPopFrame(&inputBuffer_, &request)) {
+             Artifact::tryPopApplicationMcpFrame(&inputBuffer_, &request)) {
         // handleRequest can run a nested event loop and tear the connection
         // down through a re-entrant call, so keep our own handle to the socket.
         QPointer<QTcpSocket> socket = client_;
         const QJsonObject response = handleRequest(request);
         if (socket && !response.isEmpty()) {
-          socket->write(ArtifactCore::McpBridge::encodeFrame(response));
+          socket->write(Artifact::encodeApplicationMcpFrame(response));
         }
         ++processedFrames;
       }
@@ -2079,30 +2074,20 @@ import EnvironmentVariable;
 import Core.TaskSystem;
 import Core.Localization;
 import Artifact.Widgets.RecoveryWorkspace;
-import Artifact.Widgets.DeliveryReadinessWidget;
 import Artifact.Widgets.PythonHookManagerWidget;
 import Artifact.Widgets.ProjectManagerWidget;
 import Artifact.Widgets.CompositionGraphWidget;
 import Artifact.Widgets.ShaderGraphWidget;
-import Artifact.Widgets.CompositionAudioMixer;
 import Artifact.Widgets.Filmstrip;
-import Artifact.Widgets.DopeSheetWidget;
 import Artifact.Widgets.Timeline;
 import Artifact.Widgets.PerformanceProfilerWidget;
-import Artifact.Widgets.AnimationTimelineWidget;
-import Artifact.Widgets.AudioMiniWidget;
-import Artifact.Widgets.HistoryTimelineWidget;
 import Artifact.Widgets.AI.ArtifactAICloudWidget;
 import Artifact.Widgets.StartupScreenshot;
 import Artifact.Tool.CameraTracker;
 import Artifact.Widgets.RenderLayerEditor;
 import Artifact.Widgets.SoftwareRenderInspectors;
-import Artifact.Widgets.ClipBufferWidget;
-import Artifact.Widgets.CoordinateManager;
-import Artifact.Widgets.PerformanceHUD;
 
 
-import Artifact.Widgets.ContextShortcutHelperWidget;
 import Artifact.Render.Queue.Service;
 import Utils.String.UniString;
 import Core.Diagnostics.SessionLedger;
@@ -2734,19 +2719,15 @@ private:
               const auto current = layer->sourceSize();
               if (current.width == expectedSize.width() &&
                   current.height == expectedSize.height()) {
-                const auto solid = ArtifactCore::dynamicPointerCast<ArtifactSolid2DLayer>(layer);
-                const auto solidImage = solid
-                    ? ArtifactCore::SharedPtr<ArtifactSolidImageLayer>{}
-                    : ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer);
-                if (solid) solid->setSize(nextSize.width(), nextSize.height());
-                else if (solidImage) solidImage->setSize(nextSize.width(), nextSize.height());
+                const auto solidImage =
+                    ArtifactCore::dynamicPointerCast<ArtifactSolidImageLayer>(layer);
+                if (solidImage) solidImage->setSize(nextSize.width(), nextSize.height());
                 const auto updated = layer->sourceSize();
-                applied = (solid || solidImage) &&
+                applied = solidImage &&
                     updated.width == nextSize.width() &&
                     updated.height == nextSize.height();
-                if (!applied) {
-                  if (solid) solid->setSize(expectedSize.width(), expectedSize.height());
-                  else if (solidImage) solidImage->setSize(expectedSize.width(), expectedSize.height());
+                if (!applied && solidImage) {
+                  solidImage->setSize(expectedSize.width(), expectedSize.height());
                 }
               }
             }
@@ -5055,79 +5036,6 @@ bool showRecoveryPrompt(ArtifactAutoSaveManager &autoSave, QWidget *parent) {
 }
 } // namespace
 
-static int runMcpTcpServerMode(int argc, char *argv[], quint16 port) {
-  QCoreApplication app(argc, argv);
-  QTcpServer server;
-  if (!server.listen(QHostAddress::LocalHost, port)) {
-    qCritical() << "[MCP] Failed to listen on TCP port" << port << server.errorString();
-    return 2;
-  }
-  QObject::connect(&server, &QTcpServer::newConnection, &server, [&server]() {
-    while (server.hasPendingConnections()) {
-      QTcpSocket *socket = server.nextPendingConnection();
-      auto *buffer = new QByteArray();
-      QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, buffer]() {
-        buffer->append(socket->readAll());
-        constexpr qsizetype kMaxMcpFrameBufferBytes = 16 * 1024 * 1024;
-        if (buffer->size() > kMaxMcpFrameBufferBytes) {
-          qWarning() << "[MCP] Disconnecting client with oversized frame buffer";
-          socket->disconnectFromHost();
-          return;
-        }
-        QJsonObject request;
-        while (ArtifactCore::McpBridge::tryPopFrame(buffer, &request)) {
-          const QJsonObject reply = ArtifactCore::McpBridge::handleRequest(
-              request, ArtifactCore::AIContext());
-          if (reply.isEmpty()) {
-            continue;
-          }
-          socket->write(ArtifactCore::McpBridge::encodeFrame(reply));
-        }
-        socket->flush();
-      });
-      QObject::connect(socket, &QTcpSocket::disconnected, socket, [socket, buffer]() {
-        delete buffer;
-        socket->deleteLater();
-      });
-    }
-  });
-  qInfo() << "[MCP] Debug TCP server listening on localhost:" << port;
-  return app.exec();
-}
-
-static int runMcpServerMode(int argc, char *argv[], quint16 tcpPort = 0) {
-  if (tcpPort > 0) {
-    return runMcpTcpServerMode(argc, argv, tcpPort);
-  }
-  Artifact::configureWindowsBinaryConsole();
-
-  QByteArray inputBuffer;
-  char chunk[4096];
-  while (true) {
-    std::cin.read(chunk, sizeof(chunk));
-    const std::streamsize readCount = std::cin.gcount();
-    if (readCount <= 0) {
-      break;
-    }
-    inputBuffer.append(chunk, static_cast<int>(readCount));
-
-    QJsonObject request;
-    while (ArtifactCore::McpBridge::tryPopFrame(&inputBuffer, &request)) {
-      const QJsonObject response = ArtifactCore::McpBridge::handleRequest(
-          request, ArtifactCore::AIContext());
-      if (response.isEmpty()) {
-        continue;
-      }
-      const QByteArray frame = ArtifactCore::McpBridge::encodeFrame(response);
-      std::cout.write(frame.constData(),
-                      static_cast<std::streamsize>(frame.size()));
-      std::cout.flush();
-    }
-  }
-
-  return 0;
-}
-
 namespace Artifact {
 int runPythonCli(int argc, char* argv[], const CommandLine& commandLine);
 }
@@ -5521,7 +5429,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
         return 2;
       }
     }
-    return runMcpServerMode(argc, argv, mcpPort);
+    return Artifact::runMcpServerMode(argc, argv, mcpPort);
   }
   if (commandLine.type == Artifact::CommandType::CommandIR) {
     return runCommandIRCli(argc, argv, commandLine);
@@ -5683,6 +5591,14 @@ int Artifact::runApplication(int argc, char *argv[]) {
         localeCode = QStringLiteral("ru");
       } else if (sysName.startsWith(QStringLiteral("ar"))) {
         localeCode = QStringLiteral("ar");
+      } else if (sysName.startsWith(QStringLiteral("it"))) {
+        localeCode = QStringLiteral("it");
+      } else if (sysName.startsWith(QStringLiteral("nl"))) {
+        localeCode = QStringLiteral("nl");
+      } else if (sysName.startsWith(QStringLiteral("pl"))) {
+        localeCode = QStringLiteral("pl");
+      } else if (sysName.startsWith(QStringLiteral("tr"))) {
+        localeCode = QStringLiteral("tr");
       } else {
         localeCode = QStringLiteral("en");
       }
@@ -5720,40 +5636,40 @@ int Artifact::runApplication(int argc, char *argv[]) {
   qInfo() << "[AppMain] Validation diagnostics will be initialized on demand";
 
   if (qEnvironmentVariableIsSet("ARTIFACT_RUN_TEXT_LAYER_ANIMATOR_TESTS")) {
-    return Artifact::runTextLayerAnimatorTests();
+    return Artifact::BuiltInTestEntryPoints::runTextLayerAnimatorTests();
   }
 
   if (qEnvironmentVariableIsSet("ARTIFACT_RUN_ADJUSTMENT_LAYER_TESTS")) {
-    return Artifact::runAdjustmentLayerIntegrationTest();
+    return Artifact::BuiltInTestEntryPoints::runAdjustmentLayerIntegrationTest();
   }
 
   if (qEnvironmentVariableIsSet("ARTIFACT_RUN_LAYER_GROUP_TESTS")) {
-    return Artifact::runLayerGroupIntegrationTest();
+    return Artifact::BuiltInTestEntryPoints::runLayerGroupIntegrationTest();
   }
 
   if (qEnvironmentVariableIsSet("ARTIFACT_RUN_SHAPE_LAYER_TESTS")) {
-    return Artifact::runShapeLayerIntegrationTest();
+    return Artifact::BuiltInTestEntryPoints::runShapeLayerIntegrationTest();
   }
 
   if (qEnvironmentVariableIsSet("ARTIFACT_RUN_SOLID_LAYER_TESTS")) {
-    return Artifact::runSolidLayerIntegrationTest();
+    return Artifact::BuiltInTestEntryPoints::runSolidLayerIntegrationTest();
   }
 
   if (qEnvironmentVariableIsSet("ARTIFACT_RUN_OFFLINE_RENDER_TESTS")) {
-    return Artifact::runOfflineRenderTests();
+    return Artifact::BuiltInTestEntryPoints::runOfflineRenderTests();
   }
 
   if (qEnvironmentVariableIsSet("ARTIFACT_RUN_EDIT_SEQUENCE_FUZZ")) {
-    return Artifact::runEditSequenceFuzzOnly();
+    return Artifact::BuiltInTestEntryPoints::runEditSequenceFuzzOnly();
   }
 
   if (qEnvironmentVariableIsSet("ARTIFACT_RUN_BUILTIN_TESTS")) {
-    const int builtinTestFailures = Artifact::runAllTests();
+    const int builtinTestFailures = Artifact::BuiltInTestEntryPoints::runAllTests();
     return builtinTestFailures;
   }
 
   if (qEnvironmentVariableIsSet("ARTIFACT_RUN_GPU_BLEND_TESTS")) {
-    return Artifact::runGpuBlendTests();
+    return Artifact::BuiltInTestEntryPoints::runGpuBlendTests();
   }
 
   // Initialize environment variable manager
@@ -5895,11 +5811,8 @@ int Artifact::runApplication(int argc, char *argv[]) {
     }
     return PreviewQualityPreset::Preview;
   };
-  auto workspaceModeFromSettings = [settings]() {
-    return Artifact::workspaceModeInfoForText(
-               settings ? settings->projectDefaultWorkspaceModeText()
-                        : QString())
-        .mode;
+  auto workspaceModeTextFromSettings = [settings]() {
+    return settings ? settings->projectDefaultWorkspaceModeText() : QString();
   };
   applyThemeFromSettings();
   QApplication::setStyle(
@@ -6139,21 +6052,21 @@ int Artifact::runApplication(int argc, char *argv[]) {
   auto* perfHUD = WidgetCreationDiagnostics::createMeasured(
       QStringLiteral("Performance HUD"), QStringLiteral("eager-widget"),
       QStringLiteral("startup-default-viewport-overlay"),
-      [mw]() { return new ArtifactPerformanceHUD(mw); });
-  perfHUD->setController(compositionEditor->renderController());
-  perfHUD->setEnabled(true);
+      [mw]() { return Artifact::StartupWidgetFactories::createPerformanceHUD(mw); });
+  Artifact::StartupWidgetFactories::configurePerformanceHUD(
+      perfHUD, compositionEditor->renderController());
 
 
   const QRect playbackControlFloatingGeometry(120, 828, 720, 210);
   mw->addLazyDockedWidgetFloating(
       QStringLiteral("Playback Control"), QStringLiteral("PlaybackControl"),
-      [mw]() -> QWidget * { return new ArtifactPlaybackControlWidget(mw); },
+      [mw]() -> QWidget * { return Artifact::StartupWidgetFactories::createPlaybackControlWidget(mw); },
       playbackControlFloatingGeometry);
   mw->addLazyDockedWidgetFloating(
       QStringLiteral("Playback Control Test"),
       QStringLiteral("PlaybackControlTest"),
       [mw]() -> QWidget * {
-        return new ArtifactPlaybackControlTestWidget(mw);
+        return Artifact::StartupWidgetFactories::createPlaybackControlTestWidget(mw);
       },
       QRect(860, 828, 720, 210));
 
@@ -6163,7 +6076,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
   auto* coordManager = WidgetCreationDiagnostics::createMeasured(
       QStringLiteral("Coordinate Manager"), QStringLiteral("eager-widget"),
       QStringLiteral("startup-default-floating-tool"),
-      [mw]() { return new ArtifactCoordinateManagerWidget(mw); });
+      [mw]() { return Artifact::StartupWidgetFactories::createCoordinateManagerWidget(mw); });
   mw->addDockedWidgetFloating(
       QStringLiteral("Coordinate Manager"), QStringLiteral("CoordinateManager"),
       coordManager, coordManagerFloatingGeometry);
@@ -6359,14 +6272,14 @@ int Artifact::runApplication(int argc, char *argv[]) {
     auto *clipBufferWidget = WidgetCreationDiagnostics::createMeasured(
         QStringLiteral("Clip Buffer"), QStringLiteral("eager-widget"),
         QStringLiteral("startup-registered-left-tool"),
-        [mw]() { return new ArtifactClipBufferWidget(mw); });
+        [mw]() { return Artifact::StartupWidgetFactories::createClipBufferWidget(mw); });
     mw->addDockedWidgetTabbed(QStringLiteral("Clip Buffer"),
                               DockArea::Left, clipBufferWidget,
                               QStringLiteral("Project"));
     auto *shortcutHelperWidget = WidgetCreationDiagnostics::createMeasured(
         QStringLiteral("Shortcut Helper"), QStringLiteral("eager-widget"),
         QStringLiteral("startup-registered-left-tool"),
-        [mw]() { return new ArtifactContextShortcutHelperWidget(mw); });
+        [mw]() { return Artifact::StartupWidgetFactories::createContextShortcutHelperWidget(mw); });
     mw->addDockedWidgetTabbed(QStringLiteral("Shortcut Helper"),
                               DockArea::Left, shortcutHelperWidget,
                               QStringLiteral("Project"));
@@ -6386,7 +6299,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
         QStringLiteral("History Timeline"), QStringLiteral("History Timeline"),
         DockArea::Bottom,
         [mw]() -> QWidget* {
-          auto* panel = new ArtifactHistoryTimelineWidget(mw);
+          auto* panel = Artifact::StartupWidgetFactories::createHistoryTimelineWidget(mw);
           panel->setMinimumHeight(260);
           return panel;
         },
@@ -6622,155 +6535,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
     appEventSubscriptions.push_back(
         appEventBus.subscribe<ClipPasteRequestedEvent>(
             [](const ClipPasteRequestedEvent& event) {
-        const QVariant& data = event.data;
-        if (!data.isValid()) return;
-        const QJsonArray layersArray = data.toJsonArray();
-        if (layersArray.isEmpty()) return;
-        auto *svc = ArtifactProjectService::instance();
-        if (!svc) return;
-        auto comp = svc->currentComposition().lock();
-        if (!comp) return;
-        auto *selectionManager = ArtifactLayerSelectionManager::instance();
-        QStringList beforeSelectionIds;
-        QString beforeCurrentSelectionId;
-        if (selectionManager) {
-          for (const auto &selectedLayer : selectionManager->selectedLayers()) {
-            if (selectedLayer) {
-              beforeSelectionIds.push_back(selectedLayer->id().toQString());
-            }
-          }
-          if (const auto currentLayer = selectionManager->currentLayer()) {
-            beforeCurrentSelectionId = currentLayer->id().toQString();
-          }
-        }
-        QHash<QString, LayerID> pastedLayerIdMap;
-        std::vector<ArtifactAbstractLayerPtr> pastedLayers;
-        for (const auto &layerVal : layersArray) {
-            if (!layerVal.isObject()) continue;
-            const QJsonObject sourceLayerObject = layerVal.toObject();
-            const QString sourceLayerId =
-                sourceLayerObject.value(QStringLiteral("id")).toString().trimmed();
-            QJsonObject layerObj = sourceLayerObject;
-            // Pasting creates a new layer; preserve source references but never
-            // reuse the copied layer's own composition ID.
-            layerObj.remove(QStringLiteral("id"));
-            auto layer = ArtifactLayerFactory::createFromJson(layerObj);
-            if (layer) {
-                const auto appendResult = comp->appendLayerTop(layer);
-                if (!appendResult.success) {
-                  continue;
-                }
-                pastedLayers.push_back(layer);
-                if (!sourceLayerId.isEmpty() && !LayerID(sourceLayerId).isNil()) {
-                  pastedLayerIdMap.insert(sourceLayerId, layer->id());
-                }
-                if (auto *app = ArtifactApplicationManager::instance()) {
-                  if (auto *selectionManager = app->layerSelectionManager()) {
-                    selectionManager->selectLayer(layer);
-                  }
-                }
-            }
-        }
-        if (pastedLayers.empty()) return;
-        for (const auto &pastedLayer : pastedLayers) {
-            if (!pastedLayer) continue;
-            const auto parentIt = pastedLayerIdMap.constFind(
-                pastedLayer->parentLayerId().toString());
-            if (parentIt != pastedLayerIdMap.constEnd()) {
-                pastedLayer->setParentById(parentIt.value());
-            }
-            if (auto *cloneLayer = dynamic_cast<ArtifactCloneLayer *>(
-                    pastedLayer.get())) {
-                auto cloneSettings = cloneLayer->cloneSettings();
-                const auto sourceIt = pastedLayerIdMap.constFind(
-                    cloneSettings.sourceLayerId.toString());
-                if (sourceIt != pastedLayerIdMap.constEnd()) {
-                    cloneSettings.sourceLayerId = sourceIt.value();
-                    cloneLayer->setCloneSettings(cloneSettings);
-                }
-            }
-            auto matteReferences = pastedLayer->matteReferences();
-            bool matteReferencesChanged = false;
-            for (auto &matteReference : matteReferences) {
-                const auto sourceIt = pastedLayerIdMap.constFind(
-                    matteReference.sourceLayerId.toString());
-                if (sourceIt != pastedLayerIdMap.constEnd()) {
-                    matteReference.sourceLayerId = sourceIt.value();
-                    matteReferencesChanged = true;
-                }
-            }
-            if (matteReferencesChanged) {
-                pastedLayer->setMatteReferences(matteReferences);
-            }
-        }
-
-        // The event path has already created the layers so that references can
-        // be remapped. Repackage that mutation as one undoable transaction.
-        struct PastedUndoEntry {
-          ArtifactAbstractLayerPtr layer;
-          int index = -1;
-          std::unique_ptr<AddLayerCommand> addCommand;
-        };
-        std::vector<PastedUndoEntry> undoEntries;
-        QStringList afterSelectionIds;
-        for (const auto &pastedLayer : pastedLayers) {
-          if (!pastedLayer) continue;
-          const auto currentLayers = comp->allLayerRef();
-          const int currentIndex = currentLayers.indexOf(pastedLayer);
-          if (currentIndex < 0) continue;
-          undoEntries.push_back(PastedUndoEntry{
-              pastedLayer, currentIndex,
-              std::make_unique<AddLayerCommand>(comp, pastedLayer, false)});
-          afterSelectionIds.push_back(pastedLayer->id().toQString());
-        }
-        if (undoEntries.empty()) return;
-
-        auto restorePastedLayers = [&]() {
-          for (const auto &entry : undoEntries) {
-            if (entry.layer && !comp->containsLayerById(entry.layer->id())) {
-              comp->appendLayerTop(entry.layer);
-            }
-          }
-          for (const auto &entry : undoEntries) {
-            if (entry.layer && entry.index >= 0 &&
-                comp->containsLayerById(entry.layer->id())) {
-              comp->moveLayerToIndex(entry.layer->id(), entry.index);
-            }
-          }
-        };
-
-        auto transaction = std::make_unique<MacroUndoCommand>(
-            QStringLiteral("Paste Layers"));
-        for (auto &entry : undoEntries) {
-          comp->removeLayer(entry.layer->id());
-          transaction->addChild(std::move(entry.addCommand));
-          transaction->addChild(std::make_unique<MoveLayerIndexCommand>(
-              comp, entry.layer, 0, entry.index));
-        }
-        transaction->addChild(std::make_unique<LayerSelectionSnapshotCommand>(
-            comp, beforeSelectionIds, beforeCurrentSelectionId,
-            afterSelectionIds,
-            afterSelectionIds.isEmpty() ? QString() : afterSelectionIds.back()));
-
-        bool pushed = false;
-        if (auto *manager = UndoManager::instance()) {
-          pushed = manager->push(std::move(transaction));
-        }
-        if (!pushed) {
-          restorePastedLayers();
-        }
-        if (pushed) {
-          bool allPresent = true;
-          for (const auto &entry : undoEntries) {
-            allPresent = allPresent && entry.layer &&
-                         comp->containsLayerById(entry.layer->id());
-          }
-          if (!allPresent) {
-            if (auto *manager = UndoManager::instance()) manager->undo();
-            restorePastedLayers();
-          }
-        }
-        comp->changed();
+        Artifact::applyPastedLayerArray(event.data);
     }));
     auto *inspectorWidget = WidgetCreationDiagnostics::createMeasured(
         QStringLiteral("Inspector"), QStringLiteral("eager-widget"),
@@ -6837,7 +6602,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
         QStringLiteral("Audio Mixer"), QStringLiteral("Audio Mixer"),
         DockArea::Bottom,
         [mw]() -> QWidget * {
-          return new ArtifactCompositionAudioMixerWidget(mw);
+          return Artifact::StartupWidgetFactories::createCompositionAudioMixerWidget(mw);
         },
         QStringLiteral("timeline::"));
     mw->addLazyDockedWidgetTabbedWithId(
@@ -6858,7 +6623,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
   mw->addLazyDockedWidgetTabbedWithId(
       deliveryReadinessTitle, QStringLiteral("DeliveryReadiness"),
       DockArea::Bottom,
-      [mw]() -> QWidget* { return new ArtifactDeliveryReadinessWidget(mw); },
+      [mw]() -> QWidget* { return Artifact::StartupWidgetFactories::createDeliveryReadinessWidget(mw); },
       QStringLiteral("timeline::"));
   mw->setDockVisible(deliveryReadinessTitle, false);
   mw->addLazyDockedWidgetTabbedWithId(
@@ -7309,9 +7074,8 @@ int Artifact::runApplication(int argc, char *argv[]) {
                           dopeSheetDockObjectId(compId),
                           DockArea::Bottom,
                           [mw, compId, dopeSheetDockTitle]() -> QWidget * {
-                            auto *panel = new ArtifactDopeSheetWidget(mw);
+                            auto *panel = Artifact::StartupWidgetFactories::createDopeSheetWidget(mw, &compId);
                             panel->setMinimumHeight(180);
-                            panel->setComposition(compId);
                             panel->setWindowTitle(dopeSheetDockTitle(compId));
                             return panel;
                           },
@@ -7321,9 +7085,8 @@ int Artifact::runApplication(int argc, char *argv[]) {
                           animationTimelineDockObjectId(compId),
                           DockArea::Bottom,
                           [mw, compId, animationTimelineDockTitle]() -> QWidget * {
-                            auto *panel = new ArtifactAnimationTimelineWidget(mw);
+                            auto *panel = Artifact::StartupWidgetFactories::createAnimationTimelineWidget(mw, &compId);
                             panel->setMinimumHeight(96);
-                            panel->setComposition(compId);
                             panel->setWindowTitle(animationTimelineDockTitle(compId));
                             return panel;
                           },
@@ -7332,9 +7095,8 @@ int Artifact::runApplication(int argc, char *argv[]) {
                           audioMiniDockTitle(compId), audioMiniDockObjectId(compId),
                           DockArea::Bottom,
                           [mw, compId, audioMiniDockTitle]() -> QWidget * {
-                            auto *panel = new ArtifactAudioMiniWidget(mw);
+                            auto *panel = Artifact::StartupWidgetFactories::createAudioMiniWidget(mw, &compId);
                             panel->setMinimumHeight(180);
-                            panel->setComposition(compId);
                             panel->setWindowTitle(audioMiniDockTitle(compId));
                             return panel;
                           },
@@ -7455,7 +7217,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
               }));
       appEventSubscriptions.push_back(
           appEventBus.subscribe<ProjectCreatedEvent>(
-              [mw, workspaceModeFromSettings](const ProjectCreatedEvent &) {
+              [mw, workspaceModeTextFromSettings](const ProjectCreatedEvent &) {
                 ArtifactPythonHookManager::runHook(
                     QStringLiteral("project_opened"));
                 const QString projectPath =
@@ -7469,7 +7231,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
                       ArtifactCore::ConfigLayer::Project,
                       QDir(projectPath).filePath(QStringLiteral(".artifact/settings.cbor")));
                   if (mw) {
-                    mw->setWorkspaceMode(workspaceModeFromSettings());
+                    mw->setWorkspaceModeFromText(workspaceModeTextFromSettings());
                   }
                 }
               }));
@@ -7614,7 +7376,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
     // Capture the standard ADS arrangement before restoring the user's
     // persisted layout so View > Workspace Presets can restore it later.
     mw->captureDefaultDockManagerState();
-    mw->setWorkspaceMode(workspaceModeFromSettings());
+    mw->setWorkspaceModeFromText(workspaceModeTextFromSettings());
     bool resetApplied = false;
     if (!layoutState.geometry.isEmpty() && !geometryRestored) {
       // Saved layout is likely incompatible with current dock/widget set.
@@ -7642,7 +7404,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
     // previous session.  Re-apply the selected workspace after restore so the
     // workspace visibility contract wins over stale dock visibility (Default
     // must not reopen the Curve Editor on startup).
-    mw->setWorkspaceMode(workspaceModeFromSettings());
+    mw->setWorkspaceModeFromText(workspaceModeTextFromSettings());
     // The composition editor is the default central work surface.  This must
     // happen after ADS restore; activating a layer test tab here hid it again.
     mw->setDockVisible(QStringLiteral("Composition Viewer"), true);

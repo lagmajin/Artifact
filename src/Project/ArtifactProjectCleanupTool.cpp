@@ -22,6 +22,7 @@ import Artifact.Layer.Video;
 import Property.Abstract;
 import Property.Group;
 import Artifact.Project.Statistics;
+import Project.MetadataCollector;
 
 namespace Artifact {
 

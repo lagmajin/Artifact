@@ -1,4 +1,5 @@
 module;
+#include "../../include/Render/ArtifactCompositionViewOffscreen.hpp"
 #include <utility>
 #include <array>
 
@@ -27,9 +28,10 @@ module;
 #include <functional>
 #include <limits>
 #include <memory>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
 
-//#include <QImage>
+namespace Diligent { struct ITextureView; }
 
 export module Artifact.Render.CompositionViewDrawing;
 
@@ -37,26 +39,20 @@ import Artifact.Layer.CloneEffectSupport;
 
 import Artifact.Render.IRenderer;
 import Artifact.Render.Context;
+import Artifact.Render.ROI;
 import Artifact.Render.CompositionMatteSurface;
+import Artifact.Render.CompositionViewColorSurface;
 import Artifact.Render.GPUTextureCacheManager;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Matte;
 import Artifact.Layer.Image;
 import Artifact.Layer.Svg;
 import Artifact.Layer.Video;
-import Asset.Manager;
 import Video.VideoFrame;
 import Artifact.Layer.Text;
 import Artifact.Layer.Shape;
-import Artifact.Layer.Solid2D;
 import Artifact.Layers.SolidImage;
 import Artifact.Layer.Particle;
-import Artifact.Layer.MpmSand2D;
-import Artifact.Layer.FormParticle;
-import Artifact.Render.OffscreenComposition;
-import Artifact.Layer.Composition;
-import Artifact.Layer.ParametricComposition;
-import Artifact.Layer.AdjustableLayer;
 import Artifact.Effect.Abstract;
 import Artifact.Effect.Context;
 import Artifact.Mask.LayerMask;
@@ -67,10 +63,10 @@ import Image.ImageF32x4_RGBA;
 import Image.ImageF32x4RGBAWithCache;
 import Graphics.SurfaceColorContract;
 import Core.Light;
-import CvUtils;
 import Color.Float;
 import FloatRGBA;
 import Frame.Position;
+import Time.TimeRemap;
 import Utils.Id;
 import Core.Parallel;
 
@@ -148,174 +144,6 @@ export bool drawGpuClonerGridInstances(
     const QMatrix4x4& baseTransform,
     GpuClonerGridInstanceDrawCallback drawCallback, void* drawContext);
 
-export ArtifactCore::SurfaceColorDescriptor qImageCvMatSurfaceDescriptor(
-    const QImage& image)
-{
-  if (image.format() == QImage::Format_ARGB32_Premultiplied) {
-    return ArtifactCore::SurfaceColorDescriptor::legacyOpenCvBgra32Float(
-        ArtifactCore::TransferFunction::sRGB,
-        ArtifactCore::SurfaceAlphaMode::Premultiplied);
-  }
-  if (image.format() == QImage::Format_RGB32) {
-    return ArtifactCore::SurfaceColorDescriptor::legacyOpenCvBgra32Float(
-        ArtifactCore::TransferFunction::sRGB,
-        ArtifactCore::SurfaceAlphaMode::Opaque);
-  }
-  if (image.format() == QImage::Format_ARGB32) {
-    return ArtifactCore::SurfaceColorDescriptor::legacyOpenCvBgra32Float(
-        ArtifactCore::TransferFunction::sRGB,
-        ArtifactCore::SurfaceAlphaMode::Straight);
-  }
-  return ArtifactCore::SurfaceColorDescriptor::unknown();
-}
-
-export QImage normalizeQImageForCvEffectBoundary(const QImage& image)
-{
-  switch (image.format()) {
-  case QImage::Format_ARGB32_Premultiplied:
-  case QImage::Format_ARGB32:
-  case QImage::Format_RGB32:
-    return image;
-  default:
-    // CvUtils has format-specific 1/3-channel paths. Effects require one
-    // explicit four-channel BGRA boundary instead of inferring that layout.
-    return image.convertToFormat(image.hasAlphaChannel()
-                                     ? QImage::Format_ARGB32
-                                     : QImage::Format_RGB32);
-  }
-}
-
-export QImage makeVersionedSolidGradientImage(
-    const QSize& size, const FloatColor& startColor,
-    const FloatColor& endColor, int fillType, float angleDegrees,
-    bool reverse, float centerX, float centerY, float scale, float offset,
-    int colorPipelineVersion)
-{
-  if (size.width() <= 0 || size.height() <= 0) {
-    return QImage();
-  }
-
-  QImage image(size, QImage::Format_ARGB32_Premultiplied);
-  const float width = static_cast<float>(size.width());
-  const float height = static_cast<float>(size.height());
-  const float aspect = std::max(width / std::max(height, 1.0f), 0.0001f);
-  const float safeAngle = std::isfinite(angleDegrees) ? angleDegrees : 90.0f;
-  const float safeCenterX = std::isfinite(centerX) ? centerX : 0.5f;
-  const float safeCenterY = std::isfinite(centerY) ? centerY : 0.5f;
-  const float safeScale = std::isfinite(scale) ? std::max(scale, 0.0001f)
-                                                : 1.0f;
-  const float safeOffset = std::isfinite(offset) ? offset : 0.0f;
-  const float normalizedAngle = std::fmod(safeAngle, 360.0f);
-  const auto safeColorChannel = [](float value, float fallback) {
-    return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : fallback;
-  };
-  const float safeStartR = safeColorChannel(startColor.r(), 0.0f);
-  const float safeStartG = safeColorChannel(startColor.g(), 0.0f);
-  const float safeStartB = safeColorChannel(startColor.b(), 0.0f);
-  const float safeStartA = safeColorChannel(startColor.a(), 1.0f);
-  const float safeEndR = safeColorChannel(endColor.r(), 0.0f);
-  const float safeEndG = safeColorChannel(endColor.g(), 0.0f);
-  const float safeEndB = safeColorChannel(endColor.b(), 0.0f);
-  const float safeEndA = safeColorChannel(endColor.a(), 1.0f);
-  const float radians = normalizedAngle * 3.14159265358979323846f / 180.0f;
-  const float directionX = std::cos(radians);
-  const float directionY = -std::sin(radians);
-  const bool linearColorInterpolation =
-      colorPipelineVersion >=
-      ArtifactAbstractComposition::CanonicalColorPipelineVersion;
-
-  const auto decode = [](float value) {
-    return ArtifactCore::ColorTransferFunction::srgbToLinear(
-        std::clamp(value, 0.0f, 1.0f));
-  };
-  const float startLinear[3] = {
-      safeStartA <= 1.0e-6f ? 0.0f : decode(safeStartR),
-      safeStartA <= 1.0e-6f ? 0.0f : decode(safeStartG),
-      safeStartA <= 1.0e-6f ? 0.0f : decode(safeStartB)};
-  const float endLinear[3] = {
-      safeEndA <= 1.0e-6f ? 0.0f : decode(safeEndR),
-      safeEndA <= 1.0e-6f ? 0.0f : decode(safeEndG),
-      safeEndA <= 1.0e-6f ? 0.0f : decode(safeEndB)};
-
-  const auto spreadGradient = [fillType](float value) {
-    if (!std::isfinite(value)) {
-      return std::isnan(value) ? 0.5f : (value > 0.0f ? 1.0f : 0.0f);
-    }
-    if (fillType == 4) {
-      return value - std::floor(value);
-    }
-    if (fillType == 5) {
-      const float period = value - std::floor(value * 0.5f) * 2.0f;
-      return period <= 1.0f ? period : 2.0f - period;
-    }
-    return std::clamp(value, 0.0f, 1.0f);
-  };
-
-  auto* imageBits = image.bits();
-  const int imageStride = image.bytesPerLine();
-  const auto renderGradientRows = [&](int yBegin, int yEnd) {
-    for (int y = yBegin; y < yEnd; ++y) {
-      auto* row = reinterpret_cast<QRgb*>(imageBits + y * imageStride);
-      const float v = (static_cast<float>(y) + 0.5f) / height;
-      for (int x = 0; x < size.width(); ++x) {
-        const float u = (static_cast<float>(x) + 0.5f) / width;
-        const float localX = (u - safeCenterX) * aspect;
-        const float localY = v - safeCenterY;
-        float t = 0.0f;
-        if (fillType == 2) {
-          const float radius =
-              std::max(0.0001f,
-                       0.5f * std::sqrt(aspect * aspect + 1.0f) * safeScale);
-          t = std::sqrt(localX * localX + localY * localY) / radius;
-        } else if (fillType == 3) {
-          t = std::atan2(v - safeCenterY, u - safeCenterX) /
-                  (2.0f * 3.14159265358979323846f) +
-              0.5f + normalizedAngle / 360.0f;
-        } else {
-          const float halfSpan =
-              std::max(0.0001f,
-                       0.5f * std::sqrt(aspect * aspect + 1.0f) * safeScale);
-          t = (localX * directionX + localY * directionY) /
-                  (2.0f * halfSpan) +
-              0.5f + safeOffset;
-        }
-        t = spreadGradient(t);
-        if (reverse) {
-          t = 1.0f - t;
-        }
-
-        const float alpha = std::clamp(
-            safeStartA + (safeEndA - safeStartA) * t, 0.0f, 1.0f);
-        float encoded[3]{};
-        for (int channel = 0; channel < 3; ++channel) {
-          if (linearColorInterpolation) {
-            const float linear = startLinear[channel] +
-                                 (endLinear[channel] - startLinear[channel]) * t;
-            encoded[channel] =
-                ArtifactCore::ColorTransferFunction::linearToSRGB(linear);
-          } else {
-            const float start = channel == 0 ? safeStartR
-                                : channel == 1 ? safeStartG
-                                               : safeStartB;
-            const float end = channel == 0 ? safeEndR
-                              : channel == 1 ? safeEndG
-                                             : safeEndB;
-            encoded[channel] = start + (end - start) * t;
-          }
-          encoded[channel] = std::clamp(encoded[channel], 0.0f, 1.0f) * alpha;
-        }
-        const int red = static_cast<int>(encoded[0] * 255.0f + 0.5f);
-        const int green = static_cast<int>(encoded[1] * 255.0f + 0.5f);
-        const int blue = static_cast<int>(encoded[2] * 255.0f + 0.5f);
-        const int alphaByte = static_cast<int>(alpha * 255.0f + 0.5f);
-        row[x] = qRgba(red, green, blue, alphaByte);
-      }
-    }
-  };
-
-  renderGradientRows(0, size.height());
-  return image;
-}
 
 namespace {
 
@@ -1176,35 +1004,6 @@ QString buildLayerSurfaceCacheKey(ArtifactAbstractLayer* layer,
                .arg(layer->stopMotionSamplingFrameRate(), 0, 'g', 17);
   }
 
-  if (auto* solid2D = dynamic_cast<ArtifactSolid2DLayer*>(layer)) {
-    const bool gradientAnimated =
-        solid2D->hasCachedAnimatedPropertiesWithPrefix(
-            QStringLiteral("solid.gradient"));
-    const QRectF bounds = solid2D->localBounds();
-    key += QStringLiteral("|solid2D|color=%1|fill=%2|g0=%3|g1=%4|ang=%5|rev=%6|cx=%7|cy=%8|scale=%9|off=%10|bounds=%11x%12")
-               .arg(rgbaKey(solid2D->color().r(), solid2D->color().g(), solid2D->color().b(), solid2D->color().a()))
-               .arg(static_cast<int>(solid2D->fillType()))
-               .arg(rgbaKey(solid2D->gradientStartColor().r(), solid2D->gradientStartColor().g(),
-                            solid2D->gradientStartColor().b(), solid2D->gradientStartColor().a()))
-               .arg(rgbaKey(solid2D->gradientEndColor().r(), solid2D->gradientEndColor().g(),
-                            solid2D->gradientEndColor().b(), solid2D->gradientEndColor().a()))
-               .arg(solid2D->gradientAngleDegrees(), 0, 'g', 9)
-               .arg(solid2D->gradientReverse() ? 1 : 0)
-               .arg(solid2D->gradientCenterX(), 0, 'g', 9)
-               .arg(solid2D->gradientCenterY(), 0, 'g', 9)
-               .arg(solid2D->gradientScale(), 0, 'g', 9)
-               .arg(solid2D->gradientOffset(), 0, 'g', 9)
-               .arg(bounds.width(), 0, 'g', 17)
-               .arg(bounds.height(), 0, 'g', 17);
-    if (gradientAnimated) {
-      key += QStringLiteral("|gradientFrame=%1:%2:%3")
-                 .arg(frameNumber)
-                 .arg(layerFrame)
-                 .arg(compositionFrame);
-    }
-    return key;
-  }
-
   if (auto* solidImage = dynamic_cast<ArtifactSolidImageLayer*>(layer)) {
     const bool gradientAnimated =
         solidImage->hasCachedAnimatedPropertiesWithPrefix(
@@ -1319,7 +1118,7 @@ QString buildLayerSurfaceCacheKey(ArtifactAbstractLayer* layer,
   }
 
   if (dynamic_cast<ArtifactParticleLayer*>(layer) ||
-      dynamic_cast<ArtifactFormParticleLayer*>(layer)) {
+      isCompositionViewFormParticleLayer(layer)) {
     // Particle layers are time-dependent and can change every frame even when
     // their size stays the same, so we avoid the generic surface cache.
     return QString();
@@ -1346,10 +1145,7 @@ bool buildRasterizedSurfaceBuffer(ArtifactAbstractLayer* targetLayer,
     return false;
   }
   const QImage effectSurface = normalizeQImageForCvEffectBoundary(surface);
-  cv::Mat mat = ArtifactCore::CvUtils::qImageToCvMat(effectSurface, true);
-  if (mat.type() != CV_32FC4) {
-    mat.convertTo(mat, CV_32FC4, 1.0 / 255.0);
-  }
+  cv::Mat mat = makeCompositionViewFloatEffectMat(effectSurface);
   ArtifactCore::ImageF32x4_RGBA input;
   // `mat` owns a freshly converted buffer, so hand it over instead of copying
   // the whole float frame a second time.
@@ -1874,7 +1670,6 @@ bool layerUsesSurfaceUploadForCompositionView(ArtifactAbstractLayer* layer)
          dynamic_cast<ArtifactSvgLayer*>(layer) != nullptr ||
          dynamic_cast<ArtifactVideoLayer*>(layer) != nullptr ||
          dynamic_cast<ArtifactTextLayer*>(layer) != nullptr ||
-         dynamic_cast<ArtifactSolid2DLayer*>(layer) != nullptr ||
          dynamic_cast<ArtifactSolidImageLayer*>(layer) != nullptr;
 }
 
@@ -1888,7 +1683,6 @@ bool layerUsesGpuTextureCacheForCompositionView(ArtifactAbstractLayer* layer)
          dynamic_cast<ArtifactSvgLayer*>(layer) != nullptr ||
          dynamic_cast<ArtifactVideoLayer*>(layer) != nullptr ||
          dynamic_cast<ArtifactTextLayer*>(layer) != nullptr ||
-         dynamic_cast<ArtifactSolid2DLayer*>(layer) != nullptr ||
          dynamic_cast<ArtifactSolidImageLayer*>(layer) != nullptr;
 }
 
@@ -1908,15 +1702,14 @@ bool layerUsesStaticLayerGpuCacheForCompositionView(ArtifactAbstractLayer* layer
 
   if (dynamic_cast<ArtifactVideoLayer*>(layer) != nullptr ||
       dynamic_cast<ArtifactParticleLayer*>(layer) != nullptr ||
-      dynamic_cast<ArtifactFormParticleLayer*>(layer) != nullptr ||
-      dynamic_cast<ArtifactCompositionLayer*>(layer) != nullptr) {
+      isCompositionViewFormParticleLayer(layer) ||
+      isCompositionViewPrecompLayer(layer)) {
     return false;
   }
 
   return dynamic_cast<ArtifactImageLayer*>(layer) != nullptr ||
          dynamic_cast<ArtifactSvgLayer*>(layer) != nullptr ||
          dynamic_cast<ArtifactTextLayer*>(layer) != nullptr ||
-         dynamic_cast<ArtifactSolid2DLayer*>(layer) != nullptr ||
          dynamic_cast<ArtifactSolidImageLayer*>(layer) != nullptr;
 }
 
@@ -1983,10 +1776,7 @@ bool applyCompositionFinalEffectsToImage(ArtifactAbstractComposition* compositio
   }
 
   const QImage effectImage = normalizeQImageForCvEffectBoundary(processedImage);
-  cv::Mat mat = ArtifactCore::CvUtils::qImageToCvMat(effectImage, true);
-  if (mat.type() != CV_32FC4) {
-    mat.convertTo(mat, CV_32FC4, 1.0 / 255.0);
-  }
+  cv::Mat mat = makeCompositionViewFloatEffectMat(effectImage);
 
   ArtifactCore::ImageF32x4_RGBA buffer;
   // The conversion buffer is owned by `mat`, so avoid a second full-frame copy.
@@ -1999,113 +1789,6 @@ bool applyCompositionFinalEffectsToImage(ArtifactAbstractComposition* compositio
 
   image = buffer.toQImage();
   return true;
-}
-
-// GPU particle surfaces for effect/mask pipelines: one persistent offscreen
-// renderer per layer. Entries are only ever touched under the mutex below,
-// so concurrent viewport/offline draw threads serialize on the (fast) GPU
-// surface pass instead of racing on device resources.
-struct ParticleGpuSurfaceHelper {
-  const void* device = nullptr;
-  std::shared_ptr<OffscreenCompositionRenderer> renderer;
-};
-
-QImage renderParticleSurfaceGPU(ArtifactIRenderer* renderer,
-                                ArtifactParticleLayer* layer,
-                                int64_t targetFrame,
-                                const QSize& surfaceSize,
-                                const QTransform& surfaceMap)
-{
-  if (!renderer || !layer || surfaceSize.width() <= 0 ||
-      surfaceSize.height() <= 0) {
-    return {};
-  }
-  const auto deviceHolder = renderer->device();
-  const void* deviceKey = deviceHolder.RawPtr();
-  if (!deviceKey) {
-    return {};
-  }
-  static QMutex mutex;
-  static QHash<QString, ParticleGpuSurfaceHelper> helpers;
-  QMutexLocker lock(&mutex);
-  const QString ownerKey = layer->id().toString();
-  // Helpers own a renderer plus render-target textures. Evict one entry that is
-  // not the current layer instead of clearing the table, which used to force a
-  // full device-resource rebuild for every helper on the next frame.
-  if (helpers.size() > 16) {
-    for (auto evict = helpers.begin(); evict != helpers.end(); ++evict) {
-      if (evict.key() != ownerKey) {
-        helpers.erase(evict);
-        break;
-      }
-    }
-  }
-  auto it = helpers.find(ownerKey);
-  if (it == helpers.end() || it->device != deviceKey || !it->renderer) {
-    // Construction compiles device resources once; reuse amortizes it.
-    // Stale-device entries release their device reference here.
-    ParticleGpuSurfaceHelper entry;
-    entry.device = deviceKey;
-    entry.renderer = std::make_shared<OffscreenCompositionRenderer>(
-        deviceHolder, renderer->immediateContext(),
-        static_cast<Diligent::Uint32>(surfaceSize.width()),
-        static_cast<Diligent::Uint32>(surfaceSize.height()));
-    it = helpers.insert(ownerKey, std::move(entry));
-  }
-  return it->renderer->renderParticleSurfaceToQImage(
-      FramePosition(targetFrame), layer, surfaceSize, surfaceMap);
-}
-
-// Nested precomp compositions are rendered into their own target at the mapped
-// child frame instead of reusing a frame-independent layer thumbnail (which has
-// no transform and no time). One offscreen renderer is cached per precomp layer
-// so the target survives across frames.
-struct PrecompGpuRenderHelper {
-  const void* device = nullptr;
-  QSize size;
-  std::shared_ptr<OffscreenCompositionRenderer> renderer;
-};
-
-QImage renderPrecompCompositionGPU(ArtifactIRenderer* renderer,
-                                   const QString& cacheKey,
-                                   ArtifactAbstractComposition* composition,
-                                   int64_t frameNumber,
-                                   const QSize& size)
-{
-  if (!renderer || !composition || cacheKey.isEmpty() ||
-      size.width() <= 0 || size.height() <= 0) {
-    return {};
-  }
-  const auto deviceHolder = renderer->device();
-  const void* deviceKey = deviceHolder.RawPtr();
-  if (!deviceKey) {
-    return {};
-  }
-  static QMutex mutex;
-  static QHash<QString, PrecompGpuRenderHelper> helpers;
-  QMutexLocker lock(&mutex);
-  // Same eviction policy as the particle helpers: drop one entry that is not
-  // the one being requested rather than tearing down every cached renderer.
-  if (helpers.size() > 16) {
-    for (auto evict = helpers.begin(); evict != helpers.end(); ++evict) {
-      if (evict.key() != cacheKey) {
-        helpers.erase(evict);
-        break;
-      }
-    }
-  }
-  auto it = helpers.find(cacheKey);
-  if (it == helpers.end() || it->device != deviceKey || it->size != size) {
-    PrecompGpuRenderHelper entry;
-    entry.device = deviceKey;
-    entry.size = size;
-    entry.renderer = std::make_shared<OffscreenCompositionRenderer>(
-        deviceHolder, renderer->immediateContext(),
-        static_cast<Diligent::Uint32>(size.width()),
-        static_cast<Diligent::Uint32>(size.height()));
-    it = helpers.insert(cacheKey, std::move(entry));
-  }
-  return it->renderer->renderToQImage(FramePosition(frameNumber), composition);
 }
 
 static void drawLayerForCompositionViewImpl(
@@ -2817,58 +2500,6 @@ static void drawLayerForCompositionViewImpl(
     return true;
   };
 
-    if (auto* solid2D = dynamic_cast<ArtifactSolid2DLayer*>(layer)) {
-    const auto color = solid2D->color();
-    if (hasRasterizerEffectsOrMasks(layer)) {
-      const QSize surfaceSize(
-          std::max(1, static_cast<int>(std::ceil(localRect.width()))),
-          std::max(1, static_cast<int>(std::ceil(localRect.height()))));
-      QImage surface(surfaceSize, QImage::Format_ARGB32_Premultiplied);
-      if (solid2D->fillType() != ArtifactSolidFillType::Solid) {
-        surface = makeVersionedSolidGradientImage(
-            surfaceSize, solid2D->gradientStartColor(), solid2D->gradientEndColor(),
-            static_cast<int>(solid2D->fillType()), solid2D->gradientAngleDegrees(),
-            solid2D->gradientReverse(), solid2D->gradientCenterX(), solid2D->gradientCenterY(),
-            solid2D->gradientScale(), solid2D->gradientOffset(),
-            layerColorPipelineVersion(layer));
-      } else {
-        surface.fill(toQColor(color));
-      }
-      applySurfaceAndDraw(surface, localRect, true);
-    } else {
-      const float baseOpacity =
-          (opacityOverride >= 0.0f ? opacityOverride : layer->opacity());
-      if (solid2D->fillType() != ArtifactSolidFillType::Solid) {
-        drawWithPlacementObserver(
-            layer, globalTransform4x4,
-            [&](const QMatrix4x4& instanceTransform, float instanceWeight) {
-              renderer->drawGradientRectTransformed(
-                  static_cast<float>(localRect.x()), static_cast<float>(localRect.y()),
-                  static_cast<float>(localRect.width()), static_cast<float>(localRect.height()),
-                  instanceTransform, solid2D->gradientStartColor(), solid2D->gradientEndColor(),
-                  static_cast<int>(solid2D->fillType()), solid2D->gradientAngleDegrees(),
-                  solid2D->gradientReverse(), solid2D->gradientCenterX(), solid2D->gradientCenterY(),
-                  solid2D->gradientScale(), solid2D->gradientOffset(),
-                  baseOpacity * instanceWeight,
-                  layerColorPipelineVersion(layer) >=
-                      ArtifactAbstractComposition::CanonicalColorPipelineVersion);
-            });
-        return;
-      }
-      drawWithPlacementObserver(
-          layer, globalTransform4x4,
-          [&](const QMatrix4x4& instanceTransform, float instanceWeight) {
-            renderer->drawSolidRectTransformed(
-                static_cast<float>(localRect.x()),
-                static_cast<float>(localRect.y()),
-                static_cast<float>(localRect.width()),
-                static_cast<float>(localRect.height()), instanceTransform,
-                color, baseOpacity * instanceWeight);
-          });
-    }
-    return;
-  }
-
   if (auto* solidImage = dynamic_cast<ArtifactSolidImageLayer*>(layer)) {
     const auto color = solidImage->color();
     const bool gradientEnabled = solidImage->isGradientEnabled();
@@ -3269,7 +2900,7 @@ static void drawLayerForCompositionViewImpl(
         QString gpuCacheSignature = QStringLiteral("video-gpu:%1%2").arg(targetFrame).arg(remapSuffix);
         const QUuid sourceAssetId = videoLayer->sourceAssetId();
         if (!sourceAssetId.isNull()) {
-          const auto sourceVersion = ArtifactCore::AssetManager::instance().sourceVersion(sourceAssetId);
+          const auto sourceVersion = videoLayer->sourceVersion();
           gpuOwnerId = QStringLiteral("asset:%1").arg(
               sourceAssetId.toString(QUuid::WithoutBraces));
           gpuCacheSignature = QStringLiteral("video-gpu:v%1:f%2%3")
@@ -3487,121 +3118,20 @@ static void drawLayerForCompositionViewImpl(
     return;
   }
 
-  if (auto* parametricLayer = dynamic_cast<ArtifactParametricCompositionLayer*>(layer)) {
-    if (auto childComp = parametricLayer->sourceComposition()) {
-      const QSize childSize = childComp->settings().compositionSize();
-      const int64_t parentFrame =
-          (cacheFrameNumber != std::numeric_limits<int64_t>::min())
-              ? cacheFrameNumber : layer->currentFrame();
-      const int64_t childFrame = static_cast<int64_t>(std::llround(
-          layer->getSourceFrameAtCompFrame(parentFrame)));
-      const bool scopeStarted = parametricLayer->beginInputBindingScope();
-      const QImage childImage = childComp->getThumbnailAtFrame(
-          childFrame, childSize.width(), childSize.height());
-      if (scopeStarted) {
-        parametricLayer->endInputBindingScope();
-      }
-      if (!childImage.isNull()) {
-        applySurfaceAndDraw(childImage, localRect,
-                            hasRasterizerEffectsOrMasks(layer));
-      }
+  QImage childImage;
+  if (renderCompositionLayerSurface(renderer, layer, cacheFrameNumber, offlineRender, childImage)) {
+    if (!childImage.isNull()) {
+      applySurfaceAndDraw(childImage, localRect, hasRasterizerEffectsOrMasks(layer));
     }
     return;
   }
 
-  if (auto* compLayer = dynamic_cast<ArtifactCompositionLayer*>(layer)) {
-    if (auto childComp = compLayer->sourceComposition()) {
-      const QSize childSize = childComp->settings().compositionSize();
-      // Map the parent timeline frame into the child composition's local time.
-      // When time remap is enabled on the precomp layer this applies the remap
-      // curve; otherwise it falls back to the layer's startTime/inPoint offset
-      // so the child is sampled at the right moment rather than always frame 0.
-      const int64_t parentFrame =
-          (cacheFrameNumber != std::numeric_limits<int64_t>::min())
-              ? cacheFrameNumber
-              : layer->currentFrame();
-      const double mappedFrameD =
-          compLayer->getSourceFrameAtCompFrame(parentFrame);
-      const int64_t childFrame = static_cast<int64_t>(std::llround(mappedFrameD));
-      const QString precompId = layer->id().toString();
-      QImage childImage;
-      if (offlineRender) {
-        // Offline/queue rendering has a device, so draw the child composition
-        // for real at the mapped frame (transforms, timeline and keyframes).
-        childImage = renderPrecompCompositionGPU(
-            renderer, precompId, childComp.get(), childFrame, childSize);
-      }
-      if (childImage.isNull()) {
-        // Without a nested target (interactive thumbnail path) keep the
-        // previous approximation, but say so once per layer.
-        static QMutex precompThumbnailDiagnosticMutex;
-        static QSet<QString> reportedPrecompThumbnails;
-        bool reportPrecompThumbnail = false;
-        {
-          QMutexLocker lock(&precompThumbnailDiagnosticMutex);
-          if (!reportedPrecompThumbnails.contains(precompId)) {
-            if (reportedPrecompThumbnails.size() >= 512) {
-              reportedPrecompThumbnails.clear();
-            }
-            reportedPrecompThumbnails.insert(precompId);
-            reportPrecompThumbnail = true;
-          }
-        }
-        if (reportPrecompThumbnail) {
-          qWarning() << "[CompositionView][PrecompDiagnostics] child composition"
-                     << "sampled through QImage thumbnail; layerId=" << precompId;
-        }
-        childImage = childComp->getThumbnailAtFrame(
-            childFrame, childSize.width(), childSize.height());
-      }
-
-      if (!childImage.isNull()) {
-        applySurfaceAndDraw(childImage, localRect, hasRasterizerEffectsOrMasks(layer));
-      }
-    }
-    return;
-  }
-
-  if (auto* mpmSandLayer = dynamic_cast<ArtifactMpmSand2DLayer*>(layer)) {
-    const int64_t targetFrame =
-        (cacheFrameNumber != std::numeric_limits<int64_t>::min())
-            ? cacheFrameNumber
-            : layer->currentFrame();
-    mpmSandLayer->goToFrame(targetFrame);
-    const bool hasRasterizer = hasRasterizerEffectsOrMasks(layer);
-    if (!hasRasterizer) {
-      mpmSandLayer->draw(
-          renderer, opacityOverride >= 0.0f ? opacityOverride
-                                            : layer->opacity());
-      return;
-    }
-
-    const QRectF renderBounds = mpmSandLayer->particleRenderBounds();
-    if (!renderBounds.isValid() || renderBounds.isEmpty()) return;
-    constexpr double kMaximumMpmSurfaceDimension = 4096.0;
-    constexpr double kMaximumMpmSurfacePixels = 4.0 * 1024.0 * 1024.0;
-    const double layerWidth = localRect.width();
-    const double layerHeight = localRect.height();
-    if (!std::isfinite(layerWidth) || !std::isfinite(layerHeight) ||
-        layerWidth <= 0.0 || layerHeight <= 0.0) {
-      return;
-    }
-    const double lodOutputScale = static_cast<double>(lodScale(lod));
-    const double pixelScale = lodOutputScale * std::min(
-        {kMaximumMpmSurfaceDimension / layerWidth,
-         kMaximumMpmSurfaceDimension / layerHeight,
-         std::sqrt(kMaximumMpmSurfacePixels / layerWidth / layerHeight)});
-    if (!std::isfinite(pixelScale) || pixelScale <= 0.0) return;
-    const QSize surfaceSize(
-        static_cast<int>(std::clamp(
-            std::floor(layerWidth * pixelScale), 1.0,
-            kMaximumMpmSurfaceDimension)),
-        static_cast<int>(std::clamp(
-            std::floor(layerHeight * pixelScale), 1.0,
-            kMaximumMpmSurfaceDimension)));
+  if (isCompositionViewMpmLayer(layer)) {
+    QImage surface;
     QRectF surfaceBounds;
-    QImage surface = mpmSandLayer->getSoftwareRenderSurface(
-        surfaceSize.width(), surfaceSize.height(), &surfaceBounds, true);
+    renderCompositionViewMpmLayer(layer, renderer, cacheFrameNumber, opacityOverride,
+                                  hasRasterizerEffectsOrMasks(layer), localRect,
+                                  lodScale(lod), surface, surfaceBounds);
     if (!surface.isNull()) {
       applySurfaceAndDraw(surface, surfaceBounds, false, nullptr, true);
     }
@@ -3673,11 +3203,7 @@ static void drawLayerForCompositionViewImpl(
     }
   }
 
-  if (auto* formParticleLayer = dynamic_cast<ArtifactFormParticleLayer*>(layer)) {
-    if (renderer && renderer->isInitialized()) {
-      if (outLayerDrawHandlesOverlay) *outLayerDrawHandlesOverlay = true;
-      formParticleLayer->draw(renderer);
-    }
+  if (drawCompositionViewFormParticleLayer(layer, renderer, outLayerDrawHandlesOverlay)) {
     return;
   }
 

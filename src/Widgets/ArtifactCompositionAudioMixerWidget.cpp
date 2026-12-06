@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -46,24 +47,19 @@ module Artifact.Widgets.CompositionAudioMixer;
 
 import Artifact.Audio.Mixer;
 import Artifact.Widgets.AudioMixer;
+import Artifact.Widgets.AudioMixerEvents;
 import Audio.Mixer;
 import Memory.SharedPtr;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Audio;
 import Artifact.Layer.Video;
 import Artifact.Composition.Abstract;
-import Artifact.Event.Layer.Change.Types;
-import Artifact.Event.Playback.Types;
-import Artifact.Event.Project.State.Types;
-import Artifact.Event.Project.Composition.Types;
-import Artifact.Service.Effect;
 import Artifact.Widgets.AudioMixerControls;
 import Artifact.Service.Project;
-import Artifact.Service.Playback;
-import Artifact.Service.Audio;
+import Artifact.Service.PlaybackTransport;
+import Artifact.Service.AudioControl;
 import Undo.UndoManager;
 import Settings.Accessibility;
-import Event.Bus;
 
 namespace Artifact {
 
@@ -98,8 +94,7 @@ public:
   QLabel *summaryLabel_ = nullptr;
   QLabel *compositionLabel_ = nullptr;
   QLabel *emptyLabel_ = nullptr;
-  ArtifactCore::EventBus eventBus_ = ArtifactCore::globalEventBus();
-  std::vector<ArtifactCore::EventBus::Subscription> eventBusSubscriptions_;
+  ArtifactAudioMixerEventSubscriptions *eventSubscriptions_ = nullptr;
 
   void clearRows() {
     if (!contentLayout_) {
@@ -111,6 +106,11 @@ public:
       }
       delete item;
     }
+  }
+
+  ~Impl() {
+    delete eventSubscriptions_;
+    eventSubscriptions_ = nullptr;
   }
 };
 
@@ -135,27 +135,26 @@ ArtifactCompositionAudioMixerWidget::ArtifactCompositionAudioMixerWidget(
   setPalette(mixerPalette);
 
   impl_->mixer_ = new AudioMixer(this);
+  impl_->eventSubscriptions_ = new ArtifactAudioMixerEventSubscriptions();
 
-  if (auto *playbackService = ArtifactPlaybackService::instance()) {
+  if (playbackTransportAvailable()) {
     if (auto *masterBus = impl_->mixer_->masterBus()) {
       QObject::connect(masterBus, &AudioMixerMasterBus::volumeChanged, this,
                        [](const float volume) {
-                         ArtifactAudioService::instance()->setMasterVolume(volume);
+                         setAudioMasterVolume(volume);
                        });
       QObject::connect(masterBus, &AudioMixerMasterBus::muteChanged, this,
                        [](const bool muted) {
-                         ArtifactAudioService::instance()->setMasterMuted(muted);
+                         setAudioMasterMuted(muted);
                        });
-      ArtifactAudioService::instance()->setMasterVolume(masterBus->volume());
-      ArtifactAudioService::instance()->setMasterMuted(masterBus->isMuted());
+      setAudioMasterVolume(masterBus->volume());
+      setAudioMasterMuted(masterBus->isMuted());
     }
 
-    impl_->eventBusSubscriptions_.push_back(
-        impl_->eventBus_.subscribe<AudioLevelChangedEvent>(
-            [this](const AudioLevelChangedEvent& event) {
-              impl_->mixer_->updatePlaybackLevels(event.leftRms,
-                                                   event.rightRms);
-            }));
+    impl_->eventSubscriptions_->subscribePlaybackLevels(
+        [this](float leftRms, float rightRms) {
+          impl_->mixer_->updatePlaybackLevels(leftRms, rightRms);
+        });
   }
 
   auto *rootLayout = new QVBoxLayout(this);
@@ -328,35 +327,21 @@ ArtifactCompositionAudioMixerWidget::ArtifactCompositionAudioMixerWidget(
     footerLayout->addWidget(button);
   };
   addTransport(QStringLiteral("Play composition"), QStringLiteral(":/icons/Studio/mixer_play.svg"), [] {
-    if (auto *service = ArtifactPlaybackService::instance()) service->play();
+    playCurrentComposition();
   });
   addTransport(QStringLiteral("Pause composition"), QStringLiteral(":/icons/Studio/mixer_pause.svg"), [] {
-    if (auto *service = ArtifactPlaybackService::instance()) service->pause();
+    pauseCurrentComposition();
   });
   addTransport(QStringLiteral("Stop composition"), QStringLiteral(":/icons/Studio/mixer_stop.svg"), [] {
-    if (auto *service = ArtifactPlaybackService::instance()) service->stop();
+    stopCurrentComposition();
   });
   impl_->summaryLabel_->setContentsMargins(10, 4, 10, 4);
   impl_->summaryLabel_->setWordWrap(true);
   footerLayout->addWidget(impl_->summaryLabel_, 1);
   rootLayout->addWidget(footer);
 
-  impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<ProjectChangedEvent>(
-          [this](const ProjectChangedEvent &) {
-            queueMixerRefreshFromWidget(this);
-          }));
-  impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<CurrentCompositionChangedEvent>(
-          [this](const CurrentCompositionChangedEvent &) {
-            queueMixerRefreshFromWidget(this);
-          }));
-  impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<LayerChangedEvent>(
-          [this](const LayerChangedEvent &event) {
-            if (event.changeType == LayerChangedEvent::ChangeType::FrameReady) return;
-            queueMixerRefreshFromWidget(this);
-          }));
+  impl_->eventSubscriptions_->subscribeRefreshEvents(
+      [this] { queueMixerRefreshFromWidget(this); });
 
   refreshFromCurrentComposition();
 }
@@ -376,7 +361,7 @@ void ArtifactCompositionAudioMixerWidget::refreshFromCurrentComposition() {
     impl_->compositionLabel_->setText(name);
     impl_->compositionLabel_->setToolTip(name);
   }
-  ArtifactAudioService::instance()->syncCurrentComposition();
+  syncAudioServiceToCurrentComposition();
   impl_->mixer_->connectToCoreMixer(
       composition ? composition->getAudioMixer() : nullptr);
 
@@ -387,8 +372,8 @@ void ArtifactCompositionAudioMixerWidget::refreshFromCurrentComposition() {
     if (const auto masterBus = coreMixer->getMasterBus()) {
       const float masterVolume = std::pow(
           10.0f, masterBus->getVolume() / 20.0f);
-      ArtifactAudioService::instance()->setMasterVolume(masterVolume);
-      ArtifactAudioService::instance()->setMasterMuted(masterBus->isMute());
+      setAudioMasterVolume(masterVolume);
+      setAudioMasterMuted(masterBus->isMute());
     }
   }
 
@@ -491,3 +476,8 @@ void ArtifactCompositionAudioMixerWidget::refreshFromCurrentComposition() {
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createCompositionAudioMixerWidget(QWidget* parent)
+{
+  return new Artifact::ArtifactCompositionAudioMixerWidget(parent);
+}

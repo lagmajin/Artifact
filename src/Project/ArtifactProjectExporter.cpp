@@ -14,6 +14,7 @@ module Artifact.Project.Exporter;
 import Asset.Manager;
 import Artifact.Color.OCIOManager;
 import Serialization.ProjectSerializer;
+import Serialization.Document;
 
 namespace Artifact
 {

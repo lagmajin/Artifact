@@ -1,4 +1,5 @@
 module;
+#include "../../../include/Widgets/Render/ArtifactCompositionFocusReview.hpp"
 #include <QAction>
 #include <QActionGroup>
 #include <QAccessible>
@@ -1965,7 +1966,11 @@ public:
             const FrameRange range(std::max<qint64>(0, minIn),
                                    std::max<qint64>(minIn + 1, maxOut));
             comp->setFrameRange(range);
-            comp->setWorkAreaRange(range);
+            if (auto *playback = ArtifactPlaybackService::instance()) {
+              (void)playback->setWorkAreaRange(comp, range);
+            } else {
+              comp->setWorkAreaRange(range);
+            }
           }, true);
       auto &clipboard = ArtifactCore::ClipboardManager::instance();
       clipboard.syncFromSystemClipboard();
@@ -10482,6 +10487,9 @@ public:
   // Bottom Viewer Controls
   QWidget *bottomBar_ = nullptr;
   QComboBox *resolutionCombo_ = nullptr;
+  QLabel *refiningStatusLabel_ = nullptr;
+  QTimer *refiningStatusTimer_ = nullptr;
+  QString refiningStatusCache_;
   QToolButton *fastPreviewBtn_ = nullptr;
   QToolButton *hdrDisplayBtn_ = nullptr;
   QToolButton *displayOptionsBtn_ = nullptr;
@@ -10806,6 +10814,39 @@ public:
       }
     } else if (selected == closeView) {
       owner->setComposition(nullptr);
+    }
+  }
+
+  void syncRefiningStatusLabel() {
+    if (!refiningStatusLabel_) {
+      return;
+    }
+    auto *controller = activeRenderController();
+    QString text;
+    if (controller) {
+      controller->expireRefiningFlashIfNeeded();
+      switch (controller->refiningState()) {
+        case CompositionRefiningState::Refining: {
+          const int percent = controller->refiningProgressPercent();
+          text = percent >= 0
+              ? QStringLiteral("Refining… %1%").arg(percent)
+              : QStringLiteral("Refining…");
+          break;
+        }
+        case CompositionRefiningState::Completed: {
+          const double seconds =
+              static_cast<double>(controller->refiningDurationMs()) / 1000.0;
+          text = QStringLiteral("Full quality · %1 s").arg(seconds, 0, 'f', 1);
+          break;
+        }
+        case CompositionRefiningState::Idle:
+          break;
+      }
+    }
+    if (text != refiningStatusCache_) {
+      refiningStatusCache_ = text;
+      refiningStatusLabel_->setText(text);
+      refiningStatusLabel_->setVisible(!text.isEmpty());
     }
   }
 
@@ -12192,6 +12233,7 @@ public:
       autoFourUpAction_->setText(fourUpAutoAssignButtonLabel());
       autoFourUpAction_->setChecked(autoAssignFourUpViews_);
     }
+    syncRefiningStatusLabel();
   }
 
   void setPreviewOrbitMode(ArtifactCompositionEditor *owner, bool enabled) {
@@ -13497,7 +13539,8 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
   impl_->motionPathAction_ = impl_->topToolbar_->addAction("Motion Path");
   impl_->motionPathAction_->setCheckable(true);
   impl_->motionPathAction_->setToolTip(
-      QStringLiteral("Show motion path overlay for the selected layer"));
+      QStringLiteral("Show the selected layer's motion path. In Front view, "
+                     "Ctrl+Alt-drag a 2D path key to sculpt nearby keys."));
   impl_->motionPathAction_->setShortcut(
       QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_M));
   impl_->effectHitboxAction_ = impl_->topToolbar_->addAction("Hitbox");
@@ -14500,6 +14543,22 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
     pal.setColor(QPalette::Text, QColor(theme.textColor));
     impl_->resolutionCombo_->setPalette(pal);
   }
+
+  // Refining status: shows bounded-refinement progress next to the
+  // quality combo after a viewport interaction ends, then a timed
+  // full-quality flash. Polled on a UI timer (100 ms) because the
+  // controller render tick has no frame-present callback into the
+  // editor chrome; the label only changes text when the state does.
+  impl_->refiningStatusLabel_ = new QLabel(impl_->bottomBar_);
+  impl_->refiningStatusLabel_->setAccessibleName(QStringLiteral("Refining status"));
+  impl_->refiningStatusLabel_->setAccessibleDescription(
+      QStringLiteral("Shows full-quality refinement progress after viewport interaction"));
+  impl_->refiningStatusLabel_->setVisible(false);
+  impl_->refiningStatusTimer_ = new QTimer(this);
+  impl_->refiningStatusTimer_->setInterval(100);
+  QObject::connect(impl_->refiningStatusTimer_, &QTimer::timeout, this,
+                   [this]() { impl_->syncRefiningStatusLabel(); });
+  impl_->refiningStatusTimer_->start();
 
   // Fast Preview Button (Lightning)
   impl_->fastPreviewBtn_ = new QToolButton(impl_->bottomBar_);
@@ -15938,6 +15997,7 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
   bottomLayout->addWidget(impl_->fitControlButton_);
   bottomLayout->addWidget(impl_->arrangeHudButton_);
   bottomLayout->addWidget(impl_->resolutionCombo_);
+  bottomLayout->addWidget(impl_->refiningStatusLabel_);
   bottomLayout->addWidget(impl_->fastPreviewBtn_);
   bottomLayout->addWidget(impl_->hdrDisplayBtn_);
   bottomLayout->addWidget(impl_->shadingButton_);
@@ -16960,3 +17020,43 @@ void ArtifactCompositionEditor::toggleViewportToolboxes() {
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::beginCompositionFocusReview(
+    QWidget* widget, CompositionFocusReviewState& state)
+{
+  auto* editor = qobject_cast<ArtifactCompositionEditor*>(widget);
+  if (!editor) return nullptr;
+  editor->setPresentationMode(true);
+  if (auto* controller = editor->renderController()) {
+    state = {controller->isShowGuides(), controller->isShowSafeMargins(),
+             controller->isShowGizmoOverlay(), controller->isShowGrid()};
+    controller->setShowGuides(false);
+    controller->setShowSafeMargins(false);
+    controller->setShowGizmoOverlay(false);
+    controller->setShowGrid(false);
+  }
+  return editor;
+}
+
+extern "C++" void Artifact::endCompositionFocusReview(
+    QWidget* widget, const CompositionFocusReviewState& state)
+{
+  auto* editor = static_cast<ArtifactCompositionEditor*>(widget);
+  editor->setPresentationMode(false);
+  if (auto* controller = editor->renderController()) {
+    controller->setShowGuides(state.showGuides);
+    controller->setShowSafeMargins(state.showSafeMargins);
+    controller->setShowGizmoOverlay(state.showGizmo);
+    controller->setShowGrid(state.showGrid);
+  }
+}
+
+extern "C++" void Artifact::toggleCompositionFocusReviewPlayback(QWidget* widget)
+{
+  static_cast<ArtifactCompositionEditor*>(widget)->togglePlayPause();
+}
+
+extern "C++" void Artifact::pauseCompositionFocusReviewPlayback(QWidget* widget)
+{
+  static_cast<ArtifactCompositionEditor*>(widget)->pause();
+}

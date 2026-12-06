@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactPastedLayerArray.hpp"
 #include <QByteArray>
 #include <QApplication>
 #include <QBuffer>
@@ -19,8 +20,10 @@ module;
 
 export module Artifact.Application.ProjectBundleIpc;
 
-import Artifact.Application.Manager;
 import Artifact.Layer.Abstract;
+import Artifact.Composition.Abstract;
+import Artifact.Project;
+import Artifact.Composition.Setting;
 import Artifact.Layer.Factory;
 import Artifact.Layer.Clone;
 import Artifact.Service.Project;
@@ -86,8 +89,7 @@ bool pasteLayerBundle(const QJsonObject& bundle) {
         return false;
     }
 
-    auto* app = ArtifactApplicationManager::instance();
-    auto* selectionManager = app ? app->layerSelectionManager() : nullptr;
+    auto* selectionManager = ArtifactLayerSelectionManager::instance();
     QStringList beforeSelectionIds;
     if (selectionManager) {
         for (const auto& selectedLayer : selectionManager->selectedLayers()) {
@@ -707,3 +709,153 @@ export bool applyProjectBundleToCurrentProject(const QJsonObject& bundle, QStrin
 }
 
 } // namespace Artifact
+
+extern "C++" void Artifact::applyPastedLayerArray(const QVariant& data)
+{
+  if (!data.isValid()) return;
+  const QJsonArray layersArray = data.toJsonArray();
+  if (layersArray.isEmpty()) return;
+  auto *svc = ArtifactProjectService::instance();
+  if (!svc) return;
+  auto comp = svc->currentComposition().lock();
+  if (!comp) return;
+  auto *selectionManager = ArtifactLayerSelectionManager::instance();
+  QStringList beforeSelectionIds;
+  QString beforeCurrentSelectionId;
+  if (selectionManager) {
+    for (const auto &selectedLayer : selectionManager->selectedLayers()) {
+      if (selectedLayer) {
+        beforeSelectionIds.push_back(selectedLayer->id().toQString());
+      }
+    }
+    if (const auto currentLayer = selectionManager->currentLayer()) {
+      beforeCurrentSelectionId = currentLayer->id().toQString();
+    }
+  }
+  QHash<QString, LayerID> pastedLayerIdMap;
+  std::vector<ArtifactAbstractLayerPtr> pastedLayers;
+  for (const auto &layerVal : layersArray) {
+      if (!layerVal.isObject()) continue;
+      const QJsonObject sourceLayerObject = layerVal.toObject();
+      const QString sourceLayerId =
+          sourceLayerObject.value(QStringLiteral("id")).toString().trimmed();
+      QJsonObject layerObj = sourceLayerObject;
+      // Pasting creates a new layer; preserve source references but never
+      // reuse the copied layer's own composition ID.
+      layerObj.remove(QStringLiteral("id"));
+      auto layer = ArtifactLayerFactory::createFromJson(layerObj);
+      if (layer) {
+          const auto appendResult = comp->appendLayerTop(layer);
+          if (!appendResult.success) {
+            continue;
+          }
+          pastedLayers.push_back(layer);
+          if (!sourceLayerId.isEmpty() && !LayerID(sourceLayerId).isNil()) {
+            pastedLayerIdMap.insert(sourceLayerId, layer->id());
+          }
+          if (selectionManager) {
+            selectionManager->selectLayer(layer);
+          }
+      }
+  }
+  if (pastedLayers.empty()) return;
+  for (const auto &pastedLayer : pastedLayers) {
+      if (!pastedLayer) continue;
+      const auto parentIt = pastedLayerIdMap.constFind(
+          pastedLayer->parentLayerId().toString());
+      if (parentIt != pastedLayerIdMap.constEnd()) {
+          pastedLayer->setParentById(parentIt.value());
+      }
+      if (auto *cloneLayer = dynamic_cast<ArtifactCloneLayer *>(
+              pastedLayer.get())) {
+          auto cloneSettings = cloneLayer->cloneSettings();
+          const auto sourceIt = pastedLayerIdMap.constFind(
+              cloneSettings.sourceLayerId.toString());
+          if (sourceIt != pastedLayerIdMap.constEnd()) {
+              cloneSettings.sourceLayerId = sourceIt.value();
+              cloneLayer->setCloneSettings(cloneSettings);
+          }
+      }
+      auto matteReferences = pastedLayer->matteReferences();
+      bool matteReferencesChanged = false;
+      for (auto &matteReference : matteReferences) {
+          const auto sourceIt = pastedLayerIdMap.constFind(
+              matteReference.sourceLayerId.toString());
+          if (sourceIt != pastedLayerIdMap.constEnd()) {
+              matteReference.sourceLayerId = sourceIt.value();
+              matteReferencesChanged = true;
+          }
+      }
+      if (matteReferencesChanged) {
+          pastedLayer->setMatteReferences(matteReferences);
+      }
+  }
+
+  // The event path has already created the layers so that references can
+  // be remapped. Repackage that mutation as one undoable transaction.
+  struct PastedUndoEntry {
+    ArtifactAbstractLayerPtr layer;
+    int index = -1;
+    std::unique_ptr<AddLayerCommand> addCommand;
+  };
+  std::vector<PastedUndoEntry> undoEntries;
+  QStringList afterSelectionIds;
+  for (const auto &pastedLayer : pastedLayers) {
+    if (!pastedLayer) continue;
+    const auto currentLayers = comp->allLayerRef();
+    const int currentIndex = currentLayers.indexOf(pastedLayer);
+    if (currentIndex < 0) continue;
+    undoEntries.push_back(PastedUndoEntry{
+        pastedLayer, currentIndex,
+        std::make_unique<AddLayerCommand>(comp, pastedLayer, false)});
+    afterSelectionIds.push_back(pastedLayer->id().toQString());
+  }
+  if (undoEntries.empty()) return;
+
+  auto restorePastedLayers = [&]() {
+    for (const auto &entry : undoEntries) {
+      if (entry.layer && !comp->containsLayerById(entry.layer->id())) {
+        comp->appendLayerTop(entry.layer);
+      }
+    }
+    for (const auto &entry : undoEntries) {
+      if (entry.layer && entry.index >= 0 &&
+          comp->containsLayerById(entry.layer->id())) {
+        comp->moveLayerToIndex(entry.layer->id(), entry.index);
+      }
+    }
+  };
+
+  auto transaction = std::make_unique<MacroUndoCommand>(
+      QStringLiteral("Paste Layers"));
+  for (auto &entry : undoEntries) {
+    comp->removeLayer(entry.layer->id());
+    transaction->addChild(std::move(entry.addCommand));
+    transaction->addChild(std::make_unique<MoveLayerIndexCommand>(
+        comp, entry.layer, 0, entry.index));
+  }
+  transaction->addChild(std::make_unique<LayerSelectionSnapshotCommand>(
+      comp, beforeSelectionIds, beforeCurrentSelectionId,
+      afterSelectionIds,
+      afterSelectionIds.isEmpty() ? QString() : afterSelectionIds.back()));
+
+  bool pushed = false;
+  if (auto *manager = UndoManager::instance()) {
+    pushed = manager->push(std::move(transaction));
+  }
+  if (!pushed) {
+    restorePastedLayers();
+  }
+  if (pushed) {
+    bool allPresent = true;
+    for (const auto &entry : undoEntries) {
+      allPresent = allPresent && entry.layer &&
+                   comp->containsLayerById(entry.layer->id());
+    }
+    if (!allPresent) {
+      if (auto *manager = UndoManager::instance()) manager->undo();
+      restorePastedLayers();
+    }
+  }
+  comp->changed();
+}

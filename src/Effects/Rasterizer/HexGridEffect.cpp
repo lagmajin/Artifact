@@ -29,6 +29,43 @@ import Memory.SharedPtr;
 namespace Artifact {
 using namespace ArtifactCore;
 
+namespace {
+
+// Resident-generic variant: parameters arrive via the shared
+// ResidentGenericParams cbuffer (g_P0=cellSize, g_P1=lineWidth,
+// g_P2=angle) prepended by the pipeline. Algebraically identical to
+// the former pipeline-owned kHexGridShader.
+constexpr const char* kHexGridResidentHlsl = R"(
+RWTexture2D<float4> g_OutputTexture : register(u0);
+
+[numthreads(8, 8, 1)]
+void HexGridCS(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height;
+    g_OutputTexture.GetDimensions(width, height);
+    if (id.x >= width || id.y >= height) return;
+    const float cell = max(g_P0, 4.0);
+    const float line = max(g_P1, 0.5);
+    const float radians = g_P2 * 0.0174532925;
+    const float rotatedX = float(id.x) * cos(radians) - float(id.y) * sin(radians);
+    const float rotatedY = float(id.x) * sin(radians) + float(id.y) * cos(radians);
+    const float hexHeight = cell * 0.8660254;
+    const float q = rotatedX / cell;
+    const float r = rotatedY / hexHeight;
+    const float qFraction = q - floor(q);
+    const float rFraction = r - floor(r);
+    const int row = int(floor(r));
+    const float2 delta = (row & 1) == 0
+        ? float2((qFraction - 0.5) * cell, (rFraction - 0.5) * hexHeight)
+        : float2(qFraction * cell, (rFraction - 0.5) * hexHeight);
+    const float distance = max(abs(delta.x) / cell, abs(delta.y) / hexHeight) * 2.0;
+    const float value = distance > 1.0 - line / cell ? 0.0 : 1.0;
+    g_OutputTexture[id.xy] = float4(value, value, value, 1.0);
+}
+)";
+
+} // namespace
+
 class HexGridCPUImpl : public ArtifactEffectImplBase {
 public:
     float cellSize_=32,lineWidth_=2,angle_=0;
@@ -83,7 +120,7 @@ RWTexture2D<float4> g_OutputTexture:register(u0);cbuffer HexGridParams:register(
 )";
 };
 
-    HexGridEffect::HexGridEffect():ArtifactAbstractEffect(){setPipelineStage(EffectPipelineStage::Rasterizer);syncImpls();setGPUImpl(ArtifactCore::makeShared<HexGridGPUImpl>());}
+    HexGridEffect::HexGridEffect():ArtifactAbstractEffect(){setPipelineStage(EffectPipelineStage::Rasterizer);syncImpls();setGPUImpl(ArtifactCore::makeShared<HexGridGPUImpl>());registerGpuGenericShader(HexGridEffect::kGpuGenericKey,GpuGenericShaderRecord{kHexGridResidentHlsl,"HexGridCS",GpuGenericResourceKind::Generator});}
 HexGridEffect::~HexGridEffect()=default;
 float HexGridEffect::cellSize()const{return cellSize_;}void HexGridEffect::setCellSize(float v){cellSize_=std::isfinite(v)?std::clamp(v,4.0f,1024.0f):32.0f;syncImpls();}
 float HexGridEffect::lineWidth()const{return lineWidth_;}void HexGridEffect::setLineWidth(float v){lineWidth_=std::isfinite(v)?std::clamp(v,0.5f,1024.0f):2.0f;syncImpls();}

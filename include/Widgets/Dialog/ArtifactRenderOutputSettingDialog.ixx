@@ -62,6 +62,12 @@ export namespace Artifact
   void setEstimatedFrameCount(int frameCount);
   void setBitrateKbps(int bitrateKbps);
   [[nodiscard]] int bitrateKbps() const;
+  // Rate control: "crf" keeps constant quality and ignores bitrate, "bitrate"
+  // makes the Bitrate field authoritative. crf is 0-51, lower is higher quality.
+  void setRateControlMode(const QString& mode);
+  [[nodiscard]] QString rateControlMode() const;
+  void setCrf(int crf);
+  [[nodiscard]] int crf() const;
   void setIncludeAudio(bool include);
   [[nodiscard]] bool includeAudio() const;
   void setAudioCodec(const QString& codec);

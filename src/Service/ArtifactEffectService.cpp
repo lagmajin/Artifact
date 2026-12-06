@@ -15,6 +15,7 @@ module;
 
 module Artifact.Service.Effect;
 
+import :PropertyPreset;
 import Utils.String.UniString;
 import Utils.Id;
 import Memory.SharedPtr;
@@ -32,131 +33,13 @@ import Artifact.Effect.Ofx.Host;
 import Artifact.Effect.Ofx.Impl;
 import Artifact.Project.PresetManager;
 import Artifact.Service.Project;
+import Artifact.Layer.Abstract;
 import Artifact.Event.Effects.Types;
 import Artifact.Event.Layer.Change.Types;
 import Artifact.Event.Project.State.Types;
 import Event.Bus;
 import Undo.UndoManager;
 import Core.Diagnostics.FallbackPolicy;
-import BrightnessEffect;
-import Artifact.Effect.Creative;
-import Artifact.Effect.SurfaceFX;
-import Artifact.Effect.DirectionalGlow;
-import Artifact.Effect.Rasterizer.Sharpen;
-import Artifact.Effect.Rasterizer.FindEdges;
-import Artifact.Effect.Rasterizer.Edge;
-import Artifact.Effect.Rasterizer.RadialBlur;
-import Artifact.Effect.Rasterizer.AddNoise;
-import Artifact.Effect.Rasterizer.RadialShadow;
-import Artifact.Effect.Rasterizer.OpticsCompensation;
-import Artifact.Effect.Rasterizer.Mosaic;
-import Artifact.Effect.Rasterizer.TurbulentDisplace;
-import Artifact.Effect.BurnAway;
-import Artifact.Effect.Rasterizer.Bevel;
-import Artifact.Effect.Rasterizer.LinearWipe;
-import Artifact.Effect.Glow;
-import Artifact.Effect.Glow.EdgeBloom;
-import Artifact.Effect.Glow.ChromaticGlow;
-import Artifact.Effect.Glow.ReactiveGlow;
-import Artifact.Effect.Glow.LiquidGlow;
-import Artifact.Effect.Glow.ResidualGlow;
-import Artifact.Effect.GauusianBlur;
-import Artifact.Effect.Keying.ChromaKey;
-import Artifact.Effect.Keying.LumaKey;
-import Artifact.Effect.Keying.DifferenceKey;
-import Artifact.Effect.Rasterizer.DifferenceMatte;
-import Artifact.Effect.Keying.IBKKeyer;
-import Artifact.Effect.LensDistortion;
-import Artifact.Effect.LiftGammaGain;
-import ExposureEffect;
-import GrayscaleEffect;
-import Artifact.Effect.Rasterizer.Blur;
-import Artifact.Effect.Rasterizer.DropShadow;
-import Artifact.Effect.Rasterizer.InnerShadow;
-import Artifact.Effect.Rasterizer.Stroke;
-import Artifact.Effect.Rasterizer.Satin;
-import Artifact.Effect.Rasterizer.Echo;
-import Artifact.Effect.Rasterizer.Ghost;
-import Artifact.Effect.Rasterizer.Feedback;
-import Artifact.Effect.Rasterizer.FrameAccumulation;
-import Artifact.Effect.Rasterizer.FrameBlend;
-import Artifact.Effect.Rasterizer.FrameAverage;
-import Artifact.Effect.Rasterizer.FreezeFrame;
-import Artifact.Effect.Rasterizer.TemporalDenoise;
-import Artifact.Effect.Rasterizer.TemporalMedian;
-import Artifact.Effect.Rasterizer.TemporalSmear;
-import Artifact.Effect.Rasterizer.TimeBlur;
-import Artifact.Effect.Rasterizer.TrailFade;
-import Artifact.Effect.AutoMosaic;
-import Artifact.Effect.CornerPin;
-import Artifact.Effect.Rasterizer.ChromaticAberration;
-import Artifact.Effect.Rasterizer.DataMosh;
-import Artifact.Effect.Rasterizer.Deflicker;
-import Artifact.Effect.Rasterizer.DeBlink;
-import Artifact.Effect.Rasterizer.LightTrails;
-import Artifact.Effect.Rasterizer.MotionTrail;
-import Artifact.Effect.Rasterizer.OpticalFlowBlur;
-import Artifact.Effect.Rasterizer.PixelSort;
-import Artifact.Effect.Rasterizer.PosterizeTime;
-import Artifact.Effect.Rasterizer.SlitScan;
-import Artifact.Effect.Rasterizer.Strobe;
-import Artifact.Effect.Rasterizer.TimeWarp;
-import Artifact.Effect.Rasterizer.VectorBlur;
-import Artifact.Effect.Render.PBRMaterial;
-import Artifact.Effect.Spherize;
-import Artifact.Effect.Rasterizer.Ripple;
-import Artifact.Effect.Rasterizer.Magnify;
-import Artifact.Effect.Rasterizer.PinchBulge;
-import Artifact.Effect.Rasterizer.PolarCoordinates;
-import Artifact.Effect.Transform.Bend;
-import Artifact.Effect.Transform.Twist;
-import Artifact.Effect.Wave;
-import HueAndSaturation;
-import Artifact.Effect.WhiteBalance;
-import TritoneEffect;
-import ColoramaEffect;
-import PhotoFilterEffect;
-import GradientRampEffect;
-import FillEffect;
-import ColorBalanceEffect;
-import ColorTintEffect;
-import LevelsEffect;
-import ChannelMixerEffect;
-import SelectiveColorEffect;
-import ShadowHighlightEffect;
-import ColorWheelsEffect;
-import CurvesEffect;
-import VibranceEffect;
-import PosterizeEffect;
-import SurfaceMemoryEffect;
-import ThresholdEffect;
-import LUTEffect;
-import BlackAndWhiteEffect;
-import Artifact.Effect.Distort.DisplacementMap;
-import Artifact.Effect.Distort.ImageMorph;
-import Artifact.Effect.Distort.TimeDisplacement;
-import Artifact.Effect.Generate.RadioWaves;
-import Artifact.Effect.Liquify;
-import Artifact.Effect.Kaleidoscope;
-import Artifact.Effect.Dithering;
-import Artifact.Effect.Kuwahara;
-import Artifact.Effect.Rasterizer.AnisotropicFlowBlur;
-import Artifact.Effect.Rasterizer.VectorFlowGlitch;
-import Artifact.Effect.Glow.PhysicalHalation;
-import Artifact.Effect.Rasterizer.ReactionDiffusionBlur;
-import Artifact.Effect.Glow.LuminescenceCaustics;
-import Artifact.Effect.Rasterizer.ApertureShapeBlur;
-import Artifact.Effect.Rasterizer.ScreenShake;
-import Artifact.Effect.Generate.SimpleRain;
-import Artifact.Effect.Rasterizer.ChromaticRelief;
-import Artifact.Effect.Rasterizer.FilmDamage;
-import Artifact.Effect.Rasterizer.VHSTape;
-import Artifact.Effect.Rasterizer.Vignette;
-import Artifact.Effect.Rasterizer.Stripes;
-import Artifact.Effect.Rasterizer.Voronoi;
-import Artifact.Effect.Rasterizer.Bricks;
-import Artifact.Effect.Rasterizer.HexGrid;
-import InvertEffect;
 
 namespace Artifact
 {
@@ -898,930 +781,43 @@ W_OBJECT_IMPL(ArtifactEffectService)
  std::unique_ptr<ArtifactAbstractEffect> ArtifactEffectService::createEffect(const EffectID& id) const
  {
   const QString effectId = id.toString();
-  if (effectId == QStringLiteral("surfacefx")) {
-   return std::make_unique<SurfaceFXEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.shadowhighlight")) {
-   return std::make_unique<ShadowHighlightEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.colorwheels")) {
-   return std::make_unique<ColorWheelsEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.curves")) {
-   return std::make_unique<CurvesEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.brightness")) {
-   auto effect = std::make_unique<BrightnessEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Brightness / Contrast"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.hsl")) {
-   auto effect = std::make_unique<HueAndSaturation>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Hue / Saturation"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.exposure")) {
-   auto effect = std::make_unique<ExposureEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Exposure"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.grayscale")) {
-   auto effect = std::make_unique<GrayscaleEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Grayscale"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("brightness")) {
-   auto effect = std::make_unique<BrightnessEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Brightness / Contrast"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("hue_saturation")) {
-   auto effect = std::make_unique<HueAndSaturation>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Hue / Saturation"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("exposure")) {
-   auto effect = std::make_unique<ExposureEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Exposure"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.tint")) {
-   auto effect = std::make_unique<WhiteBalanceEffect>();
-   effect->setDisplayName(UniString("Tint"));
-   effect->setEffectID(UniString::fromQString(effectId));
-   return effect;
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.photofilter")) {
-   return std::make_unique<PhotoFilterEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.gradientramp")) {
-   return std::make_unique<GradientRampEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.fill")) {
-   return std::make_unique<FillEffect>();
-  }
-  if (effectId == QStringLiteral("effect.layerstyle.coloroverlay")) {
-   auto effect = std::make_unique<FillEffect>();
-   effect->setDisplayName(UniString("Color Overlay"));
-   effect->setEffectID(UniString::fromQString(effectId));
-   return effect;
-  }
-  if (effectId == QStringLiteral("effect.layerstyle.gradientoverlay")) {
-   auto effect = std::make_unique<GradientRampEffect>();
-   effect->setDisplayName(UniString("Gradient Overlay"));
-   effect->setEffectID(UniString::fromQString(effectId));
-   return effect;
-  }
-  if (effectId == QStringLiteral("effect.layerstyle.patternoverlay")) {
-   return std::make_unique<PatternOverlayEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.tritone")) {
-   return std::make_unique<TritoneEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.colorama")) {
-   return std::make_unique<ColoramaEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.colorbalance")) {
-   return std::make_unique<ColorBalanceEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.levels")) {
-   return std::make_unique<LevelsEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.channelmixer")) {
-   return std::make_unique<ChannelMixerEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.selectivecolor")) {
-   return std::make_unique<SelectiveColorEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.vibrance") ||
-      effectId == QStringLiteral("vibrance")) {
-   return std::make_unique<VibranceEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.posterize")) {
-   return std::make_unique<PosterizeEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.contour_poster")) {
-   return std::make_unique<ExperimentalContourPosterEffect>();
-  }
-  if (effectId == QStringLiteral("effect.surface.memory")) {
-   return std::make_unique<SurfaceMemoryEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.threshold") ||
-      effectId == QStringLiteral("threshold")) {
-   return std::make_unique<ThresholdEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.colortint") ||
-      effectId == QStringLiteral("colortint")) {
-   return std::make_unique<ColorTintEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.lut") ||
-      effectId == QStringLiteral("lut")) {
-   return std::make_unique<LUTEffect>();
-  }
-  if (effectId == QStringLiteral("effect.colorcorrection.blackandwhite") ||
-      effectId == QStringLiteral("blackandwhite")) {
-   return std::make_unique<BlackAndWhiteEffect>();
-  }
-  if (effectId == QStringLiteral("chroma_key")) {
-   auto effect = std::make_unique<ChromaKeyEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Chroma Key"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("Effect.Keying.ChromaKey")) {
-   auto effect = std::make_unique<ChromaKeyEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Chroma Key"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("luma_key") ||
-      effectId == QStringLiteral("Effect.Keying.LumaKey")) {
-   auto effect = std::make_unique<LumaKeyEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Luma Key"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("difference_key") ||
-      effectId == QStringLiteral("Effect.Keying.DifferenceKey")) {
-    auto effect = std::make_unique<DifferenceKeyEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Difference Key"));
-    return effect;
-  }
-  if (effectId == QStringLiteral("inpaint") ||
-      effectId == QStringLiteral("effect.keying.inpaint")) {
-    auto effect = std::make_unique<ArtifactInpaintEffect>();
+  if (auto effect = EffectFactoryDetail::createColorBase(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createColorTone(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createKeying(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createLayerStyle(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createTemporal(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createMotion(effectId)) return effect;
+   if (effectId == QStringLiteral("neon_ignition")) {
+    auto effect = std::make_unique<NeonIgnitionEffect>();
     effect->setEffectID(UniString::fromQString(effectId));
-    effect->setDisplayName(QStringLiteral("Inpaint / Content-Aware Fill"));
-    return effect;
-  }
-  if (effectId == QStringLiteral("difference_matte") ||
-      effectId == QStringLiteral("Effect.Rasterizer.DifferenceMatte")) {
-    auto effect = std::make_unique<DifferenceMatteEffect>();
-    effect->setEffectID(UniString::fromQString(effectId));
-    effect->setDisplayName(QStringLiteral("Difference Matte"));
-    return effect;
-  }
-  if (effectId == QStringLiteral("ibk_keyer") ||
-      effectId == QStringLiteral("Effect.Keying.IBKKeyer")) {
-    auto effect = std::make_unique<IBKKeyerEffect>();
-    effect->setEffectID(UniString::fromQString(effectId));
-    effect->setDisplayName(QStringLiteral("IBK Keyer"));
-    return effect;
-  }
-  if (effectId == QStringLiteral("effect.blur.gaussian")) {
-   auto effect = std::make_unique<GaussianBlur>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Gaussian Blur"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("drop_shadow")) {
-   auto effect = std::make_unique<DropShadowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Drop Shadow"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("inner_shadow")) {
-   auto effect = std::make_unique<InnerShadowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Inner Shadow"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("stroke")) {
-   auto effect = std::make_unique<StrokeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Stroke"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("satin")) {
-   auto effect = std::make_unique<SatinEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Satin"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("echo") ||
-      effectId == QStringLiteral("Effect.Rasterizer.Echo")) {
-   auto effect = std::make_unique<EchoEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Echo / Afterimage"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("ghost") ||
-      effectId == QStringLiteral("Effect.Rasterizer.Ghost")) {
-   auto effect = std::make_unique<GhostEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Ghost"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("feedback") ||
-      effectId == QStringLiteral("Effect.Rasterizer.Feedback")) {
-   auto effect = std::make_unique<FeedbackEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Feedback"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("frame_accumulation") ||
-      effectId == QStringLiteral("Effect.Rasterizer.FrameAccumulation")) {
-   auto effect = std::make_unique<FrameAccumulationEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Frame Accumulation"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("frame_blend") ||
-      effectId == QStringLiteral("Effect.Rasterizer.FrameBlend")) {
-   auto effect = std::make_unique<FrameBlendEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Frame Blend"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("frame_average") ||
-      effectId == QStringLiteral("Effect.Rasterizer.FrameAverage")) {
-   auto effect = std::make_unique<FrameAverageEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Frame Average"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("freeze_frame") ||
-      effectId == QStringLiteral("Effect.Rasterizer.FreezeFrame")) {
-   auto effect = std::make_unique<FreezeFrameEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Freeze Frame"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("temporal_denoise") ||
-      effectId == QStringLiteral("Effect.Rasterizer.TemporalDenoise")) {
-   auto effect = std::make_unique<TemporalDenoiseEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Temporal Denoise"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("temporal_median") ||
-      effectId == QStringLiteral("Effect.Rasterizer.TemporalMedian")) {
-   auto effect = std::make_unique<TemporalMedianEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Temporal Median"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("temporal_smear") ||
-      effectId == QStringLiteral("Effect.Rasterizer.TemporalSmear")) {
-   auto effect = std::make_unique<TemporalSmearEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Temporal Smear"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("time_blur") ||
-      effectId == QStringLiteral("Effect.Rasterizer.TimeBlur")) {
-   auto effect = std::make_unique<TimeBlurEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Time Blur"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("trail_fade") ||
-      effectId == QStringLiteral("Effect.Rasterizer.TrailFade")) {
-   auto effect = std::make_unique<TrailFadeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Trail Fade"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("chromatic_aberration")) {
-   auto effect = std::make_unique<ChromaticAberrationEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Chromatic Aberration"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("data_mosh")) {
-   auto effect = std::make_unique<DataMoshEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Data Mosh"));
-   return effect;
-  }
-   if (effectId == QStringLiteral("deflicker")) {
-    auto effect = std::make_unique<DeflickerEffect>();
-    effect->setEffectID(UniString::fromQString(effectId));
-    effect->setDisplayName(QStringLiteral("Deflicker"));
+    effect->setDisplayName(QStringLiteral("Neon Ignition"));
     return effect;
    }
-   if (effectId == QStringLiteral("deblink")) {
-    auto effect = std::make_unique<DeBlinkEffect>();
+   if (effectId == QStringLiteral("split_color_shadow")) {
+    auto effect = std::make_unique<SplitColorShadowEffect>();
     effect->setEffectID(UniString::fromQString(effectId));
-    effect->setDisplayName(QStringLiteral("DeBlink"));
+    effect->setDisplayName(QStringLiteral("Split Color Shadow"));
     return effect;
    }
-  if (effectId == QStringLiteral("light_trails")) {
-   auto effect = std::make_unique<LightTrailsEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Light Trails"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("motion_trail")) {
-   auto effect = std::make_unique<MotionTrailEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Motion Trail"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("optical_flow_blur")) {
-   auto effect = std::make_unique<OpticalFlowBlurEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Optical Flow Blur"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("pixel_sort")) {
-   auto effect = std::make_unique<PixelSortEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Pixel Sort"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("posterize_time")) {
-   auto effect = std::make_unique<PosterizeTimeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Posterize Time"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("neon_ignition")) {
-   auto effect = std::make_unique<NeonIgnitionEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Neon Ignition"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("split_color_shadow")) {
-   auto effect = std::make_unique<SplitColorShadowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Split Color Shadow"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("paper_cutout")) {
-   auto effect = std::make_unique<PaperCutoutEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Paper Cutout"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("time_mosaic")) {
-   auto effect = std::make_unique<TimeMosaicEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Time Mosaic"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("slit_scan")) {
-   auto effect = std::make_unique<SlitScanEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Slit Scan"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("strobe")) {
-   auto effect = std::make_unique<StrobeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Strobe"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("time_warp")) {
-   auto effect = std::make_unique<TimeWarpEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Time Warp"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("vector_blur")) {
-   auto effect = std::make_unique<VectorBlurEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Vector Blur"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("glow")) {
-   auto effect = std::make_unique<GlowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Glow"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("still_light_leak") ||
-      effectId == QStringLiteral("light_leak")) {
-   auto effect = std::make_unique<StillLightLeakEffect>();
-   effect->setEffectID(UniString::fromQString(QStringLiteral("still_light_leak")));
-   effect->setDisplayName(QStringLiteral("Still Light Leak"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("edge_bloom") ||
-      effectId == QStringLiteral("effect.glow.edgebloom")) {
-   auto effect = std::make_unique<EdgeBloomEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Edge Bloom"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("chromatic_glow") ||
-      effectId == QStringLiteral("effect.glow.chromatic")) {
-   auto effect = std::make_unique<ChromaticGlowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Chromatic Glow"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("reactive_glow") ||
-      effectId == QStringLiteral("effect.glow.reactive")) {
-   auto effect = std::make_unique<ReactiveGlowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Reactive Glow"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("liquid_glow") ||
-      effectId == QStringLiteral("effect.glow.liquid")) {
-   auto effect = std::make_unique<LiquidGlowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Liquid Glow"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("residual_glow") ||
-      effectId == QStringLiteral("effect.glow.residual")) {
-   auto effect = std::make_unique<ResidualGlowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Residual Glow"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("blur")) {
-   auto effect = std::make_unique<BlurEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Blur"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("wave")) {
-   auto effect = std::make_unique<WaveEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Wave"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("spherize")) {
-   auto effect = std::make_unique<SpherizeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Spherize"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("ripple")) {
-   auto effect = std::make_unique<RippleEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Ripple"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("magnify")) {
-   auto effect = std::make_unique<MagnifyEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Magnify"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("pinch_bulge")) {
-   auto effect = std::make_unique<PinchBulgeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Pinch / Bulge"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("polar_coordinates")) {
-   auto effect = std::make_unique<PolarCoordinatesEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Polar Coordinates"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("directional_glow")) {
-   auto effect = std::make_unique<DirectionalGlowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Directional Glow / Streaks"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("lift_gamma_gain")) {
-   auto effect = std::make_unique<LiftGammaGainEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Lift / Gamma / Gain"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("lens_distortion")) {
-   auto effect = std::make_unique<LensDistortionEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Lens Distortion"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("twist")) {
-   auto effect = std::make_unique<TwistTransform>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Twist (Geo Transform)"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("bend")) {
-   auto effect = std::make_unique<BendTransform>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Bend (Geo Transform)"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("pbr_material")) {
-   auto effect = std::make_unique<PBRMaterialEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("PBR Material"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("builtin.glitch") ||
-      effectId == QStringLiteral("glitch")) {
-   auto effect = std::make_unique<ArtifactGlitchEffect>();
-   effect->setEffectID(UniString::fromQString(QStringLiteral("builtin.glitch")));
-   effect->setDisplayName(QStringLiteral("Glitch"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("builtin.halftone")) {
-   auto effect = std::make_unique<ArtifactHalftoneEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Halftone"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("halftone")) {
-   auto effect = std::make_unique<ArtifactHalftoneEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Halftone"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("builtin.old_tv") ||
-      effectId == QStringLiteral("old_tv")) {
-   auto effect = std::make_unique<ArtifactOldTVEffect>();
-   effect->setEffectID(UniString::fromQString(QStringLiteral("builtin.old_tv")));
-   effect->setDisplayName(QStringLiteral("Old TV"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("builtin.pixel_sort_pro")) {
-   return std::make_unique<PixelSortProEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.optical_glow")) {
-   return std::make_unique<OpticalGlowEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.film_grunge")) {
-   return std::make_unique<ArtifactFilmGrungeEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.heatwave")) {
-   return std::make_unique<ArtifactHeatwaveEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.cinematic_lens_flare")) {
-   return std::make_unique<ArtifactCinematicLensFlareEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.volumetric_shine")) {
-   return std::make_unique<VolumetricShineEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.glint_star_filter")) {
-   return std::make_unique<GlintStarFilterEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.magic_sharp")) {
-   return std::make_unique<MagicSharpEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.depth_bokeh")) {
-   return std::make_unique<DepthBokehEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.texturize_motion")) {
-   return std::make_unique<ArtifactTexturizeMotionEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.deband")) {
-   return std::make_unique<ArtifactDebandEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.deblock")) {
-   return std::make_unique<ArtifactDeblockEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.beauty_studio")) {
-   return std::make_unique<ArtifactBeautyStudioEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.energy_zap")) {
-   return std::make_unique<ArtifactEnergyZapEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.light_wrap_pro")) {
-   return std::make_unique<ArtifactLightWrapProEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.match_grain")) {
-   return std::make_unique<ArtifactMatchGrainEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.wire_object_remover")) {
-   return std::make_unique<ArtifactWireObjectRemoverEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.depth_relight")) {
-   return std::make_unique<ArtifactDepthRelightEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.matte_refine")) {
-   return std::make_unique<ArtifactMatteRefineEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.spill_killer_pro")) {
-   return std::make_unique<ArtifactSpillKillerProEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.pixel_dust_fixer")) {
-   return std::make_unique<ArtifactPixelDustFixerEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.reflection_composer")) {
-   return std::make_unique<ArtifactReflectionComposerEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.lens_profile_matcher")) {
-   return std::make_unique<ArtifactLensProfileMatcherEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.atmospheric_depth")) {
-   return std::make_unique<ArtifactAtmosphericDepthEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.edge_color_composite")) {
-   return std::make_unique<ArtifactEdgeColorCompositeEffect>();
-  }
-  if (effectId == QStringLiteral("builtin.edge_echo")) {
-   return std::make_unique<ArtifactCoreCreativeEffect>(
-       "EdgeEcho", "builtin.edge_echo", "Edge Echo");
-  }
-  if (effectId == QStringLiteral("builtin.pigment_separation")) {
-   return std::make_unique<ArtifactCoreCreativeEffect>(
-       "PigmentSeparation", "builtin.pigment_separation", "Pigment Separation");
-  }
-  if (effectId == QStringLiteral("builtin.light_pressure")) {
-   return std::make_unique<ArtifactCoreCreativeEffect>(
-       "LightPressure", "builtin.light_pressure", "Light Pressure");
-  }
-  if (effectId == QStringLiteral("builtin.surface_memory")) {
-   return std::make_unique<ArtifactCoreCreativeEffect>(
-       "SurfaceMemory", "builtin.surface_memory", "Surface Memory");
-  }
-  if (effectId == QStringLiteral("builtin.depth_melt")) {
-   return std::make_unique<ArtifactCoreCreativeEffect>(
-       "DepthMelt", "builtin.depth_melt", "Depth Melt");
-  }
-  if (effectId == QStringLiteral("sharpen")) {
-   auto effect = std::make_unique<SharpenEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Sharpen"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("find_edges")) {
-   auto effect = std::make_unique<FindEdgesEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Find Edges"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("radial_blur")) {
-   auto effect = std::make_unique<RadialBlurEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Radial Blur"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("add_noise")) {
-   auto effect = std::make_unique<AddNoiseEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Add Noise"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("radial_shadow")) {
-   auto effect = std::make_unique<RadialShadowEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Radial Shadow"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("optics_compensation")) {
-   auto effect = std::make_unique<OpticsCompensationEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Optics Compensation"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("mosaic")) {
-   auto effect = std::make_unique<MosaicEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Mosaic"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("auto_mosaic") ||
-      effectId == QStringLiteral("Effect.AutoMosaic")) {
-   auto effect = std::make_unique<AutoMosaicEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Auto Mosaic"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("builtin.corner_pin") ||
-      effectId == QStringLiteral("corner_pin")) {
-   auto effect = std::make_unique<ArtifactCornerPinEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Corner Pin"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("builtin.pixelate") ||
-      effectId == QStringLiteral("pixelate")) {
-   auto effect = std::make_unique<MosaicEffect>();
-   effect->setEffectID(UniString::fromQString(QStringLiteral("builtin.pixelate")));
-   effect->setDisplayName(QStringLiteral("Pixelate"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("builtin.posterize") ||
-      effectId == QStringLiteral("posterize")) {
-   auto effect = std::make_unique<CurvesEffect>();
-   effect->setPreset(5);
-   effect->setEffectID(UniString::fromQString(QStringLiteral("builtin.posterize")));
-   effect->setDisplayName(QStringLiteral("Posterize"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("turbulent_displace")) {
-   auto effect = std::make_unique<TurbulentDisplaceEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Turbulent Displace"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("burn_away")) {
-   auto effect = std::make_unique<BurnAwayEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Burn Away"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("bevel")) {
-   auto effect = std::make_unique<BevelEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Bevel"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("linear_wipe")) {
-   auto effect = std::make_unique<LinearWipeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Linear Wipe"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("displacement_map") ||
-      effectId == QStringLiteral("effect.distort.displacementmap")) {
-   auto effect = std::make_unique<DisplacementMapEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Displacement Map"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("image_morph") ||
-      effectId == QStringLiteral("effect.distort.imagemorph")) {
-   auto effect = std::make_unique<ImageMorphEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Image Morph"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("screen_shake") ||
-      effectId == QStringLiteral("effect.distort.screenshake")) {
-   auto effect = std::make_unique<ScreenShakeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Screen Shake"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("rim_light") ||
-      effectId == QStringLiteral("effect.stylize.rimlight")) {
-   auto effect = std::make_unique<RimLightEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Rim Light / Edge Light"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("time_displacement") ||
-      effectId == QStringLiteral("effect.distort.timedisplacement")) {
-   auto effect = std::make_unique<TimeDisplacementEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Time Displacement"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("radio_waves") ||
-      effectId == QStringLiteral("effect.generate.radiowaves")) {
-   auto effect = std::make_unique<RadioWavesEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Radio Waves"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("liquify") ||
-      effectId == QStringLiteral("effect.distort.liquify")) {
-   auto effect = std::make_unique<LiquifyEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Liquify"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("kaleidoscope") ||
-      effectId == QStringLiteral("effect.stylize.kaleidoscope")) {
-   auto effect = std::make_unique<KaleidoscopeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Kaleidoscope"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("mirror") ||
-      effectId == QStringLiteral("effect.stylize.mirror")) {
-   return std::make_unique<ArtifactCoreCreativeEffect>(
-       "Mirror", "mirror", "Mirror");
-  }
-  if (effectId == QStringLiteral("dithering") ||
-      effectId == QStringLiteral("effect.stylize.dithering")) {
-   auto effect = std::make_unique<DitheringEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Dithering"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("kuwahara") ||
-      effectId == QStringLiteral("effect.stylize.kuwahara")) {
-   auto effect = std::make_unique<KuwaharaEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Kuwahara"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("anisotropic_flow_blur") ||
-      effectId == QStringLiteral("effect.blur.anisotropicflow")) {
-   auto effect = std::make_unique<AnisotropicFlowBlurEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Anisotropic Flow Blur"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("vector_flow_glitch") ||
-      effectId == QStringLiteral("effect.stylize.vectorflowglitch")) {
-   auto effect = std::make_unique<VectorFlowGlitchEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Vector Flow Glitch"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("physical_halation") ||
-      effectId == QStringLiteral("effect.glow.physicalhalation")) {
-   auto effect = std::make_unique<PhysicalHalationEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Physical Halation"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("reaction_diffusion_blur") ||
-      effectId == QStringLiteral("effect.blur.reactiondiffusion")) {
-   auto effect = std::make_unique<ReactionDiffusionBlurEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Reaction Diffusion Blur"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("luminescence_caustics") ||
-      effectId == QStringLiteral("effect.glow.luminescencecaustics")) {
-   auto effect = std::make_unique<LuminescenceCausticsEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Luminescence Caustics"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("aperture_shape_blur") ||
-      effectId == QStringLiteral("effect.blur.apertureshape")) {
-   auto effect = std::make_unique<ApertureShapeBlurEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Aperture Shape Blur"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("simple_rain") ||
-      effectId == QStringLiteral("effect.generate.simplerain")) {
-   auto effect = std::make_unique<SimpleRainEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Simple Rain"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("chromatic_relief") ||
-      effectId == QStringLiteral("effect.stylize.chromaticrelief")) {
-   auto effect = std::make_unique<ChromaticReliefEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Chromatic Relief"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("film_damage") ||
-      effectId == QStringLiteral("effect.stylize.filmdamage")) {
-   auto effect = std::make_unique<FilmDamageEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Film Damage"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("vhs_tape") ||
-      effectId == QStringLiteral("effect.stylize.vhstape")) {
-   auto effect = std::make_unique<VHSTapeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("VHS Tape"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("vignette")) {
-   auto effect = std::make_unique<VignetteEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Vignette"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("stripes")) {
-   auto effect = std::make_unique<StripesEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Stripes"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("voronoi")) {
-   auto effect = std::make_unique<VoronoiEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Voronoi"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("bricks")) {
-   auto effect = std::make_unique<BricksEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Bricks"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("hex_grid")) {
-   auto effect = std::make_unique<HexGridEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Hex Grid"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("edge")) {
-   auto effect = std::make_unique<EdgeEffect>();
-   effect->setEffectID(UniString::fromQString(effectId));
-   effect->setDisplayName(QStringLiteral("Edge"));
-   return effect;
-  }
-  if (effectId == QStringLiteral("invert") ||
-      effectId == QStringLiteral("effect.colorcorrection.invert")) {
-   auto effect = std::make_unique<InvertEffect>();
-   effect->setEffectID(UniString::fromQString(QStringLiteral("effect.colorcorrection.invert")));
-   effect->setDisplayName(QStringLiteral("Invert"));
-   return effect;
-  }
+   if (effectId == QStringLiteral("paper_cutout")) {
+    auto effect = std::make_unique<PaperCutoutEffect>();
+    effect->setEffectID(UniString::fromQString(effectId));
+    effect->setDisplayName(QStringLiteral("Paper Cutout"));
+    return effect;
+   }
+   if (effectId == QStringLiteral("time_mosaic")) {
+    auto effect = std::make_unique<TimeMosaicEffect>();
+    effect->setEffectID(UniString::fromQString(effectId));
+    effect->setDisplayName(QStringLiteral("Time Mosaic"));
+    return effect;
+   }
+  if (auto effect = EffectFactoryDetail::createGlow(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createTransform(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createCreative(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createBuiltinSpecial(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createRasterizer(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createDistortion(effectId)) return effect;
+  if (auto effect = EffectFactoryDetail::createAdvanced(effectId)) return effect;
   if (effectId.startsWith(QStringLiteral("ofx."))) {
    const QString pluginId = effectId.mid(QStringLiteral("ofx.").size());
    Artifact::Ofx::ArtifactOfxHost::instance().initialize();
@@ -2340,45 +1336,22 @@ W_OBJECT_IMPL(ArtifactEffectService)
      if (oldValue == value) {
        return EffectServiceResult::ok(effectId);
      }
-     auto* colorBalance = dynamic_cast<ColorBalanceEffect*>(effect.get());
-     auto* channelMixer = dynamic_cast<ChannelMixerEffect*>(effect.get());
-     auto* levels = dynamic_cast<LevelsEffect*>(effect.get());
-     auto* colorama = dynamic_cast<ColoramaEffect*>(effect.get());
-     auto* fillEffect = dynamic_cast<FillEffect*>(effect.get());
-     auto* gradientRamp = dynamic_cast<GradientRampEffect*>(effect.get());
-     auto* photoFilter = dynamic_cast<PhotoFilterEffect*>(effect.get());
-     auto* tritone = dynamic_cast<TritoneEffect*>(effect.get());
-     auto* directionalGlow = dynamic_cast<DirectionalGlowEffect*>(effect.get());
-     auto* whiteBalance = dynamic_cast<WhiteBalanceEffect*>(effect.get());
-     auto* selectiveColor = dynamic_cast<SelectiveColorEffect*>(effect.get());
+      const auto presetCategory =
+          EffectServicePropertyPreset::classify(*effect, normalizedPropertyName);
      const bool isPresetProperty =
          normalizedPropertyName.compare(QStringLiteral("Preset"), Qt::CaseInsensitive) == 0;
-     bool isSelectiveColorProperty = false;
-     if (selectiveColor) {
-       const auto selectiveColorProperties = selectiveColor->getProperties();
-       for (const auto& selectiveProperty : selectiveColorProperties) {
-         if (selectiveProperty.getName().compare(
-                 normalizedPropertyName, Qt::CaseInsensitive) == 0) {
-           isSelectiveColorProperty = true;
-           break;
-         }
-       }
-     }
-     bool isWhiteBalanceProperty = false;
-     if (whiteBalance) {
-       for (const auto& whiteBalanceProperty : whiteBalance->getProperties()) {
-         if (whiteBalanceProperty.getName().compare(
-                 normalizedPropertyName, Qt::CaseInsensitive) == 0) {
-           isWhiteBalanceProperty = true;
-           break;
-         }
-       }
-     }
+      const bool isSelectiveColorProperty =
+          presetCategory == EffectServicePropertyPreset::Category::SelectiveColor;
+      const bool isWhiteBalanceProperty =
+          presetCategory == EffectServicePropertyPreset::Category::WhiteBalance;
+      const bool isDirectionalGlow =
+          presetCategory == EffectServicePropertyPreset::Category::DirectionalGlow;
      if (isSelectiveColorProperty) {
        const QString selectiveColorPresetPinSnapshotKey =
           QStringLiteral("_artifact_undo_selective_color_custom_preset_pinned");
        const bool beforeSelectiveColorCustomPresetPinned =
-          selectiveColor->customPresetPinnedForSnapshot();
+           EffectServicePropertyPreset::customPresetPinned(*effect,
+                                                           presetCategory);
        const auto beforeSnapshot = ArtifactPresetManager::effectToPresetJson(effect);
        if (beforeSnapshot.isEmpty()) {
          return EffectServiceResult::fail(
@@ -2392,8 +1365,9 @@ W_OBJECT_IMPL(ArtifactEffectService)
                  restoreTarget, beforeSnapshot)) {
            return false;
          }
-         selectiveColor->restoreCustomPresetPinnedForSnapshot(
-             beforeSelectiveColorCustomPresetPinned);
+          EffectServicePropertyPreset::restoreCustomPresetPinned(
+              *effect, presetCategory,
+              beforeSelectiveColorCustomPresetPinned);
          return ArtifactPresetManager::effectToPresetJson(effect) == beforeSnapshot;
        };
        const auto failureMessage = [&](bool restored) {
@@ -2418,7 +1392,8 @@ W_OBJECT_IMPL(ArtifactEffectService)
          auto afterUndoSnapshot = afterSnapshot;
          afterUndoSnapshot.insert(
              selectiveColorPresetPinSnapshotKey,
-             selectiveColor->customPresetPinnedForSnapshot());
+              EffectServicePropertyPreset::customPresetPinned(
+                  *effect, presetCategory));
          const bool applied = pushUndoCommandAndVerify(
              std::make_unique<EffectPresetSnapshotCommand>(
                  effect, beforeUndoSnapshot, afterUndoSnapshot,
@@ -2430,10 +1405,9 @@ W_OBJECT_IMPL(ArtifactEffectService)
            return EffectServiceResult::fail(failureMessage(restored));
          }
        }
-     } else if (directionalGlow || isWhiteBalanceProperty) {
-       const QString presetEffectName = directionalGlow
-           ? QStringLiteral("Directional Glow")
-           : whiteBalance->displayName().toQString();
+      } else if (isDirectionalGlow || isWhiteBalanceProperty) {
+        const QString presetEffectName =
+            EffectServicePropertyPreset::displayName(presetCategory, *effect);
        const auto beforeSnapshot = ArtifactPresetManager::effectToPresetJson(effect);
        if (beforeSnapshot.isEmpty()) {
          return EffectServiceResult::fail(
@@ -2480,57 +1454,19 @@ W_OBJECT_IMPL(ArtifactEffectService)
            return EffectServiceResult::fail(failureMessage(restored));
          }
        }
-     } else if (isPresetProperty &&
-         (colorBalance || channelMixer || levels || colorama || fillEffect ||
-          gradientRamp || photoFilter || tritone)) {
-       const QString presetEffectName = [&]() {
-         if (colorBalance) return QStringLiteral("Color Balance");
-         if (channelMixer) return QStringLiteral("Channel Mixer");
-         if (levels) return QStringLiteral("Levels");
-         if (colorama) return QStringLiteral("Colorama");
-         if (fillEffect) return QStringLiteral("Fill");
-         if (gradientRamp) return QStringLiteral("Gradient Ramp");
-         if (photoFilter) return QStringLiteral("Photo Filter");
-         return QStringLiteral("Tritone");
-       }();
-       const QString customPresetPinSnapshotKey = [&]() {
-         if (colorBalance) return QStringLiteral("_artifact_undo_color_balance_custom_preset_pinned");
-         if (channelMixer) return QStringLiteral("_artifact_undo_channel_mixer_custom_preset_pinned");
-         if (levels) return QStringLiteral("_artifact_undo_levels_custom_preset_pinned");
-         if (colorama) return QStringLiteral("_artifact_undo_colorama_custom_preset_pinned");
-         if (fillEffect) return QStringLiteral("_artifact_undo_fill_custom_preset_pinned");
-         if (gradientRamp) return QStringLiteral("_artifact_undo_gradient_ramp_custom_preset_pinned");
-         if (photoFilter) return QStringLiteral("_artifact_undo_photo_filter_custom_preset_pinned");
-         return QStringLiteral("_artifact_undo_tritone_custom_preset_pinned");
-       }();
+      } else if (isPresetProperty &&
+                 EffectServicePropertyPreset::hasPresetPin(presetCategory)) {
+        const QString presetEffectName =
+            EffectServicePropertyPreset::displayName(presetCategory, *effect);
+        const QString customPresetPinSnapshotKey =
+            EffectServicePropertyPreset::snapshotKey(presetCategory);
        const auto isCustomPresetPinned = [&]() {
-         if (colorBalance) return colorBalance->customPresetPinnedForSnapshot();
-         if (channelMixer) return channelMixer->customPresetPinnedForSnapshot();
-         if (levels) return levels->customPresetPinnedForSnapshot();
-         if (colorama) return colorama->customPresetPinnedForSnapshot();
-         if (fillEffect) return fillEffect->customPresetPinnedForSnapshot();
-         if (gradientRamp) return gradientRamp->customPresetPinnedForSnapshot();
-         if (tritone) return tritone->customPresetPinnedForSnapshot();
-         return photoFilter->customPresetPinnedForSnapshot();
+          return EffectServicePropertyPreset::customPresetPinned(
+              *effect, presetCategory);
        };
        const auto restoreCustomPresetPinned = [&](bool pinned) {
-         if (colorBalance) {
-           colorBalance->restoreCustomPresetPinnedForSnapshot(pinned);
-         } else if (channelMixer) {
-           channelMixer->restoreCustomPresetPinnedForSnapshot(pinned);
-         } else if (levels) {
-           levels->restoreCustomPresetPinnedForSnapshot(pinned);
-         } else if (colorama) {
-           colorama->restoreCustomPresetPinnedForSnapshot(pinned);
-         } else if (fillEffect) {
-           fillEffect->restoreCustomPresetPinnedForSnapshot(pinned);
-         } else if (gradientRamp) {
-           gradientRamp->restoreCustomPresetPinnedForSnapshot(pinned);
-         } else if (tritone) {
-           tritone->restoreCustomPresetPinnedForSnapshot(pinned);
-         } else {
-           photoFilter->restoreCustomPresetPinnedForSnapshot(pinned);
-         }
+          EffectServicePropertyPreset::restoreCustomPresetPinned(
+              *effect, presetCategory, pinned);
        };
        const bool beforeCustomPresetPinned = isCustomPresetPinned();
        const auto beforeSnapshot = ArtifactPresetManager::effectToPresetJson(effect);

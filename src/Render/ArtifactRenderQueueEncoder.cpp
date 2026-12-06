@@ -371,6 +371,23 @@ namespace Artifact {
         if (fmt.contains(QStringLiteral("webp"))) {
             return QStringLiteral("webp");
         }
+        // Audio-only containers. "Audio (MP3)" style preset names must resolve
+        // before the generic fallthrough below.
+        if (fmt.contains(QStringLiteral("mp3"))) {
+            return QStringLiteral("mp3");
+        }
+        if (fmt.contains(QStringLiteral("flac"))) {
+            return QStringLiteral("flac");
+        }
+        if (fmt.contains(QStringLiteral("ogg")) || fmt.contains(QStringLiteral("vorbis"))) {
+            return QStringLiteral("ogg");
+        }
+        if (fmt.contains(QStringLiteral("m4a"))) {
+            return QStringLiteral("m4a");
+        }
+        if (fmt.contains(QStringLiteral("wav")) || fmt.contains(QStringLiteral("wave"))) {
+            return QStringLiteral("wav");
+        }
         if (fmt.contains(QStringLiteral("h.264")) || fmt.contains(QStringLiteral("h264")) ||
             fmt.contains(QStringLiteral("avc")) || fmt.contains(QStringLiteral("mpeg4"))) {
             return QStringLiteral("mp4");
@@ -487,7 +504,28 @@ namespace Artifact {
     bool isAudioContainer(const QString& format)
     {
         const QString value = format.trimmed().toLower();
-        return value == QStringLiteral("wav");
+        // Audio-only deliverables. WAV is written natively; the rest are
+        // produced from the WAV mix by FFmpegAudioEncoder::encodeAudio.
+        return value == QStringLiteral("wav") ||
+               value == QStringLiteral("mp3") ||
+               value == QStringLiteral("flac") ||
+               value == QStringLiteral("ogg") ||
+               value == QStringLiteral("m4a") ||
+               value == QStringLiteral("aac");
+    }
+
+    // Audio codec that a compressed audio-only container implies. Returns an
+    // empty string for WAV, whose PCM flavour comes from job.codec instead.
+    QString audioCodecForContainer(const QString& format)
+    {
+        const QString value = format.trimmed().toLower();
+        if (value == QStringLiteral("mp3")) return QStringLiteral("mp3");
+        if (value == QStringLiteral("flac")) return QStringLiteral("flac");
+        if (value == QStringLiteral("ogg")) return QStringLiteral("vorbis");
+        if (value == QStringLiteral("m4a") || value == QStringLiteral("aac")) {
+            return QStringLiteral("aac");
+        }
+        return {};
     }
 
     QString normalizeCodecName(const QString& codec)
@@ -530,6 +568,31 @@ namespace Artifact {
         }
         if (value == QStringLiteral("vp9") || value == QStringLiteral("libvpx-vp9")) {
             return QStringLiteral("vp9");
+        }
+        // Audio-only display names from the output settings dialog. PCM 16/24-bit
+        // both resolve to the bit-depth-specific FFmpeg PCM codec the WAV writer
+        // selects from job.codec.
+        if (value == QStringLiteral("pcm 16-bit") || value == QStringLiteral("pcm16")) {
+            return QStringLiteral("pcm_s16le");
+        }
+        if (value == QStringLiteral("pcm 24-bit") || value == QStringLiteral("pcm24") ||
+            value == QStringLiteral("pcm")) {
+            return QStringLiteral("pcm_s24le");
+        }
+        if (value == QStringLiteral("vorbis") || value == QStringLiteral("ogg")) {
+            return QStringLiteral("vorbis");
+        }
+        if (value == QStringLiteral("flac")) {
+            return QStringLiteral("flac");
+        }
+        if (value == QStringLiteral("mp3")) {
+            return QStringLiteral("mp3");
+        }
+        if (value == QStringLiteral("aac") || value == QStringLiteral("m4a")) {
+            return QStringLiteral("aac");
+        }
+        if (value == QStringLiteral("opus")) {
+            return QStringLiteral("opus");
         }
         return value;
     }
@@ -740,24 +803,36 @@ namespace Artifact {
     static QStringList ffmpegPipeQualityArgs(const ArtifactRenderJob& job, bool preferHardware = false)
     {
         const QString value = normalizeCodecName(job.codec);
+        // Bitrate mode makes the Bitrate field authoritative. Hardware encoders
+        // were already bitrate-based, so only the software branch changes.
+        const bool bitrateMode = job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate;
+        const int targetBitrate = std::max(1, job.bitrate) * 1000;
         QStringList args;
         if (preferHardware && (value == QStringLiteral("h264") || value == QStringLiteral("h265"))) {
             args << QStringLiteral("-preset") << QStringLiteral("p5")
-                 << QStringLiteral("-b:v") << QString::number(std::max(1, job.bitrate) * 1000)
+                 << QStringLiteral("-b:v") << QString::number(targetBitrate)
                  << QStringLiteral("-maxrate") << QString::number(std::max(1, job.bitrate) * 1200)
                  << QStringLiteral("-bufsize") << QString::number(std::max(1, job.bitrate) * 2000);
             return args;
         }
         if (value == QStringLiteral("h264") || value == QStringLiteral("h265")) {
-            args << QStringLiteral("-preset") << QStringLiteral("slow")
-                 << QStringLiteral("-crf") << QStringLiteral("18")
-                 << QStringLiteral("-profile:v") << (value == QStringLiteral("h265") ? QStringLiteral("main") : QStringLiteral("high"));
+            args << QStringLiteral("-preset") << QStringLiteral("slow");
+            if (bitrateMode) {
+                args << QStringLiteral("-b:v") << QString::number(targetBitrate);
+            } else {
+                args << QStringLiteral("-crf") << QString::number(std::clamp(job.crf, 0, 51));
+            }
+            args << QStringLiteral("-profile:v") << (value == QStringLiteral("h265") ? QStringLiteral("main") : QStringLiteral("high"));
             return args;
         }
         if (value == QStringLiteral("vp9")) {
-            args << QStringLiteral("-b:v") << QStringLiteral("0")
-                 << QStringLiteral("-crf") << QStringLiteral("18")
-                 << QStringLiteral("-deadline") << QStringLiteral("good")
+            if (bitrateMode) {
+                args << QStringLiteral("-b:v") << QString::number(targetBitrate);
+            } else {
+                args << QStringLiteral("-b:v") << QStringLiteral("0")
+                     << QStringLiteral("-crf") << QString::number(std::clamp(job.crf, 0, 51));
+            }
+            args << QStringLiteral("-deadline") << QStringLiteral("good")
                  << QStringLiteral("-cpu-used") << QStringLiteral("2");
             return args;
         }
@@ -844,18 +919,22 @@ namespace Artifact {
         settings.startTimeCodeFrame = job.startTimeCodeFrame;
         settings.dropFrame = job.dropFrame;
         settings.bitrateKbps = std::max(1, job.bitrate);
+        settings.rateControlMode = job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate
+            ? ArtifactCore::RateControlMode::Bitrate
+            : ArtifactCore::RateControlMode::Crf;
+        const int jobCrf = std::clamp(job.crf, 0, 51);
         const QString codec = normalizeCodecName(job.codec);
         if (codec == QStringLiteral("h264")) {
             settings.videoCodec = QStringLiteral("h264");
             settings.preset = QStringLiteral("slow");
-            settings.crf = 18;
+            settings.crf = jobCrf;
             settings.gopSize = std::max(1, static_cast<int>(std::round(settings.fps * 2.0)));
             settings.profile = QStringLiteral("high");
             settings.zerolatency = false;
         } else if (codec == QStringLiteral("h265")) {
             settings.videoCodec = QStringLiteral("h265");
             settings.preset = QStringLiteral("slow");
-            settings.crf = 18;
+            settings.crf = jobCrf;
             settings.gopSize = std::max(1, static_cast<int>(std::round(settings.fps * 2.0)));
             settings.profile = QStringLiteral("main");
             settings.zerolatency = false;
@@ -890,13 +969,13 @@ namespace Artifact {
         } else if (codec == QStringLiteral("vp9")) {
             settings.videoCodec = QStringLiteral("vp9");
             settings.preset = QStringLiteral("slow");
-            settings.crf = 18;
+            settings.crf = jobCrf;
             settings.gopSize = std::max(1, static_cast<int>(std::round(settings.fps * 2.0)));
             settings.zerolatency = false;
         } else {
             settings.videoCodec = codec;
             settings.preset = QStringLiteral("slow");
-            settings.crf = 18;
+            settings.crf = jobCrf;
             settings.gopSize = std::max(1, static_cast<int>(std::round(settings.fps * 2.0)));
             settings.zerolatency = false;
         }

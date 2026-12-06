@@ -53,6 +53,14 @@ export namespace Artifact {
   void panBy(ArtifactCore::Coordinates::ScreenPhysicalVector2 delta);
   void zoomAroundPoint(ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos,
                        ArtifactCore::Units::ScaleFactor newZoom);
+  // Navigation history. Mirrors CompositionRenderController's view undo: only
+  // discrete navigation pushes a state, and it never touches the document
+  // UndoManager because moving the view must not dirty the project.
+  void recordViewStateBeforeNavigation();
+  bool canUndoView() const;
+  bool canRedoView() const;
+  void undoView();
+  void redoView();
  
   ArtifactCore::Units::ScaleFactor zoom() const;
   void setTargetLayer(LayerID& id);

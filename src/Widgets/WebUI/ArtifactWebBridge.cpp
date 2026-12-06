@@ -48,7 +48,6 @@ module Artifact.Widgets.WebBridge;
 import Artifact.Service.Project;
 import Artifact.Service.Effect;
 import Artifact.Project.Manager;
-import Artifact.Application.Manager;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;

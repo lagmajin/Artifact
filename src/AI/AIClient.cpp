@@ -6,6 +6,7 @@
  */
 
 module;
+#include "../../include/AI/WorkspaceAutomationProject.hpp"
 #include <utility>
 #ifdef _WIN32
 #define NOMINMAX
@@ -31,6 +32,7 @@ import Configuration.LayeredConfigStore;
 import Utils.String.UniString;
 import Core.AI.PromptGenerator;
 import Core.AI.Context;
+import Core.AI.Describable;
 import Core.AI.ToolBridge;
 import Core.AI.ToolExecutor;
 import Core.AI.LocalAgent;
@@ -43,12 +45,6 @@ import Artifact.AI.MaterialAutomation;
 import Artifact.AI.RenderAutomation;
 import Artifact.AI.FileAutomation;
 import Artifact.Event.Workspace.Types;
-import Artifact.Application.Manager;
-import Artifact.Project.Statistics;
-import Artifact.Service.Project;
-import Artifact.Layers.Selection.Manager;
-import Artifact.Layer.Abstract;
-import Artifact.Composition.Abstract;
 import Memory.SharedPtr;
 
 namespace Artifact {
@@ -157,86 +153,6 @@ void AIClient::setCloudApiKey(const UniString &provider,
 }
 
 namespace {
-
-QString summarizeCurrentProjectState() {
-  QStringList lines;
-  auto *app = ArtifactApplicationManager::instance();
-  auto *projectService = app ? app->projectService() : nullptr;
-  auto *selectionManager = app ? app->layerSelectionManager() : nullptr;
-  auto project =
-      projectService ? projectService->getCurrentProjectSharedPtr() : nullptr;
-
-  if (!project) {
-    lines << QStringLiteral("Project: (none)");
-    return lines.join('\n');
-  }
-
-  const auto stats = ArtifactProjectStatistics::collect(project.get());
-  const QString projectName = project->settings().projectName().trimmed();
-  lines << QStringLiteral("Project: %1")
-               .arg(projectName.isEmpty() ? QStringLiteral("(untitled)")
-                                          : projectName);
-  lines << QStringLiteral("Compositions: %1").arg(stats.compositionCount);
-  lines << QStringLiteral("Total layers: %1").arg(stats.totalLayerCount);
-  lines << QStringLiteral("Total effects: %1").arg(stats.totalEffectCount);
-
-  int layerHeavyCompositionCount = 0;
-  for (const auto &detail : stats.compositionDetails) {
-    const QString detailName = detail.name.trimmed().isEmpty()
-                                   ? QStringLiteral("(unnamed)")
-                                   : detail.name.trimmed();
-    lines << QStringLiteral(
-                 "Composition: %1 | layers=%2 | effects=%3 | durationFrames=%4")
-                 .arg(detailName)
-                 .arg(detail.layerCount)
-                 .arg(detail.effectCount)
-                 .arg(detail.totalDurationFrames);
-    if (detail.layerCount >= 10) {
-      ++layerHeavyCompositionCount;
-    }
-  }
-  lines << QStringLiteral("Compositions with 10+ layers: %1")
-               .arg(layerHeavyCompositionCount);
-
-  if (auto comp = projectService ? projectService->currentComposition().lock()
-                                 : ArtifactCompositionPtr{}) {
-    const QString compName =
-        comp->settings().compositionName().toQString().trimmed();
-    lines << QStringLiteral("Active composition: %1 [%2]")
-                 .arg(compName.isEmpty() ? QStringLiteral("(unnamed)")
-                                         : compName,
-                      comp->id().toString());
-  }
-
-  if (selectionManager) {
-    const auto selected = selectionManager->selectedLayers();
-    lines << QStringLiteral("Selected layers: %1").arg(selected.size());
-    int index = 0;
-    for (const auto &layer : selected) {
-      if (!layer) {
-        continue;
-      }
-      const QString layerName = layer->layerName().trimmed();
-      lines << QStringLiteral("Selected layer %1: %2 [%3]")
-                   .arg(++index)
-                   .arg(layerName.isEmpty() ? QStringLiteral("(unnamed)")
-                                            : layerName,
-                        layer->id().toString());
-    }
-  }
-
-  lines << QStringLiteral("Composition details:");
-  for (const auto &detail : stats.compositionDetails) {
-    lines << QStringLiteral("- %1 | layers=%2 | effects=%3 | durationFrames=%4")
-                 .arg(detail.name.isEmpty() ? QStringLiteral("(unnamed)")
-                                            : detail.name)
-                 .arg(detail.layerCount)
-                 .arg(detail.effectCount)
-                 .arg(detail.totalDurationFrames);
-  }
-
-  return lines.join('\n');
-}
 
 bool tryHandleToolCallResponse(const QString &responseText,
                                QString *toolTraceOut,
@@ -421,60 +337,8 @@ ChatResponse runCloudChatWithToolLoop(ICloudAIAgentPtr cloudAgent,
 
 AIContext buildCurrentAIContext() {
   AIContext context = TieredAIManager::instance().globalContext();
-  const QString snapshot = summarizeCurrentProjectState();
-  context.setProjectSummary(snapshot);
-
-  auto *app = ArtifactApplicationManager::instance();
-  auto *projectService = app ? app->projectService() : nullptr;
-  auto *selectionManager = app ? app->layerSelectionManager() : nullptr;
-  auto project =
-      projectService ? projectService->getCurrentProjectSharedPtr() : nullptr;
-  if (project) {
-    const auto stats = ArtifactProjectStatistics::collect(project.get());
-    context.setCompositionCount(stats.compositionCount);
-    context.setTotalLayerCount(stats.totalLayerCount);
-    context.setTotalEffectCount(stats.totalEffectCount);
-    context.clearCompositionNames();
-
-    int heavyCount = 0;
-    for (const auto &detail : stats.compositionDetails) {
-      const QString detailName = detail.name.trimmed().isEmpty()
-                                     ? QStringLiteral("(unnamed)")
-                                     : detail.name.trimmed();
-      context.addCompositionName(detailName);
-      if (detail.layerCount >= 10) {
-        ++heavyCount;
-        context.addHeavyCompositionName(detailName);
-      }
-    }
-    context.setHeavyCompositionCount(heavyCount);
-  } else {
-    context.setCompositionCount(0);
-    context.setTotalLayerCount(0);
-    context.setTotalEffectCount(0);
-    context.setHeavyCompositionCount(0);
-    context.clearCompositionNames();
-    context.clearHeavyCompositionNames();
-  }
-
-  if (auto comp = projectService ? projectService->currentComposition().lock()
-                                 : ArtifactCompositionPtr{}) {
-    const QString compName =
-        comp->settings().compositionName().toQString().trimmed();
-    context.setActiveCompositionId(comp->id().toString());
-    context.setActiveCompositionName(
-        compName.isEmpty() ? QStringLiteral("(unnamed)") : compName);
-  }
-  if (selectionManager) {
-    for (const auto &layer : selectionManager->selectedLayers()) {
-      if (!layer) {
-        continue;
-      }
-      const QString layerName = layer->layerName().trimmed();
-      context.addSelectedLayer(layerName.isEmpty() ? layer->id().toString()
-                                                   : layerName);
-    }
-  }
+  context.setProjectSummary(WorkspaceAutomationProject::summarizeCurrentProjectState());
+  WorkspaceAutomationProject::populateProjectContext(&context, true);
   return context;
 }
 

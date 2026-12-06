@@ -56,16 +56,16 @@ export namespace Artifact {
  class TransformGizmo {
  public:
   enum class Mode {
-   All,
-   Move,
-   Rotate,
-   Scale,
+   All = 0,
+   Move = 1,
+   Rotate = 2,
+   Scale = 3,
    // Backwards-compatible aliases used across the codebase
    Translation = Move,
    Rotation = Rotate,
-   AnchorPoint,
-   None,
-   Full // Dedicated universal 3D manipulator; separate from Selection/All.
+   None = 4,
+   Full = 5, // Dedicated universal 3D manipulator; separate from Selection/All.
+   AnchorPoint = 6
   };
 
   enum class HandleType {

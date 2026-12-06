@@ -1,4 +1,5 @@
 module;
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -59,13 +60,19 @@ public:
 
     bool appendGpuSpatialNodes(GpuSpatialEffectStack& stack) const override {
         GpuSpatialEffectNode node;
-        node.kind = GpuSpatialEffectKind::HexGrid;
+        node.kind = GpuSpatialEffectKind::Generic;
+        node.genericKey = kGpuGenericKey;
         node.parameters[0] = cellSize_;
         node.parameters[1] = lineWidth_;
         node.parameters[2] = angle_;
         node.resolutionScaledParameterMask = (1u << 0) | (1u << 1);
         return stack.append(node);
     }
+
+    static constexpr const char* kGpuGenericKeyString = "hex_grid";
+    static constexpr std::uint32_t kGpuGenericKey =
+        gpuGenericKeyFromString(kGpuGenericKeyString);
+    std::uint32_t gpuGenericKey() const override { return kGpuGenericKey; }
 
     std::vector<AbstractProperty> getProperties() const override;
     void setPropertyValue(const UniString& n, const QVariant& v) override;

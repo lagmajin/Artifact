@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include <algorithm>
 #include <cmath>
 #include <QColor>
@@ -14,7 +15,9 @@ module;
 
 module Artifact.Widgets.AnimationTimelineWidget;
 
+import Utils.Id;
 import Artifact.Composition.Abstract;
+import Artifact.Composition.Result;
 import Artifact.Event.Layer.Selection.Types;
 import Artifact.Event.Layer.Change.Types;
 import Artifact.Event.Project.Composition.Types;
@@ -23,6 +26,7 @@ import Artifact.Layer.Abstract;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Service.Project;
 import Event.Bus;
+import Time.Rational;
 import Undo.UndoManager;
 import Widgets.Utils.CSS;
 
@@ -273,3 +277,10 @@ void ArtifactAnimationTimelineWidget::mouseReleaseEvent(QMouseEvent* event) {
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::StartupWidgetFactories::createAnimationTimelineWidget(QWidget* parent, const void* compositionId)
+{
+  auto* widget = new Artifact::ArtifactAnimationTimelineWidget(parent);
+  widget->setComposition(*static_cast<const ArtifactCore::CompositionID*>(compositionId));
+  return widget;
+}

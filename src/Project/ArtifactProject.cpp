@@ -821,6 +821,9 @@ void ArtifactProject::Impl::createCompositions(const QStringList& names)
   if (typeName.find("mpmsand2d") != std::string::npos) {
    return LayerType::MpmSand2D;
   }
+  if (typeName.find("gaussiansplat") != std::string::npos) {
+   return LayerType::GaussianSplat;
+  }
   if (typeName.find("shape") != std::string::npos) return LayerType::Shape;
   if (typeName.find("svg") != std::string::npos) return LayerType::Shape;
   if (typeName.find("formparticle") != std::string::npos) return LayerType::FormParticle;

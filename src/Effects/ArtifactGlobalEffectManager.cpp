@@ -37,6 +37,7 @@
 #include <random>
 module Artifact.Effects.Manager;
 import Core.ArtifactString;
+import Utils.String.UniString;
 
 import Container.MultiIndex;
 import ArtifactCore.Plugin.Registry;

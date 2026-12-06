@@ -227,7 +227,8 @@ GeneralSettingPage::GeneralSettingPage(QWidget *parent)
         {"en", "English"},     {"ja", "日本語"},    {"zh", "简体中文"},
         {"zh-TW", "繁體中文"}, {"ko", "한국어"},    {"fr", "Français"},
         {"de", "Deutsch"},     {"es", "Español"},   {"pt", "Português"},
-        {"ru", "Русский"},     {"ar", "العربية"},
+        {"ru", "Русский"},     {"ar", "العربية"},    {"it", "Italiano"},    {"nl", "Nederlands"},
+        {"pl", "Polski"},     {"tr", "Türkçe"},
     };
     auto &loc = ArtifactCore::LocalizationManager::instance();
     const QStringList loaded = loc.availableLocales();
@@ -1874,6 +1875,11 @@ QString shortcutContext(ArtifactCore::ShortcutId id) {
   if (id >= ShortcutId::ExpressionComplete &&
       id <= ShortcutId::ExpressionToggleWordWrap)
     return QStringLiteral("Panel.ExpressionEditor");
+  // Layer Solo View owns these; they are registered as IDs because they were
+  // previously fixed keys inside the LayerEditor input controllers.
+  if (id >= ShortcutId::LayerEditorFitToViewport &&
+      id <= ShortcutId::LayerEditorShapeSelectAll)
+    return QStringLiteral("Panel.LayerEditor");
   return QStringLiteral("Workspace.Timeline");
 }
 
