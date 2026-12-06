@@ -1,6 +1,7 @@
 module;
 #include "../../include/Widgets/Render/ArtifactCompositionFocusReview.hpp"
 #include "../../include/Widgets/Render/ArtifactDeformationUndoAccess.hpp"
+#include "../../include/Application/ArtifactPuppetToolAccess.hpp"
 #include <algorithm>
 #include <utility>
 #if defined(_WIN32)
@@ -77,7 +78,6 @@ import Widgets.Common.DialogPlacement;
 import Artifact.Application.Manager.Access;
 import Artifact.Tool.MotionSketchTool;
 import Artifact.Tool.Brush;
-import Artifact.Tool.PuppetTool;
 import Artifact.Service.PlaybackTransport;
 import Artifact.Tool.Manager;
 import Artifact.Composition.Access;
@@ -1469,18 +1469,18 @@ public:
     const auto activeTool = toolManager ? toolManager->activeTool()
                                         : ToolType::Selection;
     const bool puppetActive = activeTool == ToolType::Puppet;
-    if (!layer || !static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque())) {
+    if (!layer || !applicationPuppetToolAvailable()) {
       toolOptionsBar->setPuppetOptions(0, 5, 5, !puppetActive);
       return;
     }
     const auto state = layer->deformation2DData();
     toolOptionsBar->setPuppetOptions(
-        static_cast<int>(static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque())->deformation2DMode(layer->id())),
+        applicationPuppetToolModeForLayer(layer.get()),
         std::clamp(state.value(QStringLiteral("columns")).toInt(5), 2, 64),
         std::clamp(state.value(QStringLiteral("rows")).toInt(5), 2, 64),
         puppetActive, state.value(QStringLiteral("enabled")).toBool(true),
-        static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque())->isProportionalEditingEnabled(),
-        static_cast<double>(static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque())->proportionalEditRadius()));
+        applicationPuppetProportionalEditingEnabled(),
+        static_cast<double>(applicationPuppetProportionalEditRadius()));
   }
 };
 
@@ -1657,12 +1657,12 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
 
         if (toolName == QStringLiteral("パペット")) {
           const auto layer = current;
-          auto *puppet = static_cast<ArtifactPuppetTool*>(applicationPuppetToolOpaque());
+          auto *puppet = applicationPuppetToolOpaque();
           if (!layer || !puppet) return;
           const auto state = layer->deformation2DData();
           const int columns = std::clamp(state.value(QStringLiteral("columns")).toInt(5), 2, 64);
           const int rows = std::clamp(state.value(QStringLiteral("rows")).toInt(5), 2, 64);
-          const auto mode = puppet->deformation2DMode(layer->id());
+          const bool gridMode = applicationPuppetToolModeForLayer(layer.get()) == 1;
           if (optionName == QStringLiteral("enabled")) {
             const bool enabled = value.toBool();
             if (state.value(QStringLiteral("enabled")).toBool(true) != enabled) {
@@ -1673,23 +1673,23 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
               if (auto *undo = UndoManager::instance()) {
                 if (!pushCompositionDeformationUndo(undo, &current, before, after,
                         QStringLiteral("Toggle 2D Deformer"), puppet)) {
-                  puppet->restoreLayerData(layer->id(), before, layer.get());
+                  applicationPuppetRestoreLayerData(layer.get(), before);
                   impl_->syncPuppetToolOptions(this);
                 }
               }
             }
           } else if (optionName == QStringLiteral("mode")) {
-            const auto requested = value.toInt() == 1
-                ? Deformation2DMode::Grid : Deformation2DMode::Pins;
-            if (requested != mode) {
+            const bool requestedGridMode = value.toInt() == 1;
+            if (requestedGridMode != gridMode) {
               const QJsonObject before = layer->deformation2DData();
-              if (puppet->setDeformation2DMode(layer->id(), requested, columns, rows)) {
+              if (applicationPuppetSetModeForLayer(layer.get(), requestedGridMode,
+                                                    columns, rows)) {
                 impl_->syncPuppetToolOptions(this);
                 if (auto *undo = UndoManager::instance()) {
                   const QJsonObject after = layer->deformation2DData();
                   if (!pushCompositionDeformationUndo(undo, &current, before, after,
                         QStringLiteral("Change 2D Deformer Mode"), puppet)) {
-                    puppet->restoreLayerData(layer->id(), before, layer.get());
+                    applicationPuppetRestoreLayerData(layer.get(), before);
                     impl_->syncPuppetToolOptions(this);
                   }
                 }
@@ -1697,30 +1697,32 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
                 impl_->syncPuppetToolOptions(this);
               }
             }
-          } else if (optionName == QStringLiteral("columns") && mode == Deformation2DMode::Grid) {
+          } else if (optionName == QStringLiteral("columns") && gridMode) {
             const QJsonObject before = layer->deformation2DData();
             if (value.toInt() != columns &&
-                puppet->setDeformation2DMode(layer->id(), mode, value.toInt(), rows)) {
+                applicationPuppetSetModeForLayer(layer.get(), true,
+                                                 value.toInt(), rows)) {
               impl_->syncPuppetToolOptions(this);
               if (auto *undo = UndoManager::instance()) {
                 const QJsonObject after = layer->deformation2DData();
                 if (!pushCompositionDeformationUndo(undo, &current, before, after,
                         QStringLiteral("Change Deformer Grid Columns"), puppet)) {
-                  puppet->restoreLayerData(layer->id(), before, layer.get());
+                  applicationPuppetRestoreLayerData(layer.get(), before);
                   impl_->syncPuppetToolOptions(this);
                 }
               }
             }
-          } else if (optionName == QStringLiteral("rows") && mode == Deformation2DMode::Grid) {
+          } else if (optionName == QStringLiteral("rows") && gridMode) {
             const QJsonObject before = layer->deformation2DData();
             if (value.toInt() != rows &&
-                puppet->setDeformation2DMode(layer->id(), mode, columns, value.toInt())) {
+                applicationPuppetSetModeForLayer(layer.get(), true,
+                                                 columns, value.toInt())) {
               impl_->syncPuppetToolOptions(this);
               if (auto *undo = UndoManager::instance()) {
                 const QJsonObject after = layer->deformation2DData();
                 if (!pushCompositionDeformationUndo(undo, &current, before, after,
                         QStringLiteral("Change Deformer Grid Rows"), puppet)) {
-                  puppet->restoreLayerData(layer->id(), before, layer.get());
+                  applicationPuppetRestoreLayerData(layer.get(), before);
                   impl_->syncPuppetToolOptions(this);
                 }
               }
@@ -1728,9 +1730,9 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
           } else if (optionName == QStringLiteral("proportionalEnabled")) {
             // 比例編集は編集中の扱いではなくツール状態のトグルなので Undo を
             // 持たない。編集中のピンを消さないよう、単なる状態の切替とする。
-            puppet->setProportionalEditingEnabled(value.toBool());
+            applicationPuppetSetProportionalEditingEnabled(value.toBool());
           } else if (optionName == QStringLiteral("proportionalRadius")) {
-            puppet->setProportionalEditRadius(value.toFloat());
+            applicationPuppetSetProportionalEditRadius(value.toFloat());
           }
           return;
         }
