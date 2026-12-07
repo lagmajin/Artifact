@@ -197,8 +197,9 @@ QTransform ArtifactAbstractLayer::getLocalTransform() const {
   // Spatial auto-Bezier is the base; expressions, envelopes and animation
   // stacks layer on top of it. See getLocalTransformAt() for the rationale.
   const bool useSpatialPosition = !hasTransVar && t.hasPositionSpatialTangents();
-  double positionX = t.snapshotAt(time).positionX;
-  double positionY = t.snapshotAt(time).positionY;
+  const auto snapshot = t.snapshotAt(time);
+  double positionX = snapshot.positionX;
+  double positionY = snapshot.positionY;
   if (useSpatialPosition) {
     auto applySpatialPositionOverlay = [this, &time, frame](const char *channel, double &value) {
       const QString path = QString::fromLatin1(channel);
@@ -559,8 +560,9 @@ QTransform ArtifactAbstractLayer::getLocalTransformAt(int64_t frameNumber) const
   // an override that replaces the base, otherwise the position the viewport
   // draws (which uses the spatial arc) and the position that renders diverge.
   const bool useSpatialPosition = !hasTransVar && t.hasPositionSpatialTangents();
-  double positionX = t.snapshotAt(time).positionX;
-  double positionY = t.snapshotAt(time).positionY;
+  const auto snapshot = t.snapshotAt(time);
+  double positionX = snapshot.positionX;
+  double positionY = snapshot.positionY;
   auto applySpatialPositionOverlay = [&](const char *channel, double &value) {
     const QString path = QString::fromLatin1(channel);
     if (const auto handle = getProperty(path)) {
@@ -691,8 +693,9 @@ QMatrix4x4 ArtifactAbstractLayer::getLocalTransform4x4() const {
   // Spatial auto-Bezier is the base; expressions, envelopes and animation
   // stacks layer on top of it. See getLocalTransformAt() for the rationale.
   const bool useSpatialPosition = t.hasPositionSpatialTangents();
-  double positionX = t.snapshotAt(time).positionX;
-  double positionY = t.snapshotAt(time).positionY;
+  const auto snapshot = t.snapshotAt(time);
+  double positionX = snapshot.positionX;
+  double positionY = snapshot.positionY;
   if (useSpatialPosition) {
     auto applySpatialPositionOverlay = [this, &time, frame](const char *channel, double &value) {
       const QString path = QString::fromLatin1(channel);
