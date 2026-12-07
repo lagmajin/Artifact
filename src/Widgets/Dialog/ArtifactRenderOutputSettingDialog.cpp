@@ -33,6 +33,7 @@ module;
 #include <QProcessEnvironment>
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QStorageInfo>
 #include <QPalette>
 #include <QColor>
@@ -44,6 +45,7 @@ module Artifact.Widget.Dialog.RenderOutputSetting;
 
 import Artifact.Widgets.DialogButtons;
 import Encoder.FFmpegEncoder;
+import Artifact.Render.Queue.Encoder;
 import Artifact.Render.Queue.Presets;
 import Artifact.Render.Queue.Service;
 import Artifact.Widgets.RelativeSpinBox;
@@ -394,6 +396,74 @@ bool resolveRenderMatrixComposition(
   return true;
  }
 
+ struct OutputFramePatternMarker
+ {
+  int position = -1;
+  int length = 0;
+ };
+
+ static OutputFramePatternMarker firstOutputFramePatternMarker(
+     const QString& fileName)
+ {
+  OutputFramePatternMarker marker;
+  const auto consider = [&marker](int position, int length) {
+   if (position >= 0 &&
+       (marker.position < 0 || position < marker.position)) {
+    marker = OutputFramePatternMarker{position, length};
+   }
+  };
+
+  const int bracketedHashPosition = fileName.indexOf(QStringLiteral("[####]"));
+  consider(bracketedHashPosition, bracketedHashPosition >= 0 ? 6 : 0);
+  const int hashPosition = fileName.indexOf(QStringLiteral("####"));
+  consider(hashPosition, hashPosition >= 0 ? 4 : 0);
+  const int wildcardPosition = fileName.indexOf(QLatin1Char('*'));
+  consider(wildcardPosition, wildcardPosition >= 0 ? 1 : 0);
+  static const QRegularExpression percentFrameToken(
+      QStringLiteral("%(?:0\\d+)?d"));
+  const auto percentMatch = percentFrameToken.match(fileName);
+  if (percentMatch.hasMatch()) {
+   consider(percentMatch.capturedStart(), percentMatch.capturedLength());
+  }
+  return marker;
+ }
+
+ static bool sequenceFramesExist(const QString& outputPath,
+                                 const QString& frameExtension,
+                                 const QStringList& directoryEntries)
+ {
+  const QFileInfo info(outputPath);
+  QString baseName = info.completeBaseName();
+  if (baseName.isEmpty()) baseName = QStringLiteral("render");
+  const OutputFramePatternMarker marker =
+      firstOutputFramePatternMarker(baseName);
+  QString expression = QStringLiteral("^");
+  if (marker.position >= 0) {
+   expression += QRegularExpression::escape(baseName.left(marker.position));
+   expression += QStringLiteral("\\d+");
+   expression += QRegularExpression::escape(
+       baseName.mid(marker.position + marker.length));
+  } else {
+   expression += QRegularExpression::escape(baseName);
+   expression += QStringLiteral("_\\d+");
+  }
+  const QString extension = frameExtension.trimmed().isEmpty()
+      ? info.suffix() : frameExtension.trimmed();
+  if (!extension.isEmpty()) {
+   expression += QStringLiteral("\\.") +
+                 QRegularExpression::escape(extension);
+  }
+  expression += QLatin1Char('$');
+  QRegularExpression matcher(expression);
+#ifdef _WIN32
+  matcher.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
+#endif
+  for (const QString& entry : directoryEntries) {
+   if (matcher.match(entry).hasMatch()) return true;
+  }
+  return false;
+ }
+
  class RenderDestinationPickerDialog final : public QDialog
  {
  public:
@@ -536,11 +606,25 @@ bool resolveRenderMatrixComposition(
    updatePreview();
   }
 
-  QString outputPath() const
+  QString outputPath()
   {
    int version = versionSpin_->value();
    QString candidate = pathForVersion(version);
-   while (QFileInfo(candidate).exists() && version < 9999) candidate = pathForVersion(++version);
+   const bool imageSequence =
+       Artifact::isImageSequenceContainer(estimateInputs_.format);
+   const QString frameExtension = Artifact::sequenceExtension(
+       estimateInputs_.format, estimateInputs_.codec);
+   const QFileInfo candidateInfo(candidate);
+   static const QStringList emptyDirectoryEntries;
+   const QStringList& directoryEntries = imageSequence
+       ? sequenceOutputDirectoryEntries(candidateInfo)
+       : emptyDirectoryEntries;
+   while ((QFileInfo(candidate).exists() ||
+           (imageSequence && sequenceFramesExist(
+                                 candidate, frameExtension, directoryEntries))) &&
+          version < 9999) {
+    candidate = pathForVersion(++version);
+   }
    return candidate;
   }
 
@@ -561,6 +645,20 @@ bool resolveRenderMatrixComposition(
    const QString token = tokenCheck_->isChecked() ? QStringLiteral("_[####]") : QString();
    return QDir(folder).filePath(QStringLiteral("%1_v%2%3.%4")
        .arg(base).arg(version, 3, 10, QLatin1Char('0')).arg(token, extension));
+  }
+
+  const QStringList& sequenceOutputDirectoryEntries(const QFileInfo& info)
+  {
+   QString directoryKey = QDir::cleanPath(info.dir().absolutePath());
+#ifdef _WIN32
+   directoryKey = directoryKey.toCaseFolded();
+#endif
+   if (directoryKey != sequenceOutputDirectoryCachePath_) {
+    sequenceOutputDirectoryCachePath_ = directoryKey;
+    sequenceOutputDirectoryCacheEntries_ = info.dir().entryList(
+        QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot);
+   }
+   return sequenceOutputDirectoryCacheEntries_;
   }
 
   void updatePreview()
@@ -633,6 +731,8 @@ bool resolveRenderMatrixComposition(
   QLabel* freeSpaceLabel_ = nullptr;
   QLabel* capacityWarningLabel_ = nullptr;
   RenderSizeEstimateInputs estimateInputs_;
+  QString sequenceOutputDirectoryCachePath_;
+  QStringList sequenceOutputDirectoryCacheEntries_;
  };
 
  } // namespace

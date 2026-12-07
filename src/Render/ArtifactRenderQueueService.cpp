@@ -35,6 +35,7 @@ module;
 #include <QRegularExpression>
 #include <QLoggingCategory>
 #include <QProcess>
+#include <QUuid>
 #include <QCoreApplication>
 #include <QTextStream>
 #include <opencv2/opencv.hpp>
@@ -1509,28 +1510,306 @@ namespace Artifact
         }
     }
 
-    // Appends _vNNN to the path until it does not collide. Mirrors the version walk in
-    // RenderMatrixDialog::outputPath, which the dialog shows in its preview but which
-    // never reached the job, so a second render silently overwrote the first.
-    static QString versionedOutputPath(const QString& outputPath)
+    struct OutputFramePatternMarker {
+        int position = -1;
+        int length = 0;
+    };
+
+    static OutputFramePatternMarker firstOutputFramePatternMarker(
+        const QString& fileName)
     {
-        const QString trimmed = outputPath.trimmed();
-        if (trimmed.isEmpty()) return trimmed;
-        const QFileInfo info(trimmed);
-        if (!info.exists()) return trimmed;
-        const QString base = info.completeBaseName();
-        const QString suffix = info.suffix();
-        const QDir dir = info.dir();
-        for (int version = 1; version < 10000; ++version) {
-            const QString candidateName = suffix.isEmpty()
-                ? QStringLiteral("%1_v%2").arg(base).arg(version, 3, 10, QLatin1Char('0'))
-                : QStringLiteral("%1_v%2.%3").arg(base).arg(version, 3, 10, QLatin1Char('0')).arg(suffix);
-            const QString candidate = dir.filePath(candidateName);
-            if (!QFileInfo::exists(candidate)) {
-                return candidate;
+        OutputFramePatternMarker marker;
+        const auto consider = [&marker](int position, int length) {
+            if (position >= 0 &&
+                (marker.position < 0 || position < marker.position)) {
+                marker = OutputFramePatternMarker{position, length};
+            }
+        };
+
+        const int bracketedHashPosition = fileName.indexOf(QStringLiteral("[####]"));
+        consider(bracketedHashPosition, bracketedHashPosition >= 0 ? 6 : 0);
+        const int hashPosition = fileName.indexOf(QStringLiteral("####"));
+        consider(hashPosition, hashPosition >= 0 ? 4 : 0);
+        const int wildcardPosition = fileName.indexOf(QLatin1Char('*'));
+        consider(wildcardPosition, wildcardPosition >= 0 ? 1 : 0);
+
+        static const QRegularExpression percentFrameToken(
+            QStringLiteral("%(?:0\\d+)?d"));
+        const auto percentMatch = percentFrameToken.match(fileName);
+        if (percentMatch.hasMatch()) {
+            consider(percentMatch.capturedStart(), percentMatch.capturedLength());
+        }
+        return marker;
+    }
+
+    static QString sequenceFramePath(const QString& outputPath,
+                                     int frameNumber,
+                                     int framePadding,
+                                     const QString& frameExtension)
+    {
+        const QFileInfo info(outputPath);
+        QString baseName = info.completeBaseName();
+        if (baseName.isEmpty()) baseName = QStringLiteral("render");
+        QString extension = frameExtension.trimmed();
+        if (extension.isEmpty()) extension = info.suffix();
+        const QString frame = QStringLiteral("%1")
+            .arg(frameNumber, std::clamp(framePadding, 1, 10), 10,
+                 QLatin1Char('0'));
+        const OutputFramePatternMarker marker =
+            firstOutputFramePatternMarker(baseName);
+        if (marker.position >= 0) {
+            baseName.replace(marker.position, marker.length, frame);
+        } else {
+            baseName += QLatin1Char('_') + frame;
+        }
+        const QString fileName = extension.isEmpty()
+            ? baseName
+            : baseName + QLatin1Char('.') + extension;
+        return info.dir().filePath(fileName);
+    }
+
+    static QString outputSequenceReservationKey(const QString& outputPath,
+                                                const QString& frameExtension)
+    {
+        const QFileInfo info(outputPath);
+        QString baseName = info.completeBaseName();
+        if (baseName.isEmpty()) baseName = QStringLiteral("render");
+        const OutputFramePatternMarker marker =
+            firstOutputFramePatternMarker(baseName);
+        if (marker.position >= 0) {
+            baseName.replace(marker.position, marker.length,
+                             QStringLiteral("<frame>"));
+        } else {
+            baseName += QStringLiteral("_<frame>");
+        }
+        const QString extension = frameExtension.trimmed().isEmpty()
+            ? info.suffix() : frameExtension.trimmed();
+        const QString fileName = extension.isEmpty()
+            ? baseName
+            : baseName + QLatin1Char('.') + extension;
+        QString key = QDir::cleanPath(info.dir().absoluteFilePath(fileName));
+#ifdef Q_OS_WIN
+        key = key.toCaseFolded();
+#endif
+        return key;
+    }
+
+    static bool outputPathExists(const QString& outputPath,
+                                 bool imageSequence,
+                                 const QString& frameExtension)
+    {
+        const QFileInfo info(outputPath);
+        if (!imageSequence) {
+            return info.exists();
+        }
+
+        const QString baseName = info.completeBaseName().isEmpty()
+            ? QStringLiteral("render") : info.completeBaseName();
+        const OutputFramePatternMarker marker =
+            firstOutputFramePatternMarker(baseName);
+        QString expression = QStringLiteral("^");
+        if (marker.position >= 0) {
+            expression += QRegularExpression::escape(baseName.left(marker.position));
+            expression += QStringLiteral("\\d+");
+            expression += QRegularExpression::escape(
+                baseName.mid(marker.position + marker.length));
+        } else {
+            expression += QRegularExpression::escape(baseName);
+            expression += QStringLiteral("_\\d+");
+        }
+        const QString extension = frameExtension.trimmed().isEmpty()
+            ? info.suffix() : frameExtension.trimmed();
+        if (!extension.isEmpty()) {
+            expression += QStringLiteral("\\.") +
+                          QRegularExpression::escape(extension);
+        }
+        expression += QLatin1Char('$');
+        QRegularExpression matcher(expression);
+#ifdef Q_OS_WIN
+        matcher.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
+#endif
+        const QDir directory = info.dir();
+        const QStringList entries = directory.entryList(
+            QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot);
+        for (const QString& entry : entries) {
+            if (matcher.match(entry).hasMatch()) {
+                return true;
             }
         }
-        return trimmed;
+        return false;
+    }
+
+    static QString outputPathReservationKey(const QString& outputPath)
+    {
+        if (outputPath.trimmed().isEmpty()) {
+            return {};
+        }
+        QString key = QDir::cleanPath(QFileInfo(outputPath).absoluteFilePath());
+#ifdef Q_OS_WIN
+        key = key.toCaseFolded();
+#endif
+        return key;
+    }
+
+    static bool isImageSequenceOutput(const ArtifactRenderJob& job)
+    {
+        return Artifact::isImageSequenceContainer(
+            Artifact::deriveContainerFromJob(job));
+    }
+
+    static QString outputSequenceExtension(const ArtifactRenderJob& job)
+    {
+        const QString format = job.outputFormat.trimmed().isEmpty()
+            ? Artifact::deriveContainerFromJob(job)
+            : job.outputFormat;
+        return Artifact::sequenceExtension(format, job.codec);
+    }
+
+    static QString outputPathReservationKey(const ArtifactRenderJob& job)
+    {
+        if (isImageSequenceOutput(job)) {
+            return outputSequenceReservationKey(job.outputPath,
+                                                outputSequenceExtension(job));
+        }
+        return outputPathReservationKey(job.outputPath);
+    }
+
+    static QString outputVersionBaseName(const QString& fileName,
+                                         int patternPosition = -1)
+    {
+        QString base = patternPosition >= 0
+            ? fileName.left(patternPosition)
+            : QFileInfo(fileName).completeBaseName();
+        if (patternPosition >= 0 && !base.isEmpty() &&
+            (base.endsWith(QLatin1Char('_')) || base.endsWith(QLatin1Char('-')) ||
+             base.endsWith(QLatin1Char('.')))) {
+            base.chop(1);
+        }
+        static const QRegularExpression versionSuffix(
+            QStringLiteral("_v(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+        const auto match = versionSuffix.match(base);
+        base = match.hasMatch() ? base.left(match.capturedStart()) : base;
+        return base.isEmpty() ? QStringLiteral("render") : base;
+    }
+
+    static int firstOutputVersion(const QString& fileName,
+                                  int patternPosition = -1)
+    {
+        QString base = patternPosition >= 0
+            ? fileName.left(patternPosition)
+            : QFileInfo(fileName).completeBaseName();
+        if (patternPosition >= 0 && !base.isEmpty() &&
+            (base.endsWith(QLatin1Char('_')) || base.endsWith(QLatin1Char('-')) ||
+             base.endsWith(QLatin1Char('.')))) {
+            base.chop(1);
+        }
+        static const QRegularExpression versionSuffix(
+            QStringLiteral("_v(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+        const auto match = versionSuffix.match(base);
+        if (!match.hasMatch()) {
+            return 1;
+        }
+        bool ok = false;
+        const int previous = match.captured(1).toInt(&ok);
+        return ok && previous < std::numeric_limits<int>::max()
+            ? std::max(1, previous + 1) : 1;
+    }
+
+    static QString versionedOutputCandidate(const QString& outputPath,
+                                            qint64 version,
+                                            bool imageSequence)
+    {
+        const QFileInfo info(outputPath);
+        const QString baseName = info.completeBaseName();
+        const OutputFramePatternMarker marker = imageSequence
+            ? firstOutputFramePatternMarker(baseName)
+            : OutputFramePatternMarker{};
+        const QString versionTag = QStringLiteral("_v%1")
+            .arg(version, 3, 10, QLatin1Char('0'));
+
+        if (marker.position >= 0) {
+            QString prefix = baseName.left(marker.position);
+            QString separator;
+            if (!prefix.isEmpty() &&
+                (prefix.endsWith(QLatin1Char('_')) ||
+                 prefix.endsWith(QLatin1Char('-')) ||
+                 prefix.endsWith(QLatin1Char('.')))) {
+                separator = prefix.right(1);
+                prefix.chop(1);
+            }
+            prefix = outputVersionBaseName(baseName, marker.position);
+            const QString extension = info.suffix().isEmpty()
+                ? QString() : QLatin1Char('.') + info.suffix();
+            return info.dir().filePath(prefix + versionTag + separator +
+                baseName.mid(marker.position) + extension);
+        }
+
+        const QString base = outputVersionBaseName(info.fileName());
+        const QString suffix = info.suffix();
+        const QString candidateName = suffix.isEmpty()
+            ? base + versionTag
+            : base + versionTag + QLatin1Char('.') + suffix;
+        return info.dir().filePath(candidateName);
+    }
+
+    // Resolve output collisions once, at the job-start boundary. Sequence paths
+    // are checked against their generated frame names before any frame is written.
+    static bool resolveOutputPath(const ArtifactRenderJob& job,
+                                  bool autoVersionOutput,
+                                  const QSet<QString>& reservedOutputs,
+                                  QString* resolvedPath,
+                                  QString* errorMessage)
+    {
+        if (!resolvedPath) {
+            if (errorMessage) *errorMessage = QStringLiteral("Output path result is unavailable.");
+            return false;
+        }
+        const QString requested = job.outputPath.trimmed();
+        if (requested.isEmpty()) {
+            *resolvedPath = requested;
+            return true;
+        }
+        if (!autoVersionOutput) {
+            *resolvedPath = requested;
+            return true;
+        }
+        const bool imageSequence = isImageSequenceOutput(job);
+        const QString frameExtension = outputSequenceExtension(job);
+        const QString requestedKey = imageSequence
+            ? outputSequenceReservationKey(requested, frameExtension)
+            : outputPathReservationKey(requested);
+        const bool collides = outputPathExists(requested, imageSequence,
+                                               frameExtension) ||
+            reservedOutputs.contains(requestedKey);
+        if (!collides) {
+            *resolvedPath = requested;
+            return true;
+        }
+
+        const QFileInfo info(requested);
+        const OutputFramePatternMarker marker = imageSequence
+            ? firstOutputFramePatternMarker(info.completeBaseName())
+            : OutputFramePatternMarker{};
+        const int firstVersion = firstOutputVersion(
+            imageSequence ? info.completeBaseName() : info.fileName(),
+            marker.position);
+        for (int attempt = 0; attempt < 100000; ++attempt) {
+            const qint64 version = static_cast<qint64>(firstVersion) + attempt;
+            const QString candidate = versionedOutputCandidate(
+                requested, version, imageSequence);
+            const QString candidateKey = imageSequence
+                ? outputSequenceReservationKey(candidate, frameExtension)
+                : outputPathReservationKey(candidate);
+            if (!outputPathExists(candidate, imageSequence, frameExtension) &&
+                !reservedOutputs.contains(candidateKey)) {
+                *resolvedPath = candidate;
+                return true;
+            }
+        }
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("Could not find an unused versioned output path.");
+        }
+        return false;
     }
 
     static void registerRenderQueueContextSnapshot(const ArtifactRenderJob& job,
@@ -1599,7 +1878,9 @@ namespace Artifact
                 if (isSequence) {
                     // シーケンスの場合、各フレームの存在をチェック
                     for (int f = startFrame; f < endFrame; ++f) {
-                        QString framePath = generateFramePath(outputPath, f, job.framePadding);
+                        QString framePath = generateFramePath(
+                            outputPath, f, job.framePadding,
+                            outputSequenceExtension(job));
                         if (!QFile::exists(framePath)) {
                             failedFrames.append(FailedFrameInfo{jobId, f, QStringLiteral("Frame not found"), QDateTime::currentMSecsSinceEpoch()});
                         } else if (QFileInfo(framePath).size() == 0) {
@@ -1638,23 +1919,12 @@ namespace Artifact
             }
             
         private:
-            QString generateFramePath(const QString& basePath, int frameNumber, int framePadding) {
-                QFileInfo fi(basePath);
-                QString dir = fi.path();
-                QString baseName = fi.completeBaseName();
-                        QString ext = fi.suffix();
-                        if (ext.isEmpty()) {
-                            ext = Artifact::sequenceExtension(QString(), QString());
-                        }
-                
-                // アンダースコア区切りのフレーム番号を想定 (e.g., render_0001.png)
-                QRegularExpression re("_(\\d+)$");
-                QRegularExpressionMatch match = re.match(baseName);
-                if (match.hasMatch()) {
-                    baseName = baseName.left(match.capturedStart());
-                }
-                
-                return QDir(dir).filePath(QString("%1_%2.%3").arg(baseName).arg(frameNumber, framePadding, 10, QChar('0')).arg(ext));
+            QString generateFramePath(const QString& basePath,
+                                      int frameNumber,
+                                      int framePadding,
+                                      const QString& frameExtension) {
+                return sequenceFramePath(basePath, frameNumber, framePadding,
+                                         frameExtension);
             }
         };
         void addJob(const ArtifactRenderJob& job) {
@@ -1716,47 +1986,32 @@ namespace Artifact
         }
 
         void startAllJobs() {
-            std::set<QString> reservedOutputs;
+            QSet<QString> reservedOutputs;
+            for (int i = 0; i < jobs.size(); ++i) {
+                if (jobs[i].status == ArtifactRenderJob::Status::Rendering) {
+                    const QString key = outputPathReservationKey(jobs[i]);
+                    if (!key.isEmpty()) reservedOutputs.insert(key);
+                }
+            }
             for (int i = 0; i < jobs.size(); ++i) {
                 if (jobs[i].status == ArtifactRenderJob::Status::Pending) {
-                    const QString output = jobs[i].outputPath.trimmed();
-                    const bool patternedOutput = output.contains('%')
-                        || output.contains('*') || output.contains(QStringLiteral("####"));
-                    if (jobs[i].autoVersionOutput && patternedOutput &&
-                        reservedOutputs.contains(output)) {
-                        int marker = output.indexOf('%');
-                        const int hashMarker = output.indexOf(QStringLiteral("####"));
-                        const int starMarker = output.indexOf('*');
-                        if (marker < 0 || (hashMarker >= 0 && hashMarker < marker)) marker = hashMarker;
-                        if (marker < 0 || (starMarker >= 0 && starMarker < marker)) marker = starMarker;
-                        const QString stem = output.left(std::max(0, marker));
-                        const QString pattern = output.mid(std::max(0, marker));
-                        int version = 1;
-                        QString versioned;
-                        do {
-                            versioned = QStringLiteral("%1_v%2%3").arg(stem).arg(version++).arg(pattern);
-                        } while (reservedOutputs.contains(versioned));
-                        jobs[i].outputPath = versioned;
+                    QString resolvedOutput;
+                    QString versionError;
+                    if (!resolveOutputPath(jobs[i],
+                                           jobs[i].autoVersionOutput,
+                                           reservedOutputs,
+                                           &resolvedOutput,
+                                           &versionError)) {
+                        markJobFailed(i, QStringLiteral("Output path versioning failed: %1")
+                                             .arg(versionError));
+                        continue;
+                    }
+                    if (resolvedOutput != jobs[i].outputPath.trimmed()) {
+                        jobs[i].outputPath = resolvedOutput;
                         if (jobUpdated) jobUpdated(i);
                     }
-                    if (jobs[i].autoVersionOutput && !patternedOutput &&
-                        (QFileInfo(output).isFile() || reservedOutputs.contains(output))) {
-                        const QFileInfo info(output);
-                        QString stem = info.path() + QLatin1Char('/') + info.completeBaseName();
-                        const QString suffix = info.suffix().isEmpty()
-                            ? QString() : QStringLiteral(".") + info.suffix();
-                        QRegularExpression versionPattern(QStringLiteral("_v(\\d+)$"));
-                        const auto match = versionPattern.match(stem);
-                        int version = match.hasMatch() ? match.captured(1).toInt() + 1 : 1;
-                        if (match.hasMatch()) stem = stem.left(match.capturedStart());
-                        QString versioned;
-                        do {
-                            versioned = QStringLiteral("%1_v%2%3").arg(stem).arg(version++).arg(suffix);
-                        } while (QFileInfo::exists(versioned) || reservedOutputs.contains(versioned));
-                        jobs[i].outputPath = versioned;
-                        if (jobUpdated) jobUpdated(i);
-                    }
-                    reservedOutputs.insert(jobs[i].outputPath.trimmed());
+                    const QString outputKey = outputPathReservationKey(jobs[i]);
+                    if (!outputKey.isEmpty()) reservedOutputs.insert(outputKey);
                     jobs[i].status = ArtifactRenderJob::Status::Rendering;
                     if (jobStatusChanged) jobStatusChanged(i, jobs[i].status);
                 }
@@ -2355,30 +2610,8 @@ namespace Artifact
                 || job.status == ArtifactRenderJob::Status::Failed
                 || job.status == ArtifactRenderJob::Status::Canceled);
             
-            // 既存ファイルの上書き防止のためのリネーム処理 (_v1, _v2 ...)
-            QFileInfo fi(job.outputPath);
-            if (fi.exists() && job.status == ArtifactRenderJob::Status::Completed) {
-                QString basePath = fi.path() + "/" + fi.completeBaseName();
-                QString ext = fi.suffix();
-                if (!ext.isEmpty()) ext = "." + ext;
-                
-                // すでに _v\d+ が付いている場合はそこからインクリメントを試みる
-                QRegularExpression re("_v(\\d+)$");
-                QRegularExpressionMatch match = re.match(basePath);
-                int version = 1;
-                if (match.hasMatch()) {
-                    version = match.captured(1).toInt() + 1;
-                    basePath = basePath.left(match.capturedStart());
-                }
-
-                QString newPath;
-                do {
-                    newPath = QString("%1_v%2%3").arg(basePath).arg(version).arg(ext);
-                    version++;
-                } while (QFile::exists(newPath));
-                job.outputPath = newPath;
-            }
-
+            // Keep the requested path here. The shared resolver applies the
+            // job's overwrite/version policy when the rerun actually starts.
             job.status = ArtifactRenderJob::Status::Pending;
             job.progress = 0;
             job.errorMessage.clear();
@@ -4031,59 +4264,35 @@ namespace Artifact
                     .arg(std::clamp(job.framePadding, 1, 10)));
             
             QStringList args;
-            args << QStringLiteral("-y")
+            args << QStringLiteral("-n")
                  << QStringLiteral("-framerate") << fpsStr
                  << QStringLiteral("-i") << inputPattern;
 
-            const QString format = Artifact::deriveContainerFromJob(job);
-            // The fallback encoder chooses its codec from the container rather
-            // than from job.codec, so mirror that choice before resolving the
-            // alpha-aware pixel format.
-            ArtifactRenderJob encodeJob = job;
-            if (format == QStringLiteral("mp4") || format == QStringLiteral("mov") || format == QStringLiteral("mkv")) {
-                encodeJob.codec = QStringLiteral("h264");
-                args << QStringLiteral("-c:v") << QStringLiteral("libx264")
-                     << QStringLiteral("-pix_fmt") << ffmpegPixelFormatForJob(encodeJob);
-            } else if (format == QStringLiteral("webm")) {
-                encodeJob.codec = QStringLiteral("vp9");
-                args << QStringLiteral("-c:v") << QStringLiteral("libvpx-vp9")
-                     << QStringLiteral("-pix_fmt") << ffmpegPixelFormatForJob(encodeJob);
-            } else if (format == QStringLiteral("gif")) {
-                // GIF is palette based. Generate the palette from the complete
-                // sequence before paletteuse so gradients do not collapse to
-                // the first frame's colors.
-                args << QStringLiteral("-vf")
-                     << QStringLiteral("split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent=1[p];[s1][p]paletteuse=dither=sierra2_4a")
-                     << QStringLiteral("-c:v") << QStringLiteral("gif")
-                     << QStringLiteral("-loop") << QStringLiteral("0");
-            } else if (format == QStringLiteral("apng")) {
-                args << QStringLiteral("-c:v") << QStringLiteral("apng")
-                     << QStringLiteral("-plays") << QStringLiteral("0");
-            } else if (format == QStringLiteral("webp")) {
-                args << QStringLiteral("-c:v") << QStringLiteral("libwebp_anim")
-                     << QStringLiteral("-loop") << QStringLiteral("0")
-                     << QStringLiteral("-pix_fmt") << QStringLiteral("yuva420p");
-            } else {
-                encodeJob.codec = QStringLiteral("h264");
-                args << QStringLiteral("-c:v") << QStringLiteral("libx264")
-                     << QStringLiteral("-pix_fmt") << ffmpegPixelFormatForJob(encodeJob);
+            SequenceVideoOutputOptions outputOptions;
+            QStringList outputArguments;
+            if (!sequenceVideoOutputOptionsForJob(
+                    job, &outputOptions, &outputArguments, failureReason)) {
+                return false;
             }
 
-            // Honour the job's video bitrate. The codec itself stays tied to
-            // the container above because this fallback path can only use the
-            // built-in FFmpeg encoders; selecting an unsupported codec here
-            // would silently produce an unplayable deliverable.
-            if (job.bitrate > 0) {
-                args << QStringLiteral("-b:v")
-                     << QString::number(job.bitrate) + QStringLiteral("k");
+            const QFileInfo destinationInfo(finalOutputPath);
+            const QString outputSuffix = destinationInfo.suffix();
+            QString temporaryFileName = destinationInfo.completeBaseName() +
+                QStringLiteral(".partial-") +
+                QUuid::createUuid().toString(QUuid::WithoutBraces);
+            if (!outputSuffix.isEmpty()) {
+                temporaryFileName += QLatin1Char('.') + outputSuffix;
             }
-
-            args << finalOutputPath;
+            const QString temporaryOutputPath =
+                destinationInfo.dir().filePath(temporaryFileName);
+            args.append(outputArguments);
+            args << temporaryOutputPath;
 
             QProcess process;
             process.setProcessChannelMode(QProcess::MergedChannels);
             process.start(ffmpegPath, args);
             if (!process.waitForStarted(5000)) {
+                QFile::remove(temporaryOutputPath);
                 if (failureReason) {
                     *failureReason = QStringLiteral("Failed to start FFmpeg for video encoding.");
                 }
@@ -4092,6 +4301,8 @@ namespace Artifact
 
             if (!process.waitForFinished(-1)) {
                 process.kill();
+                process.waitForFinished(5000);
+                QFile::remove(temporaryOutputPath);
                 if (failureReason) {
                     *failureReason = QStringLiteral("FFmpeg encoding timed out or was interrupted.");
                 }
@@ -4099,10 +4310,74 @@ namespace Artifact
             }
 
             if (process.exitCode() != 0) {
+                QFile::remove(temporaryOutputPath);
                 if (failureReason) {
                     *failureReason = QStringLiteral("FFmpeg encoding failed: %1").arg(QString::fromUtf8(process.readAllStandardOutput()).trimmed());
                 }
                 return false;
+            }
+
+            const QFileInfo temporaryInfo(temporaryOutputPath);
+            if (!temporaryInfo.isFile() || temporaryInfo.size() <= 0) {
+                QFile::remove(temporaryOutputPath);
+                if (failureReason) {
+                    *failureReason = QStringLiteral(
+                        "FFmpeg reported success without producing a non-empty video file.");
+                }
+                return false;
+            }
+
+            QString backupOutputPath;
+            if (QFileInfo::exists(finalOutputPath)) {
+                if (job.autoVersionOutput) {
+                    QFile::remove(temporaryOutputPath);
+                    if (failureReason) {
+                        *failureReason = QStringLiteral(
+                            "The output path became occupied while encoding; the existing file was preserved.");
+                    }
+                    return false;
+                }
+                if (!QFileInfo(finalOutputPath).isFile()) {
+                    QFile::remove(temporaryOutputPath);
+                    if (failureReason) {
+                        *failureReason = QStringLiteral(
+                            "The output path exists but is not a regular file.");
+                    }
+                    return false;
+                }
+                backupOutputPath = finalOutputPath + QStringLiteral(".backup-") +
+                    QUuid::createUuid().toString(QUuid::WithoutBraces);
+                QFile existingOutput(finalOutputPath);
+                if (!existingOutput.rename(backupOutputPath)) {
+                    QFile::remove(temporaryOutputPath);
+                    if (failureReason) {
+                        *failureReason = QStringLiteral(
+                            "Could not preserve the existing output before replacement.");
+                    }
+                    return false;
+                }
+            }
+
+            QFile temporaryOutput(temporaryOutputPath);
+            if (!temporaryOutput.rename(finalOutputPath)) {
+                QString restoreFailure;
+                if (!backupOutputPath.isEmpty()) {
+                    QFile backupOutput(backupOutputPath);
+                    if (!backupOutput.rename(finalOutputPath)) {
+                        restoreFailure = QStringLiteral(
+                            " The previous output remains at %1.").arg(backupOutputPath);
+                    }
+                }
+                QFile::remove(temporaryOutputPath);
+                if (failureReason) {
+                    *failureReason = QStringLiteral(
+                        "Could not move the completed encode to its output path.%1")
+                        .arg(restoreFailure);
+                }
+                return false;
+            }
+            if (!backupOutputPath.isEmpty()) {
+                QFile::remove(backupOutputPath);
             }
 
             return true;
@@ -4226,11 +4501,10 @@ namespace Artifact
 
             
             if (!isImageSequence) {
-                // Video output writes straight to the final path, so the version walk
-                // has to happen here or a re-render truncates the previous deliverable.
-                const QString videoTarget = job.autoVersionOutput
-                    ? versionedOutputPath(job.outputPath)
-                    : job.outputPath.trimmed();
+                // All queue start paths resolve the destination before rendering.
+                // Keep that path stable here; re-versioning after the external
+                // render would make the recorded job path disagree with its output.
+                const QString videoTarget = job.outputPath.trimmed();
                 if (!encodeSequenceToVideo(job, tempSequenceDir, videoTarget, failureReason)) {
                     QDir(tempSequenceDir).removeRecursively();
                     return false;
@@ -6022,6 +6296,15 @@ namespace Artifact
 
         int started = 0;
         bool changed = false;
+        QSet<QString> reservedOutputPaths;
+        for (int candidate = 0;
+             candidate < impl_->queueManager.jobCount(); ++candidate) {
+            const auto queued = impl_->queueManager.getJob(candidate);
+            if (queued.status == ArtifactRenderJob::Status::Rendering) {
+                const QString key = outputPathReservationKey(queued);
+                if (!key.isEmpty()) reservedOutputPaths.insert(key);
+            }
+        }
         for (const int index : uniqueIndices) {
             const auto currentJob = impl_->queueManager.getJob(index);
             if (currentJob.status != ArtifactRenderJob::Status::Pending) {
@@ -6062,17 +6345,22 @@ namespace Artifact
                 continue;
             }
 
-            // Selective start bypasses the version walk in startAllJobs(); apply
-            // the same non-overwrite policy here so every start path agrees.
             const auto selectiveJob = impl_->queueManager.getJob(index);
-            if (selectiveJob.autoVersionOutput &&
-                !selectiveJob.outputPath.trimmed().isEmpty() &&
-                QFileInfo::exists(selectiveJob.outputPath.trimmed())) {
-                const QString versioned =
-                    versionedOutputPath(selectiveJob.outputPath);
-                if (versioned != selectiveJob.outputPath) {
-                    impl_->queueManager.setJobOutputPath(index, versioned);
-                }
+            QString resolvedOutput;
+            QString versionError;
+            if (!resolveOutputPath(selectiveJob,
+                                   selectiveJob.autoVersionOutput,
+                                   reservedOutputPaths,
+                                   &resolvedOutput,
+                                   &versionError)) {
+                impl_->queueManager.markJobFailed(
+                    index, QStringLiteral("Output path versioning failed: %1")
+                               .arg(versionError));
+                changed = true;
+                continue;
+            }
+            if (resolvedOutput != selectiveJob.outputPath.trimmed()) {
+                impl_->queueManager.setJobOutputPath(index, resolvedOutput);
             }
 
             const auto preflight = preflightRenderQueueAt(index);
@@ -6082,6 +6370,10 @@ namespace Artifact
                 continue;
             }
             impl_->queueManager.startRendering(index);
+            ArtifactRenderJob resolvedJob = selectiveJob;
+            resolvedJob.outputPath = resolvedOutput;
+            const QString outputKey = outputPathReservationKey(resolvedJob);
+            if (!outputKey.isEmpty()) reservedOutputPaths.insert(outputKey);
             impl_->selectiveJobIndices_.insert(index);
             ++started;
             changed = true;
@@ -6634,7 +6926,7 @@ namespace Artifact
                 return info.dir().filePath(fileName);
             };
 
-            std::set<QString> occupiedOutputPaths;
+            QSet<QString> occupiedOutputPaths;
             for (int i = 0; i < count; ++i) {
                 const ArtifactRenderJob existingJob = queueManager.getJob(i);
                 if (!existingJob.splitPasses || existingJob.renderPasses.isEmpty()) {
@@ -7068,7 +7360,7 @@ namespace Artifact
         // Warn when a depth that the chosen container cannot store was requested,
         // so the user is not surprised by an 8-bit file after asking for 32-bit.
         if (job.bitDepth != 8) {
-            const QString ext = QFileInfo(sequenceExtension(job.outputFormat, job.codec)).suffix().toLower();
+            const QString ext = QFileInfo(outputSequenceExtension(job)).suffix().toLower();
             const bool supportsDepth = ext == QStringLiteral("exr") ||
                 ext == QStringLiteral("tiff") || ext == QStringLiteral("tif");
             if (!supportsDepth) {
@@ -10269,8 +10561,8 @@ namespace Artifact
                 if (baseName.isEmpty()) {
                     baseName = QStringLiteral("render");
                 }
-                const QString framePath = outDir.filePath(
-                    QStringLiteral("%1_%2.%3").arg(baseName).arg(f, job.framePadding, 10, QChar('0')).arg(frameExt));
+                const QString framePath = sequenceFramePath(
+                    job.outputPath, f, job.framePadding, frameExt);
                 ArtifactCore::ImageExporter exporter;
                 ArtifactCore::ImageExportOptions imgOpts;
                 imgOpts.format = frameExt;
@@ -10282,12 +10574,8 @@ namespace Artifact
                 }
                 htmlFrameFiles.push_back(QFileInfo(framePath).fileName());
             } else if (ext == QStringLiteral("svg")) {
-                QString bn = outInfo.completeBaseName();
-                if (bn.isEmpty()) {
-                    bn = QStringLiteral("render");
-                }
-                const QString fp = outDir.filePath(
-                    QStringLiteral("%1_%2.svg").arg(bn).arg(f, job.framePadding, 10, QLatin1Char('0')));
+                const QString fp = sequenceFramePath(
+                    job.outputPath, f, job.framePadding, QStringLiteral("svg"));
 
                 // Vector export: convert visible shape layers into core
                 // ShapeLayers and emit real path geometry via SvgFrameExporter
@@ -10332,13 +10620,9 @@ namespace Artifact
                     sf.close();
                 }
             } else {
-                const QString frameExt = sequenceExtension(job.outputFormat, job.codec);
-                QString baseName = outInfo.completeBaseName();
-                if (baseName.isEmpty()) {
-                    baseName = QStringLiteral("render");
-                }
-                const QString framePath = outDir.filePath(
-                    QStringLiteral("%1_%2.%3").arg(baseName).arg(f, job.framePadding, 10, QChar('0')).arg(frameExt));
+                const QString frameExt = outputSequenceExtension(job);
+                const QString framePath = sequenceFramePath(
+                    job.outputPath, f, job.framePadding, frameExt);
                 ArtifactCore::ImageExporter exporter;
                 ArtifactCore::ImageExportOptions imgOpts;
                 imgOpts.format = frameExt;
