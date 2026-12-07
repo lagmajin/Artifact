@@ -3322,13 +3322,13 @@ void CompositionRenderController::Impl::drawViewportCanvasOverlay(
       const float verticalTarget = percentUnits
           ? std::max(24.0f, rulerHeight * 0.1f * safeZoom) : 100.0f;
       const float horizontalScale = percentUnits ? 100.0f / rulerWidth : 1.0f;
-      const float verticalScale = percentUnits ? 100.0f / rulerHeight : 1.0f;
-      const float horizontalOffset =
-          percentUnits && centerOrigin ? rulerWidth * 0.5f : 0.0f;
-      const float verticalOffset = percentUnits
-          ? (centerOrigin ? rulerHeight * 0.5f
-                          : (bottomLeftOrigin ? rulerHeight : 0.0f))
-          : 0.0f;
+      const float verticalScale =
+          (percentUnits ? 100.0f / rulerHeight : 1.0f) *
+          (bottomLeftOrigin ? -1.0f : 1.0f);
+      const float horizontalOffset = centerOrigin ? rulerWidth * 0.5f : 0.0f;
+      const float verticalOffset = centerOrigin
+          ? rulerHeight * 0.5f
+          : (bottomLeftOrigin ? rulerHeight : 0.0f);
       viewportRulerHorizontalTicks_ = ViewportRulerData::generateTicks(
           safeZoom, viewportOrigin, viewportSize, QSizeF(cw, ch), true,
           horizontalTarget, rulerUnit, horizontalScale, horizontalOffset);

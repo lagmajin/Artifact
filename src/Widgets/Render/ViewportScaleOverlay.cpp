@@ -93,7 +93,8 @@ std::vector<ViewportRulerTick> ViewportRulerData::generateTicks(
                                         : static_cast<float>(canvasSize.height());
   std::vector<ViewportRulerTick> ticks;
   if (!std::isfinite(origin) || !std::isfinite(extent) ||
-      !std::isfinite(canvasExtent) || !std::isfinite(step.interval) ||
+      !std::isfinite(canvasExtent) || !std::isfinite(originOffset) ||
+      !std::isfinite(step.interval) ||
       step.interval <= 0.0f || extent <= 0.0f || canvasExtent <= 0.0f) {
     return ticks;
   }
@@ -106,16 +107,23 @@ std::vector<ViewportRulerTick> ViewportRulerData::generateTicks(
   if (visibleEnd < visibleStart) {
     return ticks;
   }
-  const float first = std::floor(visibleStart / step.interval) * step.interval;
+  const float first = originOffset +
+      std::floor((visibleStart - originOffset) / step.interval) * step.interval;
   const float last = visibleEnd;
+  if (!std::isfinite(first)) {
+    return ticks;
+  }
 
-  const int count = std::min(4096, std::max(0, static_cast<int>(
-      std::ceil((last - first) / std::max(step.subInterval, step.interval)) + 1.0f)));
-  ticks.reserve(static_cast<size_t>(count));
   const float increment = step.subInterval > 0.0f ? step.subInterval : step.interval;
   if (!(increment > 0.0f) || !std::isfinite(increment)) {
     return ticks;
   }
+  const double requestedCount =
+      std::ceil((static_cast<double>(last) - first) / increment) + 1.0;
+  const int count = !std::isfinite(requestedCount) || requestedCount >= 4096.0
+      ? 4096
+      : std::max(0, static_cast<int>(requestedCount));
+  ticks.reserve(static_cast<size_t>(count));
   int emitted = 0;
   for (float canvasPos = first;
        canvasPos <= last + increment * 0.25f && emitted < 4096;
@@ -123,12 +131,13 @@ std::vector<ViewportRulerTick> ViewportRulerData::generateTicks(
     if (canvasPos < 0.0f || canvasPos > canvasExtent) {
       continue;
     }
-    const float majorRatio = canvasPos / step.interval;
+    const float majorRatio = (canvasPos - originOffset) / step.interval;
     const float nearestMajor = std::round(majorRatio);
     const bool major = std::abs(majorRatio - nearestMajor) < 0.001f;
     const int subdivisionIndex = step.subInterval > 0.0f
                                      ? static_cast<int>(std::lround(
-                                           canvasPos / step.subInterval))
+                                           (canvasPos - originOffset) /
+                                           step.subInterval))
                                      : 0;
     const bool mediumMinor = !major && step.subdivisionsPerMajor >= 5 &&
                              subdivisionIndex % 5 == 0;

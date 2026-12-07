@@ -906,7 +906,9 @@ namespace Artifact {
         return {};
     }
 
-    static ArtifactCore::FFmpegEncoderSettings buildNativeVideoSettings(const ArtifactRenderJob& job)
+    static ArtifactCore::FFmpegEncoderSettings buildNativeVideoSettings(
+        const ArtifactRenderJob& job,
+        bool applyXpuPresetOverride = true)
     {
         ArtifactCore::FFmpegEncoderSettings settings;
         settings.threadCount = xpuEncoderThreadCount();
@@ -979,7 +981,7 @@ namespace Artifact {
             settings.gopSize = std::max(1, static_cast<int>(std::round(settings.fps * 2.0)));
             settings.zerolatency = false;
         }
-        if (!presetOverride.isEmpty()) {
+        if (applyXpuPresetOverride && !presetOverride.isEmpty()) {
             settings.preset = presetOverride;
         }
         settings.container = Artifact::deriveContainerFromJob(job);
@@ -989,6 +991,189 @@ namespace Artifact {
             settings.pixelFormat = ffmpegPixelFormatForJob(job);
         }
         return settings;
+    }
+
+    bool sequenceVideoOutputOptionsForJob(
+        const ArtifactRenderJob& job,
+        SequenceVideoOutputOptions* options,
+        QStringList* formatArguments,
+        QString* errorMessage)
+    {
+        if (!options || !formatArguments) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral("Sequence video output options are unavailable.");
+            }
+            return false;
+        }
+
+        const QString format = deriveContainerFromJob(job).trimmed().toLower();
+        QString codec = job.codec.trimmed().isEmpty()
+            ? QStringLiteral("h264")
+            : normalizeCodecName(job.codec);
+        if (format == QStringLiteral("webm") && job.codec.trimmed().isEmpty()) {
+            codec = QStringLiteral("vp9");
+        } else if (format == QStringLiteral("gif") && job.codec.trimmed().isEmpty()) {
+            codec = QStringLiteral("gif");
+        } else if (format == QStringLiteral("apng") && job.codec.trimmed().isEmpty()) {
+            codec = QStringLiteral("apng");
+        } else if (format == QStringLiteral("webp") && job.codec.trimmed().isEmpty()) {
+            codec = QStringLiteral("webp");
+        } else if (format == QStringLiteral("wmv") && job.codec.trimmed().isEmpty()) {
+            codec = QStringLiteral("wmv2");
+        }
+
+        static const QStringList supportedCodecs{
+            QStringLiteral("h264"), QStringLiteral("h265"),
+            QStringLiteral("prores"), QStringLiteral("mjpeg"),
+            QStringLiteral("dnxhd"), QStringLiteral("wmv2"),
+            QStringLiteral("rawvideo"), QStringLiteral("png"),
+            QStringLiteral("gif"), QStringLiteral("apng"),
+            QStringLiteral("webp"), QStringLiteral("vp9")};
+        if (!supportedCodecs.contains(codec)) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral(
+                    "External sequence encoding does not support codec '%1'.")
+                    .arg(job.codec.trimmed());
+            }
+            return false;
+        }
+
+        if ((format == QStringLiteral("webm") && codec != QStringLiteral("vp9")) ||
+            (format == QStringLiteral("gif") && codec != QStringLiteral("gif")) ||
+            (format == QStringLiteral("apng") && codec != QStringLiteral("apng")) ||
+            (format == QStringLiteral("webp") && codec != QStringLiteral("webp")) ||
+            (format == QStringLiteral("wmv") && codec != QStringLiteral("wmv2"))) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral(
+                    "Codec '%1' is not supported by the selected '%2' container.")
+                    .arg(codec, format);
+            }
+            return false;
+        }
+
+        ArtifactRenderJob normalizedJob = job;
+        normalizedJob.codec = codec;
+        const ArtifactCore::FFmpegEncoderSettings settings =
+            buildNativeVideoSettings(normalizedJob, false);
+        const QString encoderName = ffmpegPipeEncoderName(codec, false);
+        if (encoderName.isEmpty()) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral(
+                    "No FFmpeg encoder is mapped for codec '%1'.").arg(codec);
+            }
+            return false;
+        }
+
+        QString profile = job.codecProfile.trimmed().toLower();
+        if (codec == QStringLiteral("prores") && !profile.isEmpty()) {
+            static const QStringList supportedProResProfiles{
+                QStringLiteral("422"), QStringLiteral("hq"),
+                QStringLiteral("prores422"), QStringLiteral("4444"),
+                QStringLiteral("prores4444"), QStringLiteral("lt"),
+                QStringLiteral("proxy"), QStringLiteral("standard")};
+            if (!supportedProResProfiles.contains(profile)) {
+                if (errorMessage) {
+                    *errorMessage = QStringLiteral(
+                        "Unsupported ProRes profile '%1'.").arg(profile);
+                }
+                return false;
+            }
+            profile = normalizeProresProfile(profile);
+        }
+        if (profile.isEmpty()) {
+            profile = settings.profile.trimmed().toLower();
+        }
+        if (codec == QStringLiteral("h264") && !profile.isEmpty() &&
+            profile != QStringLiteral("baseline") &&
+            profile != QStringLiteral("main") &&
+            profile != QStringLiteral("high")) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral(
+                    "Unsupported H.264 profile '%1'.").arg(profile);
+            }
+            return false;
+        }
+        if (codec == QStringLiteral("h265") && !profile.isEmpty() &&
+            profile != QStringLiteral("main") &&
+            profile != QStringLiteral("main10")) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral(
+                    "Unsupported H.265 profile '%1'.").arg(profile);
+            }
+            return false;
+        }
+
+        SequenceVideoOutputOptions resolved;
+        resolved.encoderName = encoderName;
+        resolved.pixelFormat = ffmpegPixelFormatForJob(normalizedJob);
+        if (codec == QStringLiteral("h265") &&
+            profile == QStringLiteral("main10") &&
+            !alphaStateCarriesAlpha(effectiveAlphaStateForJob(normalizedJob))) {
+            resolved.pixelFormat = QStringLiteral("yuv420p10le");
+        }
+        resolved.profile = profile;
+        resolved.preset = settings.preset;
+        resolved.bitrateKbps = std::max(1, settings.bitrateKbps);
+        resolved.gopSize = settings.gopSize;
+        resolved.threadCount = settings.threadCount;
+
+        QStringList args{QStringLiteral("-c:v"), resolved.encoderName};
+        if (!resolved.pixelFormat.isEmpty()) {
+            args << QStringLiteral("-pix_fmt") << resolved.pixelFormat;
+        }
+        if (codec == QStringLiteral("h264") || codec == QStringLiteral("h265")) {
+            args << QStringLiteral("-preset") << resolved.preset
+                 << QStringLiteral("-profile:v") << resolved.profile;
+            if (resolved.gopSize > 0) {
+                args << QStringLiteral("-g") << QString::number(resolved.gopSize);
+            }
+            if (job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate) {
+                args << QStringLiteral("-b:v")
+                     << QString::number(static_cast<qint64>(resolved.bitrateKbps) * 1000);
+            } else {
+                args << QStringLiteral("-crf")
+                     << QString::number(std::clamp(job.crf, 0, 51));
+            }
+        } else if (codec == QStringLiteral("vp9")) {
+            args << QStringLiteral("-deadline") << QStringLiteral("good")
+                 << QStringLiteral("-cpu-used") << QStringLiteral("2");
+            if (resolved.gopSize > 0) {
+                args << QStringLiteral("-g") << QString::number(resolved.gopSize);
+            }
+            if (job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate) {
+                args << QStringLiteral("-b:v")
+                     << QString::number(static_cast<qint64>(resolved.bitrateKbps) * 1000);
+            } else {
+                args << QStringLiteral("-b:v") << QStringLiteral("0")
+                     << QStringLiteral("-crf")
+                     << QString::number(std::clamp(job.crf, 0, 51));
+            }
+        } else if (codec == QStringLiteral("prores")) {
+            args << QStringLiteral("-profile:v")
+                 << ffmpegPipeProresProfileFlag(resolved.profile);
+        } else if (codec == QStringLiteral("mjpeg") ||
+                   codec == QStringLiteral("dnxhd") ||
+                   codec == QStringLiteral("wmv2")) {
+            args << QStringLiteral("-b:v")
+                 << QString::number(static_cast<qint64>(resolved.bitrateKbps) * 1000);
+        } else if (codec == QStringLiteral("gif")) {
+            args << QStringLiteral("-filter_complex")
+                 << QStringLiteral("split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent=1[p];[s1][p]paletteuse=dither=sierra2_4a")
+                 << QStringLiteral("-loop") << QStringLiteral("0");
+        } else if (codec == QStringLiteral("apng")) {
+            args << QStringLiteral("-plays") << QStringLiteral("0");
+        } else if (codec == QStringLiteral("webp")) {
+            args << QStringLiteral("-loop") << QStringLiteral("0");
+        }
+        if (resolved.threadCount > 0) {
+            args << QStringLiteral("-threads")
+                 << QString::number(resolved.threadCount);
+        }
+
+        *options = std::move(resolved);
+        *formatArguments = std::move(args);
+        if (errorMessage) errorMessage->clear();
+        return true;
     }
 
     static ArtifactCore::FFmpegEncoderSettings buildGpuVideoSettings(const ArtifactRenderJob& job,

@@ -2,6 +2,7 @@ module;
 
 #include <QImage>
 #include <QString>
+#include <QStringList>
 
 #include <memory>
 
@@ -21,6 +22,16 @@ public:
     // Backends that own thread-affine Qt objects (for example QProcess) must
     // keep the default false so the caller stays on the consumer thread.
     virtual bool encodeOnWorkerThread() const { return false; }
+};
+
+struct SequenceVideoOutputOptions {
+    QString encoderName;
+    QString pixelFormat;
+    QString profile;
+    QString preset;
+    int bitrateKbps = 0;
+    int gopSize = 0;
+    int threadCount = 0;
 };
 
 QString normalizeVideoEncodeBackendName(const QString& backend);
@@ -49,6 +60,13 @@ ArtifactRenderJob::AlphaState effectiveAlphaStateForJob(const ArtifactRenderJob&
 QString ffmpegPixelFormatForJob(const ArtifactRenderJob& job);
 // True when the container/codec pair is capable of carrying an alpha channel.
 bool outputFormatCarriesAlpha(const ArtifactRenderJob& job);
+// Builds software FFmpeg output options for the external-renderer image-sequence
+// bridge from the same job defaults used by the regular Render Queue encoder.
+bool sequenceVideoOutputOptionsForJob(
+    const ArtifactRenderJob& job,
+    SequenceVideoOutputOptions* options,
+    QStringList* formatArguments,
+    QString* errorMessage);
 
 std::unique_ptr<IVideoEncodeBackend> createVideoEncodeBackend(
     const ArtifactRenderJob& job,

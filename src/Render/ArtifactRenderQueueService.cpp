@@ -35,6 +35,7 @@ module;
 #include <QRegularExpression>
 #include <QLoggingCategory>
 #include <QProcess>
+#include <QUuid>
 #include <QCoreApplication>
 #include <QTextStream>
 #include <opencv2/opencv.hpp>
@@ -1523,28 +1524,306 @@ namespace Artifact
         }
     }
 
-    // Appends _vNNN to the path until it does not collide. Mirrors the version walk in
-    // RenderMatrixDialog::outputPath, which the dialog shows in its preview but which
-    // never reached the job, so a second render silently overwrote the first.
-    static QString versionedOutputPath(const QString& outputPath)
+    struct OutputFramePatternMarker {
+        int position = -1;
+        int length = 0;
+    };
+
+    static OutputFramePatternMarker firstOutputFramePatternMarker(
+        const QString& fileName)
     {
-        const QString trimmed = outputPath.trimmed();
-        if (trimmed.isEmpty()) return trimmed;
-        const QFileInfo info(trimmed);
-        if (!info.exists()) return trimmed;
-        const QString base = info.completeBaseName();
-        const QString suffix = info.suffix();
-        const QDir dir = info.dir();
-        for (int version = 1; version < 10000; ++version) {
-            const QString candidateName = suffix.isEmpty()
-                ? QStringLiteral("%1_v%2").arg(base).arg(version, 3, 10, QLatin1Char('0'))
-                : QStringLiteral("%1_v%2.%3").arg(base).arg(version, 3, 10, QLatin1Char('0')).arg(suffix);
-            const QString candidate = dir.filePath(candidateName);
-            if (!QFileInfo::exists(candidate)) {
-                return candidate;
+        OutputFramePatternMarker marker;
+        const auto consider = [&marker](int position, int length) {
+            if (position >= 0 &&
+                (marker.position < 0 || position < marker.position)) {
+                marker = OutputFramePatternMarker{position, length};
+            }
+        };
+
+        const int bracketedHashPosition = fileName.indexOf(QStringLiteral("[####]"));
+        consider(bracketedHashPosition, bracketedHashPosition >= 0 ? 6 : 0);
+        const int hashPosition = fileName.indexOf(QStringLiteral("####"));
+        consider(hashPosition, hashPosition >= 0 ? 4 : 0);
+        const int wildcardPosition = fileName.indexOf(QLatin1Char('*'));
+        consider(wildcardPosition, wildcardPosition >= 0 ? 1 : 0);
+
+        static const QRegularExpression percentFrameToken(
+            QStringLiteral("%(?:0\\d+)?d"));
+        const auto percentMatch = percentFrameToken.match(fileName);
+        if (percentMatch.hasMatch()) {
+            consider(percentMatch.capturedStart(), percentMatch.capturedLength());
+        }
+        return marker;
+    }
+
+    static QString sequenceFramePath(const QString& outputPath,
+                                     int frameNumber,
+                                     int framePadding,
+                                     const QString& frameExtension)
+    {
+        const QFileInfo info(outputPath);
+        QString baseName = info.completeBaseName();
+        if (baseName.isEmpty()) baseName = QStringLiteral("render");
+        QString extension = frameExtension.trimmed();
+        if (extension.isEmpty()) extension = info.suffix();
+        const QString frame = QStringLiteral("%1")
+            .arg(frameNumber, std::clamp(framePadding, 1, 10), 10,
+                 QLatin1Char('0'));
+        const OutputFramePatternMarker marker =
+            firstOutputFramePatternMarker(baseName);
+        if (marker.position >= 0) {
+            baseName.replace(marker.position, marker.length, frame);
+        } else {
+            baseName += QLatin1Char('_') + frame;
+        }
+        const QString fileName = extension.isEmpty()
+            ? baseName
+            : baseName + QLatin1Char('.') + extension;
+        return info.dir().filePath(fileName);
+    }
+
+    static QString outputSequenceReservationKey(const QString& outputPath,
+                                                const QString& frameExtension)
+    {
+        const QFileInfo info(outputPath);
+        QString baseName = info.completeBaseName();
+        if (baseName.isEmpty()) baseName = QStringLiteral("render");
+        const OutputFramePatternMarker marker =
+            firstOutputFramePatternMarker(baseName);
+        if (marker.position >= 0) {
+            baseName.replace(marker.position, marker.length,
+                             QStringLiteral("<frame>"));
+        } else {
+            baseName += QStringLiteral("_<frame>");
+        }
+        const QString extension = frameExtension.trimmed().isEmpty()
+            ? info.suffix() : frameExtension.trimmed();
+        const QString fileName = extension.isEmpty()
+            ? baseName
+            : baseName + QLatin1Char('.') + extension;
+        QString key = QDir::cleanPath(info.dir().absoluteFilePath(fileName));
+#ifdef Q_OS_WIN
+        key = key.toCaseFolded();
+#endif
+        return key;
+    }
+
+    static bool outputPathExists(const QString& outputPath,
+                                 bool imageSequence,
+                                 const QString& frameExtension)
+    {
+        const QFileInfo info(outputPath);
+        if (!imageSequence) {
+            return info.exists();
+        }
+
+        const QString baseName = info.completeBaseName().isEmpty()
+            ? QStringLiteral("render") : info.completeBaseName();
+        const OutputFramePatternMarker marker =
+            firstOutputFramePatternMarker(baseName);
+        QString expression = QStringLiteral("^");
+        if (marker.position >= 0) {
+            expression += QRegularExpression::escape(baseName.left(marker.position));
+            expression += QStringLiteral("\\d+");
+            expression += QRegularExpression::escape(
+                baseName.mid(marker.position + marker.length));
+        } else {
+            expression += QRegularExpression::escape(baseName);
+            expression += QStringLiteral("_\\d+");
+        }
+        const QString extension = frameExtension.trimmed().isEmpty()
+            ? info.suffix() : frameExtension.trimmed();
+        if (!extension.isEmpty()) {
+            expression += QStringLiteral("\\.") +
+                          QRegularExpression::escape(extension);
+        }
+        expression += QLatin1Char('$');
+        QRegularExpression matcher(expression);
+#ifdef Q_OS_WIN
+        matcher.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
+#endif
+        const QDir directory = info.dir();
+        const QStringList entries = directory.entryList(
+            QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot);
+        for (const QString& entry : entries) {
+            if (matcher.match(entry).hasMatch()) {
+                return true;
             }
         }
-        return trimmed;
+        return false;
+    }
+
+    static QString outputPathReservationKey(const QString& outputPath)
+    {
+        if (outputPath.trimmed().isEmpty()) {
+            return {};
+        }
+        QString key = QDir::cleanPath(QFileInfo(outputPath).absoluteFilePath());
+#ifdef Q_OS_WIN
+        key = key.toCaseFolded();
+#endif
+        return key;
+    }
+
+    static bool isImageSequenceOutput(const ArtifactRenderJob& job)
+    {
+        return Artifact::isImageSequenceContainer(
+            Artifact::deriveContainerFromJob(job));
+    }
+
+    static QString outputSequenceExtension(const ArtifactRenderJob& job)
+    {
+        const QString format = job.outputFormat.trimmed().isEmpty()
+            ? Artifact::deriveContainerFromJob(job)
+            : job.outputFormat;
+        return Artifact::sequenceExtension(format, job.codec);
+    }
+
+    static QString outputPathReservationKey(const ArtifactRenderJob& job)
+    {
+        if (isImageSequenceOutput(job)) {
+            return outputSequenceReservationKey(job.outputPath,
+                                                outputSequenceExtension(job));
+        }
+        return outputPathReservationKey(job.outputPath);
+    }
+
+    static QString outputVersionBaseName(const QString& fileName,
+                                         int patternPosition = -1)
+    {
+        QString base = patternPosition >= 0
+            ? fileName.left(patternPosition)
+            : QFileInfo(fileName).completeBaseName();
+        if (patternPosition >= 0 && !base.isEmpty() &&
+            (base.endsWith(QLatin1Char('_')) || base.endsWith(QLatin1Char('-')) ||
+             base.endsWith(QLatin1Char('.')))) {
+            base.chop(1);
+        }
+        static const QRegularExpression versionSuffix(
+            QStringLiteral("_v(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+        const auto match = versionSuffix.match(base);
+        base = match.hasMatch() ? base.left(match.capturedStart()) : base;
+        return base.isEmpty() ? QStringLiteral("render") : base;
+    }
+
+    static int firstOutputVersion(const QString& fileName,
+                                  int patternPosition = -1)
+    {
+        QString base = patternPosition >= 0
+            ? fileName.left(patternPosition)
+            : QFileInfo(fileName).completeBaseName();
+        if (patternPosition >= 0 && !base.isEmpty() &&
+            (base.endsWith(QLatin1Char('_')) || base.endsWith(QLatin1Char('-')) ||
+             base.endsWith(QLatin1Char('.')))) {
+            base.chop(1);
+        }
+        static const QRegularExpression versionSuffix(
+            QStringLiteral("_v(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+        const auto match = versionSuffix.match(base);
+        if (!match.hasMatch()) {
+            return 1;
+        }
+        bool ok = false;
+        const int previous = match.captured(1).toInt(&ok);
+        return ok && previous < std::numeric_limits<int>::max()
+            ? std::max(1, previous + 1) : 1;
+    }
+
+    static QString versionedOutputCandidate(const QString& outputPath,
+                                            qint64 version,
+                                            bool imageSequence)
+    {
+        const QFileInfo info(outputPath);
+        const QString baseName = info.completeBaseName();
+        const OutputFramePatternMarker marker = imageSequence
+            ? firstOutputFramePatternMarker(baseName)
+            : OutputFramePatternMarker{};
+        const QString versionTag = QStringLiteral("_v%1")
+            .arg(version, 3, 10, QLatin1Char('0'));
+
+        if (marker.position >= 0) {
+            QString prefix = baseName.left(marker.position);
+            QString separator;
+            if (!prefix.isEmpty() &&
+                (prefix.endsWith(QLatin1Char('_')) ||
+                 prefix.endsWith(QLatin1Char('-')) ||
+                 prefix.endsWith(QLatin1Char('.')))) {
+                separator = prefix.right(1);
+                prefix.chop(1);
+            }
+            prefix = outputVersionBaseName(baseName, marker.position);
+            const QString extension = info.suffix().isEmpty()
+                ? QString() : QLatin1Char('.') + info.suffix();
+            return info.dir().filePath(prefix + versionTag + separator +
+                baseName.mid(marker.position) + extension);
+        }
+
+        const QString base = outputVersionBaseName(info.fileName());
+        const QString suffix = info.suffix();
+        const QString candidateName = suffix.isEmpty()
+            ? base + versionTag
+            : base + versionTag + QLatin1Char('.') + suffix;
+        return info.dir().filePath(candidateName);
+    }
+
+    // Resolve output collisions once, at the job-start boundary. Sequence paths
+    // are checked against their generated frame names before any frame is written.
+    static bool resolveOutputPath(const ArtifactRenderJob& job,
+                                  bool autoVersionOutput,
+                                  const QSet<QString>& reservedOutputs,
+                                  QString* resolvedPath,
+                                  QString* errorMessage)
+    {
+        if (!resolvedPath) {
+            if (errorMessage) *errorMessage = QStringLiteral("Output path result is unavailable.");
+            return false;
+        }
+        const QString requested = job.outputPath.trimmed();
+        if (requested.isEmpty()) {
+            *resolvedPath = requested;
+            return true;
+        }
+        if (!autoVersionOutput) {
+            *resolvedPath = requested;
+            return true;
+        }
+        const bool imageSequence = isImageSequenceOutput(job);
+        const QString frameExtension = outputSequenceExtension(job);
+        const QString requestedKey = imageSequence
+            ? outputSequenceReservationKey(requested, frameExtension)
+            : outputPathReservationKey(requested);
+        const bool collides = outputPathExists(requested, imageSequence,
+                                               frameExtension) ||
+            reservedOutputs.contains(requestedKey);
+        if (!collides) {
+            *resolvedPath = requested;
+            return true;
+        }
+
+        const QFileInfo info(requested);
+        const OutputFramePatternMarker marker = imageSequence
+            ? firstOutputFramePatternMarker(info.completeBaseName())
+            : OutputFramePatternMarker{};
+        const int firstVersion = firstOutputVersion(
+            imageSequence ? info.completeBaseName() : info.fileName(),
+            marker.position);
+        for (int attempt = 0; attempt < 100000; ++attempt) {
+            const qint64 version = static_cast<qint64>(firstVersion) + attempt;
+            const QString candidate = versionedOutputCandidate(
+                requested, version, imageSequence);
+            const QString candidateKey = imageSequence
+                ? outputSequenceReservationKey(candidate, frameExtension)
+                : outputPathReservationKey(candidate);
+            if (!outputPathExists(candidate, imageSequence, frameExtension) &&
+                !reservedOutputs.contains(candidateKey)) {
+                *resolvedPath = candidate;
+                return true;
+            }
+        }
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("Could not find an unused versioned output path.");
+        }
+        return false;
     }
 
     static void registerRenderQueueContextSnapshot(const ArtifactRenderJob& job,
@@ -1613,7 +1892,9 @@ namespace Artifact
                 if (isSequence) {
                     // シーケンスの場合、各フレームの存在をチェック
                     for (int f = startFrame; f < endFrame; ++f) {
-                        QString framePath = generateFramePath(outputPath, f, job.framePadding);
+                        QString framePath = generateFramePath(
+                            outputPath, f, job.framePadding,
+                            outputSequenceExtension(job));
                         if (!QFile::exists(framePath)) {
                             failedFrames.append(FailedFrameInfo{jobId, f, QStringLiteral("Frame not found"), QDateTime::currentMSecsSinceEpoch()});
                         } else if (QFileInfo(framePath).size() == 0) {
@@ -1652,23 +1933,12 @@ namespace Artifact
             }
             
         private:
-            QString generateFramePath(const QString& basePath, int frameNumber, int framePadding) {
-                QFileInfo fi(basePath);
-                QString dir = fi.path();
-                QString baseName = fi.completeBaseName();
-                        QString ext = fi.suffix();
-                        if (ext.isEmpty()) {
-                            ext = Artifact::sequenceExtension(QString(), QString());
-                        }
-                
-                // アンダースコア区切りのフレーム番号を想定 (e.g., render_0001.png)
-                QRegularExpression re("_(\\d+)$");
-                QRegularExpressionMatch match = re.match(baseName);
-                if (match.hasMatch()) {
-                    baseName = baseName.left(match.capturedStart());
-                }
-                
-                return QDir(dir).filePath(QString("%1_%2.%3").arg(baseName).arg(frameNumber, framePadding, 10, QChar('0')).arg(ext));
+            QString generateFramePath(const QString& basePath,
+                                      int frameNumber,
+                                      int framePadding,
+                                      const QString& frameExtension) {
+                return sequenceFramePath(basePath, frameNumber, framePadding,
+                                         frameExtension);
             }
         };
         void addJob(const ArtifactRenderJob& job) {
@@ -1730,47 +2000,32 @@ namespace Artifact
         }
 
         void startAllJobs() {
-            std::set<QString> reservedOutputs;
+            QSet<QString> reservedOutputs;
+            for (int i = 0; i < jobs.size(); ++i) {
+                if (jobs[i].status == ArtifactRenderJob::Status::Rendering) {
+                    const QString key = outputPathReservationKey(jobs[i]);
+                    if (!key.isEmpty()) reservedOutputs.insert(key);
+                }
+            }
             for (int i = 0; i < jobs.size(); ++i) {
                 if (jobs[i].status == ArtifactRenderJob::Status::Pending) {
-                    const QString output = jobs[i].outputPath.trimmed();
-                    const bool patternedOutput = output.contains('%')
-                        || output.contains('*') || output.contains(QStringLiteral("####"));
-                    if (jobs[i].autoVersionOutput && patternedOutput &&
-                        reservedOutputs.contains(output)) {
-                        int marker = output.indexOf('%');
-                        const int hashMarker = output.indexOf(QStringLiteral("####"));
-                        const int starMarker = output.indexOf('*');
-                        if (marker < 0 || (hashMarker >= 0 && hashMarker < marker)) marker = hashMarker;
-                        if (marker < 0 || (starMarker >= 0 && starMarker < marker)) marker = starMarker;
-                        const QString stem = output.left(std::max(0, marker));
-                        const QString pattern = output.mid(std::max(0, marker));
-                        int version = 1;
-                        QString versioned;
-                        do {
-                            versioned = QStringLiteral("%1_v%2%3").arg(stem).arg(version++).arg(pattern);
-                        } while (reservedOutputs.contains(versioned));
-                        jobs[i].outputPath = versioned;
+                    QString resolvedOutput;
+                    QString versionError;
+                    if (!resolveOutputPath(jobs[i],
+                                           jobs[i].autoVersionOutput,
+                                           reservedOutputs,
+                                           &resolvedOutput,
+                                           &versionError)) {
+                        markJobFailed(i, QStringLiteral("Output path versioning failed: %1")
+                                             .arg(versionError));
+                        continue;
+                    }
+                    if (resolvedOutput != jobs[i].outputPath.trimmed()) {
+                        jobs[i].outputPath = resolvedOutput;
                         if (jobUpdated) jobUpdated(i);
                     }
-                    if (jobs[i].autoVersionOutput && !patternedOutput &&
-                        (QFileInfo(output).isFile() || reservedOutputs.contains(output))) {
-                        const QFileInfo info(output);
-                        QString stem = info.path() + QLatin1Char('/') + info.completeBaseName();
-                        const QString suffix = info.suffix().isEmpty()
-                            ? QString() : QStringLiteral(".") + info.suffix();
-                        QRegularExpression versionPattern(QStringLiteral("_v(\\d+)$"));
-                        const auto match = versionPattern.match(stem);
-                        int version = match.hasMatch() ? match.captured(1).toInt() + 1 : 1;
-                        if (match.hasMatch()) stem = stem.left(match.capturedStart());
-                        QString versioned;
-                        do {
-                            versioned = QStringLiteral("%1_v%2%3").arg(stem).arg(version++).arg(suffix);
-                        } while (QFileInfo::exists(versioned) || reservedOutputs.contains(versioned));
-                        jobs[i].outputPath = versioned;
-                        if (jobUpdated) jobUpdated(i);
-                    }
-                    reservedOutputs.insert(jobs[i].outputPath.trimmed());
+                    const QString outputKey = outputPathReservationKey(jobs[i]);
+                    if (!outputKey.isEmpty()) reservedOutputs.insert(outputKey);
                     jobs[i].status = ArtifactRenderJob::Status::Rendering;
                     if (jobStatusChanged) jobStatusChanged(i, jobs[i].status);
                 }
@@ -2393,30 +2648,8 @@ namespace Artifact
                 || job.status == ArtifactRenderJob::Status::Failed
                 || job.status == ArtifactRenderJob::Status::Canceled);
             
-            // 既存ファイルの上書き防止のためのリネーム処理 (_v1, _v2 ...)
-            QFileInfo fi(job.outputPath);
-            if (fi.exists() && job.status == ArtifactRenderJob::Status::Completed) {
-                QString basePath = fi.path() + "/" + fi.completeBaseName();
-                QString ext = fi.suffix();
-                if (!ext.isEmpty()) ext = "." + ext;
-                
-                // すでに _v\d+ が付いている場合はそこからインクリメントを試みる
-                QRegularExpression re("_v(\\d+)$");
-                QRegularExpressionMatch match = re.match(basePath);
-                int version = 1;
-                if (match.hasMatch()) {
-                    version = match.captured(1).toInt() + 1;
-                    basePath = basePath.left(match.capturedStart());
-                }
-
-                QString newPath;
-                do {
-                    newPath = QString("%1_v%2%3").arg(basePath).arg(version).arg(ext);
-                    version++;
-                } while (QFile::exists(newPath));
-                job.outputPath = newPath;
-            }
-
+            // Keep the requested path here. The shared resolver applies the
+            // job's overwrite/version policy when the rerun actually starts.
             job.status = ArtifactRenderJob::Status::Pending;
             job.progress = 0;
             job.errorMessage.clear();
@@ -2509,6 +2742,298 @@ namespace Artifact
         QList<ArtifactRenderJob> jobs;
     };
 
+    namespace {
+        constexpr qsizetype kMaxCompletedHistoryEntries = 64;
+        constexpr qsizetype kMaxCompletedHistoryJobJsonBytes = 262144;
+        constexpr qsizetype kMaxCompletedHistoryRecordJsonBytes = 589824;
+
+        QJsonObject renderQueueJobToJson(const ArtifactRenderJob& job) {
+            const auto idsToJson = [](const QList<ArtifactCore::LayerID>& ids) {
+                QJsonArray result;
+                for (const auto& id : ids) result.append(id.toString());
+                return result;
+            };
+            const auto filterToInt = [](ArtifactRenderJob::LayerFilterMode mode) {
+                return static_cast<int>(mode);
+            };
+
+            QJsonObject obj;
+            obj["compositionId"] = job.compositionId.toString();
+            obj["compositionName"] = job.compositionName;
+            obj["jobName"] = job.jobName;
+            obj["priority"] = job.priority;
+            obj["jobTimeoutMs"] = job.jobTimeoutMs;
+            obj["frameTimeoutMs"] = job.frameTimeoutMs;
+            obj["dependsOn"] = QJsonArray::fromStringList(job.dependsOn);
+            obj["workerPool"] = job.workerPool;
+            obj["workerRequirements"] = job.workerRequirements;
+            obj["status"] = static_cast<int>(job.status);
+            obj["progress"] = job.progress;
+            obj["errorMessage"] = job.errorMessage;
+            obj["outputPath"] = job.outputPath;
+            obj["outputFormat"] = job.outputFormat;
+            obj["codec"] = job.codec;
+            obj["codecProfile"] = job.codecProfile;
+            obj["encoderBackend"] = job.encoderBackend;
+            obj["renderBackend"] = job.renderBackend;
+            obj["integratedRenderEnabled"] = job.integratedRenderEnabled;
+            obj["multiChannelExportEnabled"] = job.multiChannelExportEnabled;
+            obj["deepExportEnabled"] = job.deepExportEnabled;
+            obj["autoVersionOutput"] = job.autoVersionOutput;
+            obj["multiChannelExportChannels"] = QJsonArray::fromStringList(
+                sanitizeMultiChannelExportChannelKeys(job.multiChannelExportChannels));
+            obj["framePadding"] = job.framePadding;
+            obj["audioSourcePath"] = job.audioSourcePath;
+            obj["audioCodec"] = job.audioCodec;
+            obj["audioBitrateKbps"] = job.audioBitrateKbps;
+            obj["audioChannelMode"] = job.audioChannelMode;
+            obj["audioSampleRate"] = job.audioSampleRate;
+            obj["resolutionWidth"] = job.resolutionWidth;
+            obj["resolutionHeight"] = job.resolutionHeight;
+            obj["frameRate"] = job.frameRate;
+            obj["startTimeCodeFrame"] = static_cast<qint64>(job.startTimeCodeFrame);
+            obj["dropFrame"] = job.dropFrame;
+            obj["bitDepth"] = job.bitDepth;
+            obj["exrCompression"] = job.exrCompression;
+            obj["alphaState"] = Artifact::alphaStateName(job.alphaState);
+            obj["bitrate"] = job.bitrate;
+            obj["rateControlMode"] = job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate
+                ? QStringLiteral("bitrate") : QStringLiteral("crf");
+            obj["crf"] = job.crf;
+            obj["startFrame"] = job.startFrame;
+            obj["endFrame"] = job.endFrame;
+            obj["frameRangeMode"] = static_cast<int>(job.frameRangeMode);
+
+            QJsonArray selectedRanges;
+            for (const auto& range : job.selectedFrameRanges) {
+                QJsonObject rangeObject;
+                rangeObject["start"] = range.first;
+                rangeObject["end"] = range.second;
+                selectedRanges.append(rangeObject);
+            }
+            obj["selectedFrameRanges"] = selectedRanges;
+            obj["regionMode"] = static_cast<int>(job.regionMode);
+            obj["cropX"] = job.cropX;
+            obj["cropY"] = job.cropY;
+            obj["cropW"] = job.cropW;
+            obj["cropH"] = job.cropH;
+            obj["layerFilterMode"] = filterToInt(job.layerFilterMode);
+            obj["layerWhitelist"] = idsToJson(job.layerWhitelist);
+            obj["layerBlacklist"] = idsToJson(job.layerBlacklist);
+            obj["excludeGuideLayers"] = job.excludeGuideLayers;
+            obj["excludeAdjustmentLayers"] = job.excludeAdjustmentLayers;
+            obj["splitPasses"] = job.splitPasses;
+            obj["resolutionPreset"] = static_cast<int>(job.resolutionPreset);
+
+            QJsonArray passArray;
+            for (const auto& pass : job.renderPasses) {
+                QJsonObject passObject;
+                passObject["name"] = pass.name;
+                passObject["layerFilter"] = filterToInt(pass.layerFilter);
+                passObject["layerIds"] = idsToJson(pass.layerIds);
+                passObject["enabled"] = pass.enabled;
+                passObject["overrideChannels"] = pass.overrideChannels;
+                passObject["channels"] = QJsonArray::fromStringList(pass.channels);
+                passObject["overrideDeepExport"] = pass.overrideDeepExport;
+                passObject["deepExport"] = pass.deepExport;
+                passArray.append(passObject);
+            }
+            obj["renderPasses"] = passArray;
+            obj["overlayOffsetX"] = static_cast<double>(job.overlayOffsetX);
+            obj["overlayOffsetY"] = static_cast<double>(job.overlayOffsetY);
+            obj["overlayScale"] = static_cast<double>(job.overlayScale);
+            obj["overlayRotationDeg"] = static_cast<double>(job.overlayRotationDeg);
+            return obj;
+        }
+
+        ArtifactRenderJob renderQueueJobFromJson(const QJsonObject& obj) {
+            const auto intToFrameRange = [](int value) {
+                return value >= 0 && value <= static_cast<int>(ArtifactRenderJob::FrameRangeMode::SingleFrame)
+                    ? static_cast<ArtifactRenderJob::FrameRangeMode>(value)
+                    : ArtifactRenderJob::FrameRangeMode::Composition;
+            };
+            const auto intToRegion = [](int value) {
+                return value >= 0 && value <= static_cast<int>(ArtifactRenderJob::RegionMode::CustomCrop)
+                    ? static_cast<ArtifactRenderJob::RegionMode>(value)
+                    : ArtifactRenderJob::RegionMode::Full;
+            };
+            const auto intToFilter = [](int value) {
+                return value >= 0 && value <= static_cast<int>(ArtifactRenderJob::LayerFilterMode::Custom)
+                    ? static_cast<ArtifactRenderJob::LayerFilterMode>(value)
+                    : ArtifactRenderJob::LayerFilterMode::All;
+            };
+            const auto intToResolution = [](int value) {
+                return value >= 0 && value <= static_cast<int>(ArtifactRenderJob::ResolutionPreset::Quarter)
+                    ? static_cast<ArtifactRenderJob::ResolutionPreset>(value)
+                    : ArtifactRenderJob::ResolutionPreset::Composition;
+            };
+            const auto jsonToIds = [](const QJsonArray& values) {
+                QList<ArtifactCore::LayerID> result;
+                constexpr qsizetype kMaxLayerIds = 10000;
+                for (const auto& value : values) {
+                    if (result.size() >= kMaxLayerIds) break;
+                    if (!value.isString()) continue;
+                    const QString id = value.toString().trimmed();
+                    if (!id.isEmpty() && id.size() <= 1024) {
+                        result.append(ArtifactCore::LayerID(id));
+                    }
+                }
+                return result;
+            };
+
+            ArtifactRenderJob job;
+            job.compositionId = ArtifactCore::CompositionID(obj["compositionId"].toString());
+            job.compositionName = obj["compositionName"].toString().trimmed();
+            job.jobName = obj["jobName"].toString().trimmed();
+            job.priority = std::clamp(obj["priority"].toInt(0), -1000, 1000);
+            job.jobTimeoutMs = std::clamp(obj["jobTimeoutMs"].toInt(0), 0, 7 * 24 * 60 * 60 * 1000);
+            job.frameTimeoutMs = std::clamp(obj["frameTimeoutMs"].toInt(0), 0, 24 * 60 * 60 * 1000);
+            for (const auto& dependency : obj["dependsOn"].toArray()) {
+                if (job.dependsOn.size() >= 64) break;
+                const QString name = dependency.toString().trimmed();
+                if (!name.isEmpty() && name != job.jobName) {
+                    job.dependsOn.append(name.left(256));
+                }
+            }
+            job.workerPool = obj["workerPool"].toString().trimmed().left(128);
+            job.workerRequirements = obj["workerRequirements"].toObject();
+            const int savedStatus = obj["status"].toInt(static_cast<int>(ArtifactRenderJob::Status::Pending));
+            if (savedStatus == static_cast<int>(ArtifactRenderJob::Status::Completed)
+                || savedStatus == static_cast<int>(ArtifactRenderJob::Status::Failed)
+                || savedStatus == static_cast<int>(ArtifactRenderJob::Status::Canceled)) {
+                job.status = static_cast<ArtifactRenderJob::Status>(savedStatus);
+            }
+            job.progress = std::clamp(obj["progress"].toInt(0), 0, 100);
+            job.errorMessage = obj["errorMessage"].toString().left(4096);
+            job.outputPath = obj["outputPath"].toString().trimmed();
+            job.outputFormat = obj["outputFormat"].toString().trimmed();
+            job.codec = obj["codec"].toString().trimmed();
+            job.codecProfile = obj["codecProfile"].toString().trimmed();
+            job.encoderBackend = obj["encoderBackend"].toString("auto").trimmed();
+            const QString savedRenderBackend = obj["renderBackend"].toString("auto");
+            job.renderBackend = savedRenderBackend.trimmed().compare(
+                QStringLiteral("external-cycles"), Qt::CaseInsensitive) == 0
+                ? QStringLiteral("external-cycles")
+                : normalizeRenderBackend(savedRenderBackend);
+            job.integratedRenderEnabled = obj["integratedRenderEnabled"].toBool(false);
+            job.multiChannelExportEnabled = obj["multiChannelExportEnabled"].toBool(false);
+            job.deepExportEnabled = obj["deepExportEnabled"].toBool(false);
+            job.autoVersionOutput = obj["autoVersionOutput"].toBool(true);
+            if (job.deepExportEnabled) job.multiChannelExportEnabled = true;
+            qsizetype channelCount = 0;
+            for (const auto& value : obj["multiChannelExportChannels"].toArray()) {
+                if (channelCount++ >= 128) break;
+                job.multiChannelExportChannels.push_back(value.toString());
+            }
+            if (job.multiChannelExportEnabled) {
+                job.multiChannelExportChannels = sanitizeMultiChannelExportChannelKeys(
+                    job.multiChannelExportChannels);
+            }
+            job.framePadding = obj["framePadding"].toInt(4);
+            job.audioSourcePath = obj["audioSourcePath"].toString().trimmed();
+            job.audioCodec = obj["audioCodec"].toString("aac").trimmed();
+            job.audioBitrateKbps = std::clamp(obj["audioBitrateKbps"].toInt(128), 0, 1000000);
+            job.audioChannelMode = obj["audioChannelMode"].toString("stereo").trimmed();
+            job.audioSampleRate = obj["audioSampleRate"].toInt(48000);
+            if (job.audioChannelMode != QStringLiteral("source")
+                && job.audioChannelMode != QStringLiteral("mono")
+                && job.audioChannelMode != QStringLiteral("stereo")
+                && job.audioChannelMode != QStringLiteral("5.1")
+                && job.audioChannelMode != QStringLiteral("7.1")) {
+                job.audioChannelMode = QStringLiteral("stereo");
+            }
+            if (job.audioSampleRate != 0 && job.audioSampleRate != 48000
+                && job.audioSampleRate != 96000) {
+                job.audioSampleRate = 48000;
+            }
+            job.resolutionWidth = std::clamp(obj["resolutionWidth"].toInt(1920), 1, 16384);
+            job.resolutionHeight = std::clamp(obj["resolutionHeight"].toInt(1080), 1, 16384);
+            const double frameRate = obj["frameRate"].toDouble(30.0);
+            job.frameRate = std::isfinite(frameRate) ? std::clamp(frameRate, 0.001, 240.0) : 30.0;
+            job.startTimeCodeFrame = obj.contains("startTimeCodeFrame")
+                ? static_cast<long long>(obj["startTimeCodeFrame"].toVariant().toLongLong())
+                : -1;
+            job.dropFrame = obj["dropFrame"].toBool(false);
+            job.bitDepth = obj["bitDepth"].toInt(8);
+            job.exrCompression = obj["exrCompression"].toString(QStringLiteral("zip"));
+            bool alphaStateKnown = false;
+            job.alphaState = Artifact::alphaStateFromName(
+                obj["alphaState"].toString(QStringLiteral("auto")), &alphaStateKnown);
+            if (!alphaStateKnown) job.alphaState = ArtifactRenderJob::AlphaState::Auto;
+            job.bitrate = std::clamp(obj["bitrate"].toInt(8000), 0, 1000000);
+            job.rateControlMode =
+                obj["rateControlMode"].toString(QStringLiteral("crf")).compare(
+                    QStringLiteral("bitrate"), Qt::CaseInsensitive) == 0
+                    ? ArtifactRenderJob::RateControlMode::Bitrate
+                    : ArtifactRenderJob::RateControlMode::Crf;
+            job.crf = std::clamp(obj["crf"].toInt(18), 0, 51);
+            job.startFrame = std::max(0, obj["startFrame"].toInt(0));
+            job.endFrame = std::max(job.startFrame, obj["endFrame"].toInt(100));
+            job.frameRangeMode = intToFrameRange(obj["frameRangeMode"].toInt(0));
+            qsizetype rangeCount = 0;
+            for (const auto& rangeValue : obj["selectedFrameRanges"].toArray()) {
+                if (rangeCount++ >= 10000) break;
+                if (!rangeValue.isObject()) continue;
+                const auto rangeObject = rangeValue.toObject();
+                const int start = rangeObject["start"].toInt(-1);
+                const int end = rangeObject["end"].toInt(-1);
+                if (start >= 0 && end > start) job.selectedFrameRanges.append(qMakePair(start, end));
+            }
+            job.regionMode = intToRegion(obj["regionMode"].toInt(0));
+            job.cropX = obj["cropX"].toInt(0);
+            job.cropY = obj["cropY"].toInt(0);
+            job.cropW = std::max(0, obj["cropW"].toInt(0));
+            job.cropH = std::max(0, obj["cropH"].toInt(0));
+            job.layerFilterMode = intToFilter(obj["layerFilterMode"].toInt(0));
+            job.layerWhitelist = jsonToIds(obj["layerWhitelist"].toArray());
+            job.layerBlacklist = jsonToIds(obj["layerBlacklist"].toArray());
+            job.excludeGuideLayers = obj["excludeGuideLayers"].toBool(false);
+            job.excludeAdjustmentLayers = obj["excludeAdjustmentLayers"].toBool(false);
+            job.splitPasses = obj["splitPasses"].toBool(false);
+            job.resolutionPreset = intToResolution(obj["resolutionPreset"].toInt(1));
+            qsizetype passCount = 0;
+            for (const auto& passValue : obj["renderPasses"].toArray()) {
+                if (passCount++ >= 256) break;
+                if (!passValue.isObject()) continue;
+                const auto passObject = passValue.toObject();
+                ArtifactRenderJob::RenderPassConfig pass;
+                pass.name = passObject["name"].toString();
+                pass.layerFilter = intToFilter(passObject["layerFilter"].toInt(0));
+                pass.layerIds = jsonToIds(passObject["layerIds"].toArray());
+                pass.enabled = passObject["enabled"].toBool(true);
+                pass.overrideChannels = passObject["overrideChannels"].toBool(false);
+                qsizetype passChannelCount = 0;
+                for (const auto& channelValue : passObject["channels"].toArray()) {
+                    if (passChannelCount++ >= 128) break;
+                    pass.channels.append(channelValue.toString());
+                }
+                pass.overrideDeepExport = passObject["overrideDeepExport"].toBool(false);
+                pass.deepExport = passObject["deepExport"].toBool(false);
+                job.renderPasses.append(pass);
+            }
+            const double overlayOffsetX = obj["overlayOffsetX"].toDouble(0.0);
+            const double overlayOffsetY = obj["overlayOffsetY"].toDouble(0.0);
+            const double overlayScale = obj["overlayScale"].toDouble(1.0);
+            const double overlayRotation = obj["overlayRotationDeg"].toDouble(0.0);
+            job.overlayOffsetX = std::isfinite(overlayOffsetX)
+                ? std::clamp(static_cast<float>(overlayOffsetX), -100000.0f, 100000.0f) : 0.0f;
+            job.overlayOffsetY = std::isfinite(overlayOffsetY)
+                ? std::clamp(static_cast<float>(overlayOffsetY), -100000.0f, 100000.0f) : 0.0f;
+            job.overlayScale = std::isfinite(overlayScale)
+                ? std::clamp(static_cast<float>(overlayScale), 0.001f, 1000.0f) : 1.0f;
+            job.overlayRotationDeg = std::isfinite(overlayRotation)
+                ? std::clamp(static_cast<float>(overlayRotation), -360000.0f, 360000.0f) : 0.0f;
+            return job;
+        }
+
+        bool isValidCompletedHistoryJobJson(const QJsonObject& jobJson) {
+            return jobJson.value(QStringLiteral("compositionId")).isString()
+                && jobJson.value(QStringLiteral("outputPath")).isString()
+                && jobJson.value(QStringLiteral("outputFormat")).isString()
+                && jobJson.value(QStringLiteral("codec")).isString();
+        }
+    }
+
     class ArtifactRenderQueueService::Impl {
     public:
         Impl() {
@@ -2571,8 +3096,13 @@ namespace Artifact
             }
         }
 
+        struct CompletedHistoryEntry {
+            ArtifactRenderJob job;
+            QJsonObject jobJson;
+        };
+
         ArtifactRenderQueueManager queueManager;
-        QList<ArtifactRenderJob> completedHistory;
+        QList<CompletedHistoryEntry> completedHistory;
         void expandEnabledRenderPasses();
         void expandSelectedFrameRanges();
         std::mutex queueMutex;
@@ -4069,76 +4599,35 @@ namespace Artifact
                     .arg(std::clamp(job.framePadding, 1, 10)));
             
             QStringList args;
-            args << QStringLiteral("-y")
+            args << QStringLiteral("-n")
                  << QStringLiteral("-framerate") << fpsStr
                  << QStringLiteral("-i") << inputPattern;
 
-            const QString format = Artifact::deriveContainerFromJob(job);
-            // The fallback encoder chooses its codec from the container rather
-            // than from job.codec, so mirror that choice before resolving the
-            // alpha-aware pixel format.
-            ArtifactRenderJob encodeJob = job;
-            if (format == QStringLiteral("mp4") || format == QStringLiteral("mov") || format == QStringLiteral("mkv")) {
-                encodeJob.codec = QStringLiteral("h264");
-                args << QStringLiteral("-c:v") << QStringLiteral("libx264")
-                     << QStringLiteral("-pix_fmt") << ffmpegPixelFormatForJob(encodeJob);
-            } else if (format == QStringLiteral("webm")) {
-                encodeJob.codec = QStringLiteral("vp9");
-                args << QStringLiteral("-c:v") << QStringLiteral("libvpx-vp9")
-                     << QStringLiteral("-pix_fmt") << ffmpegPixelFormatForJob(encodeJob);
-            } else if (format == QStringLiteral("gif")) {
-                // GIF is palette based. Generate the palette from the complete
-                // sequence before paletteuse so gradients do not collapse to
-                // the first frame's colors.
-                args << QStringLiteral("-vf")
-                     << QStringLiteral("split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent=1[p];[s1][p]paletteuse=dither=sierra2_4a")
-                     << QStringLiteral("-c:v") << QStringLiteral("gif")
-                     << QStringLiteral("-loop") << QStringLiteral("0");
-            } else if (format == QStringLiteral("apng")) {
-                args << QStringLiteral("-c:v") << QStringLiteral("apng")
-                     << QStringLiteral("-plays") << QStringLiteral("0");
-            } else if (format == QStringLiteral("webp")) {
-                args << QStringLiteral("-c:v") << QStringLiteral("libwebp_anim")
-                     << QStringLiteral("-loop") << QStringLiteral("0")
-                     << QStringLiteral("-pix_fmt") << QStringLiteral("yuva420p");
-            } else {
-                encodeJob.codec = QStringLiteral("h264");
-                args << QStringLiteral("-c:v") << QStringLiteral("libx264")
-                     << QStringLiteral("-pix_fmt") << ffmpegPixelFormatForJob(encodeJob);
+            SequenceVideoOutputOptions outputOptions;
+            QStringList outputArguments;
+            if (!sequenceVideoOutputOptionsForJob(
+                    job, &outputOptions, &outputArguments, failureReason)) {
+                return false;
             }
 
-            // Honour the job's video bit allocation. The codec itself stays tied
-            // to the container above because this fallback path can only use the
-            // built-in FFmpeg encoders; selecting an unsupported codec here
-            // would silently produce an unplayable deliverable.
-            // gif/apng/webp are palette/lossless formats: neither knob applies.
-            const bool rateControlled = format != QStringLiteral("gif")
-                && format != QStringLiteral("apng")
-                && format != QStringLiteral("webp");
-            if (rateControlled) {
-                const bool bitrateMode =
-                    job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate;
-                if (bitrateMode) {
-                    if (job.bitrate > 0) {
-                        args << QStringLiteral("-b:v")
-                             << QString::number(job.bitrate) + QStringLiteral("k");
-                    }
-                } else {
-                    // libvpx only enters constant-quality mode when the target
-                    // bitrate is explicitly zeroed; libx264 ignores -b:v with -crf.
-                    if (encodeJob.codec == QStringLiteral("vp9")) {
-                        args << QStringLiteral("-b:v") << QStringLiteral("0");
-                    }
-                    args << QStringLiteral("-crf") << QString::number(std::clamp(job.crf, 0, 51));
-                }
+            const QFileInfo destinationInfo(finalOutputPath);
+            const QString outputSuffix = destinationInfo.suffix();
+            QString temporaryFileName = destinationInfo.completeBaseName() +
+                QStringLiteral(".partial-") +
+                QUuid::createUuid().toString(QUuid::WithoutBraces);
+            if (!outputSuffix.isEmpty()) {
+                temporaryFileName += QLatin1Char('.') + outputSuffix;
             }
-
-            args << finalOutputPath;
+            const QString temporaryOutputPath =
+                destinationInfo.dir().filePath(temporaryFileName);
+            args.append(outputArguments);
+            args << temporaryOutputPath;
 
             QProcess process;
             process.setProcessChannelMode(QProcess::MergedChannels);
             process.start(ffmpegPath, args);
             if (!process.waitForStarted(5000)) {
+                QFile::remove(temporaryOutputPath);
                 if (failureReason) {
                     *failureReason = QStringLiteral("Failed to start FFmpeg for video encoding.");
                 }
@@ -4147,6 +4636,8 @@ namespace Artifact
 
             if (!process.waitForFinished(-1)) {
                 process.kill();
+                process.waitForFinished(5000);
+                QFile::remove(temporaryOutputPath);
                 if (failureReason) {
                     *failureReason = QStringLiteral("FFmpeg encoding timed out or was interrupted.");
                 }
@@ -4154,10 +4645,74 @@ namespace Artifact
             }
 
             if (process.exitCode() != 0) {
+                QFile::remove(temporaryOutputPath);
                 if (failureReason) {
                     *failureReason = QStringLiteral("FFmpeg encoding failed: %1").arg(QString::fromUtf8(process.readAllStandardOutput()).trimmed());
                 }
                 return false;
+            }
+
+            const QFileInfo temporaryInfo(temporaryOutputPath);
+            if (!temporaryInfo.isFile() || temporaryInfo.size() <= 0) {
+                QFile::remove(temporaryOutputPath);
+                if (failureReason) {
+                    *failureReason = QStringLiteral(
+                        "FFmpeg reported success without producing a non-empty video file.");
+                }
+                return false;
+            }
+
+            QString backupOutputPath;
+            if (QFileInfo::exists(finalOutputPath)) {
+                if (job.autoVersionOutput) {
+                    QFile::remove(temporaryOutputPath);
+                    if (failureReason) {
+                        *failureReason = QStringLiteral(
+                            "The output path became occupied while encoding; the existing file was preserved.");
+                    }
+                    return false;
+                }
+                if (!QFileInfo(finalOutputPath).isFile()) {
+                    QFile::remove(temporaryOutputPath);
+                    if (failureReason) {
+                        *failureReason = QStringLiteral(
+                            "The output path exists but is not a regular file.");
+                    }
+                    return false;
+                }
+                backupOutputPath = finalOutputPath + QStringLiteral(".backup-") +
+                    QUuid::createUuid().toString(QUuid::WithoutBraces);
+                QFile existingOutput(finalOutputPath);
+                if (!existingOutput.rename(backupOutputPath)) {
+                    QFile::remove(temporaryOutputPath);
+                    if (failureReason) {
+                        *failureReason = QStringLiteral(
+                            "Could not preserve the existing output before replacement.");
+                    }
+                    return false;
+                }
+            }
+
+            QFile temporaryOutput(temporaryOutputPath);
+            if (!temporaryOutput.rename(finalOutputPath)) {
+                QString restoreFailure;
+                if (!backupOutputPath.isEmpty()) {
+                    QFile backupOutput(backupOutputPath);
+                    if (!backupOutput.rename(finalOutputPath)) {
+                        restoreFailure = QStringLiteral(
+                            " The previous output remains at %1.").arg(backupOutputPath);
+                    }
+                }
+                QFile::remove(temporaryOutputPath);
+                if (failureReason) {
+                    *failureReason = QStringLiteral(
+                        "Could not move the completed encode to its output path.%1")
+                        .arg(restoreFailure);
+                }
+                return false;
+            }
+            if (!backupOutputPath.isEmpty()) {
+                QFile::remove(backupOutputPath);
             }
 
             return true;
@@ -4281,11 +4836,10 @@ namespace Artifact
 
             
             if (!isImageSequence) {
-                // Video output writes straight to the final path, so the version walk
-                // has to happen here or a re-render truncates the previous deliverable.
-                const QString videoTarget = job.autoVersionOutput
-                    ? versionedOutputPath(job.outputPath)
-                    : job.outputPath.trimmed();
+                // All queue start paths resolve the destination before rendering.
+                // Keep that path stable here; re-versioning after the external
+                // render would make the recorded job path disagree with its output.
+                const QString videoTarget = job.outputPath.trimmed();
                 if (!encodeSequenceToVideo(job, tempSequenceDir, videoTarget, failureReason)) {
                     QDir(tempSequenceDir).removeRecursively();
                     return false;
@@ -5579,12 +6133,89 @@ namespace Artifact
         }
 
         void handleJobStatusChanged(int index, ArtifactRenderJob::Status status) {
+            if (status == ArtifactRenderJob::Status::Completed &&
+                !loadingPersistentQueue_) {
+                archiveCompletedJob(index);
+                persistCompletedHistoryState();
+            }
             publishServiceEvent(RenderQueueServiceChangedEvent{
                 RenderQueueServiceChangeKind::JobStatusChanged, index,
                 static_cast<int>(status)});
             if (jobStatusChangedForUi) jobStatusChangedForUi(index, static_cast<int>(status));
             if (jobStatusChanged) jobStatusChanged(index, status);
             persistQueueState();
+        }
+
+        void archiveCompletedJob(int index) {
+            if (!owner_ || index < 0 || index >= queueManager.jobCount()) return;
+            ArtifactRenderJob job = queueManager.getJob(index);
+            if (job.status != ArtifactRenderJob::Status::Completed) return;
+
+            QJsonObject jobJson = renderQueueJobToJson(job);
+            jobJson["status"] = static_cast<int>(ArtifactRenderJob::Status::Completed);
+            jobJson["progress"] = 100;
+            jobJson["errorMessage"] = QString();
+            if (QJsonDocument(jobJson).toJson(QJsonDocument::Compact).size() >
+                kMaxCompletedHistoryJobJsonBytes) {
+                jobJson = {};
+            }
+
+            completedHistory.append(CompletedHistoryEntry{job, jobJson});
+            while (completedHistory.size() > kMaxCompletedHistoryEntries) {
+                completedHistory.removeFirst();
+            }
+            markCompletedHistoryChanged();
+        }
+
+        void markCompletedHistoryChanged() {
+            completedHistoryRevision_ = completedHistoryRevision_ <
+                    std::numeric_limits<qint64>::max()
+                ? completedHistoryRevision_ + 1
+                : 1;
+        }
+
+        QJsonArray completedHistoryJson(bool includeJobJson) const {
+            QJsonArray result;
+            for (const auto& entry : completedHistory) {
+                const auto& job = entry.job;
+                QJsonObject item{
+                    {QStringLiteral("compositionId"), job.compositionId.toString()},
+                    {QStringLiteral("jobName"), job.jobName},
+                    {QStringLiteral("compositionName"), job.compositionName},
+                    {QStringLiteral("outputPath"), job.outputPath},
+                    {QStringLiteral("outputFormat"), job.outputFormat},
+                    {QStringLiteral("codec"), job.codec},
+                    {QStringLiteral("codecProfile"), job.codecProfile},
+                    {QStringLiteral("encoderBackend"), job.encoderBackend},
+                    {QStringLiteral("bitrate"), job.bitrate},
+                    {QStringLiteral("rateControlMode"), job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate
+                        ? QStringLiteral("bitrate") : QStringLiteral("crf")},
+                    {QStringLiteral("crf"), job.crf},
+                    {QStringLiteral("resolutionWidth"), job.resolutionWidth},
+                    {QStringLiteral("resolutionHeight"), job.resolutionHeight},
+                    {QStringLiteral("frameRate"), job.frameRate},
+                    {QStringLiteral("bitDepth"), job.bitDepth},
+                    {QStringLiteral("alphaState"), Artifact::alphaStateName(job.alphaState)},
+                    {QStringLiteral("framePadding"), job.framePadding},
+                    {QStringLiteral("audioCodec"), job.audioCodec},
+                    {QStringLiteral("audioBitrateKbps"), job.audioBitrateKbps},
+                    {QStringLiteral("audioChannelMode"), job.audioChannelMode},
+                    {QStringLiteral("audioSampleRate"), job.audioSampleRate},
+                    {QStringLiteral("multiChannelExportEnabled"), job.multiChannelExportEnabled},
+                    {QStringLiteral("deepExportEnabled"), job.deepExportEnabled},
+                    {QStringLiteral("autoVersionOutput"), job.autoVersionOutput},
+                    {QStringLiteral("startFrame"), job.startFrame},
+                    {QStringLiteral("endFrame"), job.endFrame},
+                    {QStringLiteral("progress"), job.progress},
+                    {QStringLiteral("errorMessage"), job.errorMessage}
+                };
+                if (includeJobJson && !entry.jobJson.isEmpty()) {
+                    item.insert(QStringLiteral("jobJsonVersion"), 1);
+                    item.insert(QStringLiteral("jobJson"), entry.jobJson);
+                }
+                result.append(item);
+            }
+            return result;
         }
 
         void handleJobProgressChanged(int index, int progress) {
@@ -5631,6 +6262,30 @@ namespace Artifact
             return QDir(base).filePath(QStringLiteral("render-queue.json"));
         }
 
+        QString persistentCompletedHistoryPath() const {
+            const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+            return QDir(base).filePath(QStringLiteral("render-queue-history.json"));
+        }
+
+        bool persistCompletedHistoryState() {
+            if (!owner_ || loadingPersistentQueue_) return false;
+            const QString path = persistentCompletedHistoryPath();
+            const QFileInfo info(path);
+            if (!QDir().mkpath(info.absolutePath())) return false;
+            QSaveFile file(path);
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+            const QJsonObject root{
+                {QStringLiteral("version"), 1},
+                {QStringLiteral("historyRevision"), completedHistoryRevision_},
+                {QStringLiteral("history"), completedHistoryJson(true)}
+            };
+            if (file.write(QJsonDocument(root).toJson(QJsonDocument::Indented)) < 0) {
+                file.cancelWriting();
+                return false;
+            }
+            return file.commit();
+        }
+
         void persistQueueState() {
             if (!owner_ || loadingPersistentQueue_) return;
             const QString path = persistentQueuePath();
@@ -5640,8 +6295,9 @@ namespace Artifact
             if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
             const QJsonObject root{
                 {QStringLiteral("version"), 1},
+                {QStringLiteral("historyRevision"), completedHistoryRevision_},
                 {QStringLiteral("jobs"), owner_->toJson()},
-                {QStringLiteral("history"), owner_->completedJobHistory()}
+                {QStringLiteral("history"), completedHistoryJson(false)}
             };
             file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
             file.commit();
@@ -5649,53 +6305,79 @@ namespace Artifact
 
         void restoreCompletedHistory(const QJsonArray& history) {
             completedHistory.clear();
-            for (const auto& value : history) {
+            const qsizetype firstHistoryIndex = std::max<qsizetype>(
+                0, history.size() - kMaxCompletedHistoryEntries);
+            for (qsizetype index = firstHistoryIndex; index < history.size(); ++index) {
+                const auto& value = history.at(index);
                 if (!value.isObject()) continue;
-                ArtifactRenderJob archived;
                 const QJsonObject item = value.toObject();
-                archived.compositionId = ArtifactCore::CompositionID(
-                    item.value(QStringLiteral("compositionId")).toString());
-                archived.jobName = item.value(QStringLiteral("jobName")).toString();
-                archived.compositionName = item.value(QStringLiteral("compositionName")).toString();
-                archived.outputPath = item.value(QStringLiteral("outputPath")).toString();
-                archived.outputFormat = item.value(QStringLiteral("outputFormat")).toString();
-                archived.codec = item.value(QStringLiteral("codec")).toString();
-                archived.codecProfile = item.value(QStringLiteral("codecProfile")).toString();
-                archived.encoderBackend = item.value(QStringLiteral("encoderBackend")).toString(QStringLiteral("auto"));
-                archived.bitrate = std::clamp(item.value(QStringLiteral("bitrate")).toInt(8000), 0, 1000000);
-                archived.rateControlMode =
-                    item.value(QStringLiteral("rateControlMode")).toString(QStringLiteral("crf")).compare(
-                        QStringLiteral("bitrate"), Qt::CaseInsensitive) == 0
-                        ? ArtifactRenderJob::RateControlMode::Bitrate
-                        : ArtifactRenderJob::RateControlMode::Crf;
-                archived.crf = std::clamp(item.value(QStringLiteral("crf")).toInt(18), 0, 51);
-                archived.resolutionWidth = std::clamp(item.value(QStringLiteral("resolutionWidth")).toInt(1920), 1, 16384);
-                archived.resolutionHeight = std::clamp(item.value(QStringLiteral("resolutionHeight")).toInt(1080), 1, 16384);
-                const double historyFps = item.value(QStringLiteral("frameRate")).toDouble(30.0);
-                archived.frameRate = std::isfinite(historyFps)
-                    ? std::clamp(historyFps, 0.001, 240.0) : 30.0;
-                archived.bitDepth = item.value(QStringLiteral("bitDepth")).toInt(8);
-                bool historyAlphaKnown = false;
-                archived.alphaState = Artifact::alphaStateFromName(
-                    item.value(QStringLiteral("alphaState")).toString(QStringLiteral("auto")),
-                    &historyAlphaKnown);
-                if (!historyAlphaKnown) {
-                    archived.alphaState = ArtifactRenderJob::AlphaState::Auto;
+                if (QJsonDocument(item).toJson(QJsonDocument::Compact).size() >
+                    kMaxCompletedHistoryRecordJsonBytes) {
+                    continue;
                 }
-                archived.framePadding = std::clamp(item.value(QStringLiteral("framePadding")).toInt(4), 1, 10);
-                archived.audioCodec = item.value(QStringLiteral("audioCodec")).toString(QStringLiteral("aac"));
-                archived.audioBitrateKbps = std::clamp(item.value(QStringLiteral("audioBitrateKbps")).toInt(128), 0, 1000000);
-                archived.audioChannelMode = item.value(QStringLiteral("audioChannelMode")).toString(QStringLiteral("stereo"));
-                archived.audioSampleRate = item.value(QStringLiteral("audioSampleRate")).toInt(48000);
-                archived.multiChannelExportEnabled = item.value(QStringLiteral("multiChannelExportEnabled")).toBool(false);
-                archived.deepExportEnabled = item.value(QStringLiteral("deepExportEnabled")).toBool(false);
-                archived.autoVersionOutput = item.value(QStringLiteral("autoVersionOutput")).toBool(true);
-                archived.startFrame = item.value(QStringLiteral("startFrame")).toInt(archived.startFrame);
-                archived.endFrame = item.value(QStringLiteral("endFrame")).toInt(archived.endFrame);
-                archived.errorMessage = item.value(QStringLiteral("errorMessage")).toString();
-                archived.progress = item.value(QStringLiteral("progress")).toInt(100);
+
+                ArtifactRenderJob archived;
+                QJsonObject jobJson;
+                const QJsonValue savedJobJson = item.value(QStringLiteral("jobJson"));
+                const bool hasValidJobJson =
+                    item.value(QStringLiteral("jobJsonVersion")).toInt(0) == 1 &&
+                    savedJobJson.isObject() &&
+                    isValidCompletedHistoryJobJson(savedJobJson.toObject()) &&
+                    QJsonDocument(savedJobJson.toObject())
+                            .toJson(QJsonDocument::Compact).size() <=
+                        kMaxCompletedHistoryJobJsonBytes;
+                if (hasValidJobJson) {
+                    jobJson = savedJobJson.toObject();
+                    archived = renderQueueJobFromJson(jobJson);
+                } else {
+                    // Older history records contain only these compatible fields.
+                    archived.compositionId = ArtifactCore::CompositionID(
+                        item.value(QStringLiteral("compositionId")).toString());
+                    archived.jobName = item.value(QStringLiteral("jobName")).toString();
+                    archived.compositionName = item.value(QStringLiteral("compositionName")).toString();
+                    archived.outputPath = item.value(QStringLiteral("outputPath")).toString();
+                    archived.outputFormat = item.value(QStringLiteral("outputFormat")).toString();
+                    archived.codec = item.value(QStringLiteral("codec")).toString();
+                    archived.codecProfile = item.value(QStringLiteral("codecProfile")).toString();
+                    archived.encoderBackend = item.value(QStringLiteral("encoderBackend")).toString(QStringLiteral("auto"));
+                    archived.bitrate = std::clamp(item.value(QStringLiteral("bitrate")).toInt(8000), 0, 1000000);
+                    archived.rateControlMode =
+                        item.value(QStringLiteral("rateControlMode")).toString(QStringLiteral("crf")).compare(
+                            QStringLiteral("bitrate"), Qt::CaseInsensitive) == 0
+                            ? ArtifactRenderJob::RateControlMode::Bitrate
+                            : ArtifactRenderJob::RateControlMode::Crf;
+                    archived.crf = std::clamp(item.value(QStringLiteral("crf")).toInt(18), 0, 51);
+                    archived.resolutionWidth = std::clamp(item.value(QStringLiteral("resolutionWidth")).toInt(1920), 1, 16384);
+                    archived.resolutionHeight = std::clamp(item.value(QStringLiteral("resolutionHeight")).toInt(1080), 1, 16384);
+                    const double historyFps = item.value(QStringLiteral("frameRate")).toDouble(30.0);
+                    archived.frameRate = std::isfinite(historyFps)
+                        ? std::clamp(historyFps, 0.001, 240.0) : 30.0;
+                    archived.bitDepth = item.value(QStringLiteral("bitDepth")).toInt(8);
+                    bool historyAlphaKnown = false;
+                    archived.alphaState = Artifact::alphaStateFromName(
+                        item.value(QStringLiteral("alphaState")).toString(QStringLiteral("auto")),
+                        &historyAlphaKnown);
+                    if (!historyAlphaKnown) {
+                        archived.alphaState = ArtifactRenderJob::AlphaState::Auto;
+                    }
+                    archived.framePadding = std::clamp(item.value(QStringLiteral("framePadding")).toInt(4), 1, 10);
+                    archived.audioCodec = item.value(QStringLiteral("audioCodec")).toString(QStringLiteral("aac"));
+                    archived.audioBitrateKbps = std::clamp(item.value(QStringLiteral("audioBitrateKbps")).toInt(128), 0, 1000000);
+                    archived.audioChannelMode = item.value(QStringLiteral("audioChannelMode")).toString(QStringLiteral("stereo"));
+                    archived.audioSampleRate = item.value(QStringLiteral("audioSampleRate")).toInt(48000);
+                    archived.multiChannelExportEnabled = item.value(QStringLiteral("multiChannelExportEnabled")).toBool(false);
+                    archived.deepExportEnabled = item.value(QStringLiteral("deepExportEnabled")).toBool(false);
+                    archived.autoVersionOutput = item.value(QStringLiteral("autoVersionOutput")).toBool(true);
+                    archived.startFrame = item.value(QStringLiteral("startFrame")).toInt(archived.startFrame);
+                    archived.endFrame = item.value(QStringLiteral("endFrame")).toInt(archived.endFrame);
+                    archived.errorMessage = item.value(QStringLiteral("errorMessage")).toString();
+                    archived.progress = item.value(QStringLiteral("progress")).toInt(100);
+                }
                 archived.status = ArtifactRenderJob::Status::Completed;
-                completedHistory.append(archived);
+                if (hasValidJobJson) {
+                    jobJson["status"] = static_cast<int>(ArtifactRenderJob::Status::Completed);
+                }
+                completedHistory.append(CompletedHistoryEntry{archived, jobJson});
             }
         }
 
@@ -5710,15 +6392,44 @@ namespace Artifact
             if (!jobs.isArray()) return;
             loadingPersistentQueue_ = true;
             owner_->fromJson(jobs.toArray());
-            const QJsonValue history = document.object().value(QStringLiteral("history"));
+            const QJsonObject queueRoot = document.object();
+            const QJsonValue history = queueRoot.value(QStringLiteral("history"));
             if (history.isArray()) {
                 restoreCompletedHistory(history.toArray());
             }
+            completedHistoryRevision_ = std::max<qint64>(
+                0, queueRoot.value(QStringLiteral("historyRevision")).toVariant().toLongLong());
+            bool historySidecarLoaded = false;
+            QFile historyFile(persistentCompletedHistoryPath());
+            if (historyFile.open(QIODevice::ReadOnly)) {
+                QJsonParseError historyParseError;
+                const QJsonDocument historyDocument = QJsonDocument::fromJson(
+                    historyFile.readAll(), &historyParseError);
+                if (historyParseError.error == QJsonParseError::NoError &&
+                    historyDocument.isObject()) {
+                    const QJsonObject historyRoot = historyDocument.object();
+                    const QJsonValue historyValue = historyRoot.value(QStringLiteral("history"));
+                    const qint64 sidecarRevision = std::max<qint64>(
+                        0, historyRoot.value(QStringLiteral("historyRevision"))
+                               .toVariant().toLongLong());
+                    if (historyRoot.value(QStringLiteral("version")).toInt(0) == 1 &&
+                        historyValue.isArray() &&
+                        sidecarRevision >= completedHistoryRevision_) {
+                        restoreCompletedHistory(historyValue.toArray());
+                        completedHistoryRevision_ = sidecarRevision;
+                        historySidecarLoaded = true;
+                    }
+                }
+            }
             loadingPersistentQueue_ = false;
+            if (!historySidecarLoaded && history.isArray()) {
+                persistCompletedHistoryState();
+            }
         }
 
         ArtifactRenderQueueService* owner_ = nullptr;
         bool loadingPersistentQueue_ = false;
+        qint64 completedHistoryRevision_ = 0;
         // シグナル
         std::function<void(int)> jobAdded;
         std::function<void(int)> jobRemoved;
@@ -6076,6 +6787,15 @@ namespace Artifact
 
         int started = 0;
         bool changed = false;
+        QSet<QString> reservedOutputPaths;
+        for (int candidate = 0;
+             candidate < impl_->queueManager.jobCount(); ++candidate) {
+            const auto queued = impl_->queueManager.getJob(candidate);
+            if (queued.status == ArtifactRenderJob::Status::Rendering) {
+                const QString key = outputPathReservationKey(queued);
+                if (!key.isEmpty()) reservedOutputPaths.insert(key);
+            }
+        }
         for (const int index : uniqueIndices) {
             const auto currentJob = impl_->queueManager.getJob(index);
             if (currentJob.status != ArtifactRenderJob::Status::Pending) {
@@ -6116,17 +6836,22 @@ namespace Artifact
                 continue;
             }
 
-            // Selective start bypasses the version walk in startAllJobs(); apply
-            // the same non-overwrite policy here so every start path agrees.
             const auto selectiveJob = impl_->queueManager.getJob(index);
-            if (selectiveJob.autoVersionOutput &&
-                !selectiveJob.outputPath.trimmed().isEmpty() &&
-                QFileInfo::exists(selectiveJob.outputPath.trimmed())) {
-                const QString versioned =
-                    versionedOutputPath(selectiveJob.outputPath);
-                if (versioned != selectiveJob.outputPath) {
-                    impl_->queueManager.setJobOutputPath(index, versioned);
-                }
+            QString resolvedOutput;
+            QString versionError;
+            if (!resolveOutputPath(selectiveJob,
+                                   selectiveJob.autoVersionOutput,
+                                   reservedOutputPaths,
+                                   &resolvedOutput,
+                                   &versionError)) {
+                impl_->queueManager.markJobFailed(
+                    index, QStringLiteral("Output path versioning failed: %1")
+                               .arg(versionError));
+                changed = true;
+                continue;
+            }
+            if (resolvedOutput != selectiveJob.outputPath.trimmed()) {
+                impl_->queueManager.setJobOutputPath(index, resolvedOutput);
             }
 
             const auto preflight = preflightRenderQueueAt(index);
@@ -6136,6 +6861,10 @@ namespace Artifact
                 continue;
             }
             impl_->queueManager.startRendering(index);
+            ArtifactRenderJob resolvedJob = selectiveJob;
+            resolvedJob.outputPath = resolvedOutput;
+            const QString outputKey = outputPathReservationKey(resolvedJob);
+            if (!outputKey.isEmpty()) reservedOutputPaths.insert(outputKey);
             impl_->selectiveJobIndices_.insert(index);
             ++started;
             changed = true;
@@ -6710,7 +7439,7 @@ namespace Artifact
                 return info.dir().filePath(fileName);
             };
 
-            std::set<QString> occupiedOutputPaths;
+            QSet<QString> occupiedOutputPaths;
             for (int i = 0; i < count; ++i) {
                 const ArtifactRenderJob existingJob = queueManager.getJob(i);
                 if (!existingJob.splitPasses || existingJob.renderPasses.isEmpty()) {
@@ -7148,7 +7877,7 @@ namespace Artifact
         // Warn when a depth that the chosen container cannot store was requested,
         // so the user is not surprised by an 8-bit file after asking for 32-bit.
         if (job.bitDepth != 8) {
-            const QString ext = QFileInfo(sequenceExtension(job.outputFormat, job.codec)).suffix().toLower();
+            const QString ext = QFileInfo(outputSequenceExtension(job)).suffix().toLower();
             const bool supportsDepth = ext == QStringLiteral("exr") ||
                 ext == QStringLiteral("tiff") || ext == QStringLiteral("tif");
             if (!supportsDepth) {
@@ -10452,8 +11181,8 @@ namespace Artifact
                 if (baseName.isEmpty()) {
                     baseName = QStringLiteral("render");
                 }
-                const QString framePath = outDir.filePath(
-                    QStringLiteral("%1_%2.%3").arg(baseName).arg(f, job.framePadding, 10, QChar('0')).arg(frameExt));
+                const QString framePath = sequenceFramePath(
+                    job.outputPath, f, job.framePadding, frameExt);
                 ArtifactCore::ImageExporter exporter;
                 ArtifactCore::ImageExportOptions imgOpts;
                 imgOpts.format = frameExt;
@@ -10465,12 +11194,8 @@ namespace Artifact
                 }
                 htmlFrameFiles.push_back(QFileInfo(framePath).fileName());
             } else if (ext == QStringLiteral("svg")) {
-                QString bn = outInfo.completeBaseName();
-                if (bn.isEmpty()) {
-                    bn = QStringLiteral("render");
-                }
-                const QString fp = outDir.filePath(
-                    QStringLiteral("%1_%2.svg").arg(bn).arg(f, job.framePadding, 10, QLatin1Char('0')));
+                const QString fp = sequenceFramePath(
+                    job.outputPath, f, job.framePadding, QStringLiteral("svg"));
 
                 // Vector export: convert visible shape layers into core
                 // ShapeLayers and emit real path geometry via SvgFrameExporter
@@ -10515,13 +11240,9 @@ namespace Artifact
                     sf.close();
                 }
             } else {
-                const QString frameExt = sequenceExtension(job.outputFormat, job.codec);
-                QString baseName = outInfo.completeBaseName();
-                if (baseName.isEmpty()) {
-                    baseName = QStringLiteral("render");
-                }
-                const QString framePath = outDir.filePath(
-                    QStringLiteral("%1_%2.%3").arg(baseName).arg(f, job.framePadding, 10, QChar('0')).arg(frameExt));
+                const QString frameExt = outputSequenceExtension(job);
+                const QString framePath = sequenceFramePath(
+                    job.outputPath, f, job.framePadding, frameExt);
                 ArtifactCore::ImageExporter exporter;
                 ArtifactCore::ImageExportOptions imgOpts;
                 imgOpts.format = frameExt;
@@ -11553,144 +12274,15 @@ namespace Artifact
 
     QJsonArray ArtifactRenderQueueService::toJson() const {
         QJsonArray arr;
-        const auto idsToJson = [](const QList<ArtifactCore::LayerID>& ids) {
-            QJsonArray result;
-            for (const auto& id : ids) result.append(id.toString());
-            return result;
-        };
-        const auto filterToInt = [](ArtifactRenderJob::LayerFilterMode mode) {
-            return static_cast<int>(mode);
-        };
         const int count = impl_->queueManager.jobCount();
         for (int i = 0; i < count; ++i) {
-            const auto job = impl_->queueManager.getJob(i);
-            QJsonObject obj;
-            obj["compositionId"] = job.compositionId.toString();
-            obj["compositionName"] = job.compositionName;
-            obj["jobName"] = job.jobName;
-            obj["priority"] = job.priority;
-            obj["jobTimeoutMs"] = job.jobTimeoutMs;
-            obj["frameTimeoutMs"] = job.frameTimeoutMs;
-            obj["dependsOn"] = QJsonArray::fromStringList(job.dependsOn);
-            obj["workerPool"] = job.workerPool;
-            obj["workerRequirements"] = job.workerRequirements;
-            obj["status"] = static_cast<int>(job.status);
-            obj["progress"] = job.progress;
-            obj["errorMessage"] = job.errorMessage;
-            obj["outputPath"] = job.outputPath;
-            obj["outputFormat"] = job.outputFormat;
-            obj["codec"] = job.codec;
-            obj["codecProfile"] = job.codecProfile;
-            obj["encoderBackend"] = job.encoderBackend;
-            obj["renderBackend"] = job.renderBackend;
-            obj["integratedRenderEnabled"] = job.integratedRenderEnabled;
-            obj["multiChannelExportEnabled"] = job.multiChannelExportEnabled;
-            obj["deepExportEnabled"] = job.deepExportEnabled;
-            obj["autoVersionOutput"] = job.autoVersionOutput;
-            obj["multiChannelExportChannels"] =
-                QJsonArray::fromStringList(
-                    sanitizeMultiChannelExportChannelKeys(
-                        job.multiChannelExportChannels));
-            obj["framePadding"] = job.framePadding;
-            obj["audioSourcePath"] = job.audioSourcePath;
-            obj["audioCodec"] = job.audioCodec;
-            obj["audioBitrateKbps"] = job.audioBitrateKbps;
-            obj["audioChannelMode"] = job.audioChannelMode;
-            obj["audioSampleRate"] = job.audioSampleRate;
-            obj["resolutionWidth"] = job.resolutionWidth;
-            obj["resolutionHeight"] = job.resolutionHeight;
-            obj["frameRate"] = job.frameRate;
-            obj["startTimeCodeFrame"] = static_cast<qint64>(job.startTimeCodeFrame);
-            obj["dropFrame"] = job.dropFrame;
-            obj["bitDepth"] = job.bitDepth;
-            obj["exrCompression"] = job.exrCompression;
-            obj["alphaState"] = Artifact::alphaStateName(job.alphaState);
-            obj["bitrate"] = job.bitrate;
-            obj["rateControlMode"] = job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate
-                ? QStringLiteral("bitrate") : QStringLiteral("crf");
-            obj["crf"] = job.crf;
-            obj["startFrame"] = job.startFrame;
-            obj["endFrame"] = job.endFrame;
-            obj["frameRangeMode"] = static_cast<int>(job.frameRangeMode);
-            QJsonArray selectedRanges;
-            for (const auto& range : job.selectedFrameRanges) {
-                QJsonObject rangeObject;
-                rangeObject["start"] = range.first;
-                rangeObject["end"] = range.second;
-                selectedRanges.append(rangeObject);
-            }
-            obj["selectedFrameRanges"] = selectedRanges;
-            obj["regionMode"] = static_cast<int>(job.regionMode);
-            obj["cropX"] = job.cropX;
-            obj["cropY"] = job.cropY;
-            obj["cropW"] = job.cropW;
-            obj["cropH"] = job.cropH;
-            obj["layerFilterMode"] = filterToInt(job.layerFilterMode);
-            obj["layerWhitelist"] = idsToJson(job.layerWhitelist);
-            obj["layerBlacklist"] = idsToJson(job.layerBlacklist);
-            obj["excludeGuideLayers"] = job.excludeGuideLayers;
-            obj["excludeAdjustmentLayers"] = job.excludeAdjustmentLayers;
-            obj["splitPasses"] = job.splitPasses;
-            obj["resolutionPreset"] = static_cast<int>(job.resolutionPreset);
-            QJsonArray passArray;
-            for (const auto& pass : job.renderPasses) {
-                QJsonObject passObject;
-                passObject["name"] = pass.name;
-                passObject["layerFilter"] = filterToInt(pass.layerFilter);
-                passObject["layerIds"] = idsToJson(pass.layerIds);
-                passObject["enabled"] = pass.enabled;
-                passObject["overrideChannels"] = pass.overrideChannels;
-                passObject["channels"] = QJsonArray::fromStringList(pass.channels);
-                passObject["overrideDeepExport"] = pass.overrideDeepExport;
-                passObject["deepExport"] = pass.deepExport;
-                passArray.append(passObject);
-            }
-            obj["renderPasses"] = passArray;
-            obj["overlayOffsetX"] = static_cast<double>(job.overlayOffsetX);
-            obj["overlayOffsetY"] = static_cast<double>(job.overlayOffsetY);
-            obj["overlayScale"] = static_cast<double>(job.overlayScale);
-            obj["overlayRotationDeg"] = static_cast<double>(job.overlayRotationDeg);
-            arr.append(obj);
+            arr.append(renderQueueJobToJson(impl_->queueManager.getJob(i)));
         }
         return arr;
     }
 
     QJsonArray ArtifactRenderQueueService::completedJobHistory() const {
-        QJsonArray result;
-        for (const auto& job : impl_->completedHistory) {
-            result.append(QJsonObject{
-                {QStringLiteral("compositionId"), job.compositionId.toString()},
-                {QStringLiteral("jobName"), job.jobName},
-                {QStringLiteral("compositionName"), job.compositionName},
-                {QStringLiteral("outputPath"), job.outputPath},
-                {QStringLiteral("outputFormat"), job.outputFormat},
-                {QStringLiteral("codec"), job.codec},
-                {QStringLiteral("codecProfile"), job.codecProfile},
-                {QStringLiteral("encoderBackend"), job.encoderBackend},
-                {QStringLiteral("bitrate"), job.bitrate},
-                {QStringLiteral("rateControlMode"), job.rateControlMode == ArtifactRenderJob::RateControlMode::Bitrate
-                    ? QStringLiteral("bitrate") : QStringLiteral("crf")},
-                {QStringLiteral("crf"), job.crf},
-                {QStringLiteral("resolutionWidth"), job.resolutionWidth},
-                {QStringLiteral("resolutionHeight"), job.resolutionHeight},
-                {QStringLiteral("frameRate"), job.frameRate},
-                {QStringLiteral("bitDepth"), job.bitDepth},
-                {QStringLiteral("alphaState"), Artifact::alphaStateName(job.alphaState)},
-                {QStringLiteral("framePadding"), job.framePadding},
-                {QStringLiteral("audioCodec"), job.audioCodec},
-                {QStringLiteral("audioBitrateKbps"), job.audioBitrateKbps},
-                {QStringLiteral("audioChannelMode"), job.audioChannelMode},
-                {QStringLiteral("audioSampleRate"), job.audioSampleRate},
-                {QStringLiteral("multiChannelExportEnabled"), job.multiChannelExportEnabled},
-                {QStringLiteral("deepExportEnabled"), job.deepExportEnabled},
-                {QStringLiteral("autoVersionOutput"), job.autoVersionOutput},
-                {QStringLiteral("startFrame"), job.startFrame},
-                {QStringLiteral("endFrame"), job.endFrame},
-                {QStringLiteral("progress"), job.progress},
-                {QStringLiteral("errorMessage"), job.errorMessage}
-            });
-        }
-        return result;
+        return impl_->completedHistoryJson(true);
     }
 
     bool ArtifactRenderQueueService::exportQueueJson(const QString& filePath) const {
@@ -11724,19 +12316,25 @@ namespace Artifact
         if (!jobs.isArray()) return false;
         fromJson(jobs.toArray());
         const QJsonValue history = document.object().value(QStringLiteral("history"));
-        if (history.isArray()) impl_->restoreCompletedHistory(history.toArray());
+        if (history.isArray()) {
+            impl_->restoreCompletedHistory(history.toArray());
+            impl_->markCompletedHistoryChanged();
+        }
+        impl_->persistCompletedHistoryState();
         impl_->persistQueueState();
         return true;
     }
 
     void ArtifactRenderQueueService::clearCompletedJobHistory() {
         impl_->completedHistory.clear();
+        impl_->markCompletedHistoryChanged();
+        impl_->persistCompletedHistoryState();
         impl_->persistQueueState();
     }
 
     bool ArtifactRenderQueueService::requeueCompletedHistoryAt(int historyIndex) {
         if (historyIndex < 0 || historyIndex >= impl_->completedHistory.size()) return false;
-        ArtifactRenderJob job = impl_->completedHistory.at(historyIndex);
+        ArtifactRenderJob job = impl_->completedHistory.at(historyIndex).job;
         job.status = ArtifactRenderJob::Status::Pending;
         job.progress = 0;
         job.errorMessage.clear();
@@ -11750,203 +12348,17 @@ namespace Artifact
 
     void ArtifactRenderQueueService::fromJson(const QJsonArray& arr) {
         impl_->queueManager.removeAllJobs();
-        const auto intToFrameRange = [](int value) {
-            return value >= 0 && value <= static_cast<int>(ArtifactRenderJob::FrameRangeMode::SingleFrame)
-                       ? static_cast<ArtifactRenderJob::FrameRangeMode>(value)
-                       : ArtifactRenderJob::FrameRangeMode::Composition;
-        };
-        const auto intToRegion = [](int value) {
-            return value >= 0 && value <= static_cast<int>(ArtifactRenderJob::RegionMode::CustomCrop)
-                       ? static_cast<ArtifactRenderJob::RegionMode>(value)
-                       : ArtifactRenderJob::RegionMode::Full;
-        };
-        const auto intToFilter = [](int value) {
-            return value >= 0 && value <= static_cast<int>(ArtifactRenderJob::LayerFilterMode::Custom)
-                       ? static_cast<ArtifactRenderJob::LayerFilterMode>(value)
-                       : ArtifactRenderJob::LayerFilterMode::All;
-        };
-        const auto intToResolution = [](int value) {
-            return value >= 0 && value <= static_cast<int>(ArtifactRenderJob::ResolutionPreset::Quarter)
-                       ? static_cast<ArtifactRenderJob::ResolutionPreset>(value)
-                       : ArtifactRenderJob::ResolutionPreset::Composition;
-        };
-        const auto jsonToIds = [](const QJsonArray& values) {
-            QList<ArtifactCore::LayerID> result;
-            constexpr qsizetype kMaxLayerIds = 10000;
-            for (const auto& value : values) {
-                if (result.size() >= kMaxLayerIds) break;
-                if (!value.isString()) continue;
-                const QString id = value.toString().trimmed();
-                if (!id.isEmpty() && id.size() <= 1024) {
-                    result.append(ArtifactCore::LayerID(id));
-                }
-            }
-            return result;
-        };
         constexpr qsizetype kMaxRestoredJobs = 10000;
         qsizetype restoredJobs = 0;
-        for (const auto& val : arr) {
-            if (restoredJobs >= kMaxRestoredJobs) {
-                break;
-            }
-            if (!val.isObject()) continue;
-            const QJsonObject obj = val.toObject();
+        for (const auto& value : arr) {
+            if (restoredJobs >= kMaxRestoredJobs) break;
+            if (!value.isObject()) continue;
 
-            ArtifactRenderJob job;
-            job.compositionId = ArtifactCore::CompositionID(obj["compositionId"].toString());
-            job.compositionName = obj["compositionName"].toString().trimmed();
-            job.jobName = obj["jobName"].toString().trimmed();
-            job.priority = std::clamp(obj["priority"].toInt(0), -1000, 1000);
-            job.jobTimeoutMs = std::clamp(obj["jobTimeoutMs"].toInt(0), 0, 7 * 24 * 60 * 60 * 1000);
-            job.frameTimeoutMs = std::clamp(obj["frameTimeoutMs"].toInt(0), 0, 24 * 60 * 60 * 1000);
-            job.dependsOn.clear();
-            for (const auto& dependency : obj["dependsOn"].toArray()) {
-                if (job.dependsOn.size() >= 64) break;
-                const QString name = dependency.toString().trimmed();
-                if (!name.isEmpty() && name != job.jobName)
-                    job.dependsOn.append(name.left(256));
-            }
-            job.workerPool = obj["workerPool"].toString().trimmed().left(128);
-            job.workerRequirements = obj["workerRequirements"].toObject();
-            const int savedStatus = obj["status"].toInt(static_cast<int>(ArtifactRenderJob::Status::Pending));
-            if (savedStatus == static_cast<int>(ArtifactRenderJob::Status::Completed)
-                || savedStatus == static_cast<int>(ArtifactRenderJob::Status::Failed)
-                || savedStatus == static_cast<int>(ArtifactRenderJob::Status::Canceled)) {
-                job.status = static_cast<ArtifactRenderJob::Status>(savedStatus);
-            } else {
-                // A process cannot safely restore an in-flight render thread.
-                job.status = ArtifactRenderJob::Status::Pending;
-            }
-            job.progress = std::clamp(obj["progress"].toInt(0), 0, 100);
-            job.errorMessage = obj["errorMessage"].toString().left(4096);
-            job.outputPath = obj["outputPath"].toString().trimmed();
-            job.outputFormat = obj["outputFormat"].toString().trimmed();
-            job.codec = obj["codec"].toString().trimmed();
-            job.codecProfile = obj["codecProfile"].toString().trimmed();
-            job.encoderBackend = obj["encoderBackend"].toString("auto").trimmed();
-            const QString savedRenderBackend = obj["renderBackend"].toString("auto");
-            job.renderBackend = savedRenderBackend.trimmed().compare(
-                QStringLiteral("external-cycles"), Qt::CaseInsensitive) == 0
-                ? QStringLiteral("external-cycles")
-                : normalizeRenderBackend(savedRenderBackend);
-            job.integratedRenderEnabled = obj["integratedRenderEnabled"].toBool(false);
-            job.multiChannelExportEnabled = obj["multiChannelExportEnabled"].toBool(false);
-            job.deepExportEnabled = obj["deepExportEnabled"].toBool(false);
-            job.autoVersionOutput = obj["autoVersionOutput"].toBool(true);
-            if (job.deepExportEnabled) {
-                job.multiChannelExportEnabled = true;
-            }
-            qsizetype channelCount = 0;
-            for (const auto& value : obj["multiChannelExportChannels"].toArray()) {
-                if (channelCount++ >= 128) break;
-                job.multiChannelExportChannels.push_back(value.toString());
-            }
-            if (job.multiChannelExportEnabled) {
-                job.multiChannelExportChannels =
-                    sanitizeMultiChannelExportChannelKeys(
-                        job.multiChannelExportChannels);
-            }
-            job.framePadding = obj["framePadding"].toInt(4);
-            job.audioSourcePath = obj["audioSourcePath"].toString().trimmed();
-            job.audioCodec = obj["audioCodec"].toString("aac").trimmed();
-            job.audioBitrateKbps = std::clamp(obj["audioBitrateKbps"].toInt(128), 0, 1000000);
-            job.audioChannelMode = obj["audioChannelMode"].toString("stereo").trimmed();
-            job.audioSampleRate = obj["audioSampleRate"].toInt(48000);
-            if (job.audioChannelMode != QStringLiteral("source")
-                && job.audioChannelMode != QStringLiteral("mono")
-                && job.audioChannelMode != QStringLiteral("stereo")
-                && job.audioChannelMode != QStringLiteral("5.1")
-                && job.audioChannelMode != QStringLiteral("7.1")) {
-                job.audioChannelMode = QStringLiteral("stereo");
-            }
-            if (job.audioSampleRate != 0 && job.audioSampleRate != 48000
-                && job.audioSampleRate != 96000) {
-                job.audioSampleRate = 48000;
-            }
-            job.resolutionWidth = std::clamp(obj["resolutionWidth"].toInt(1920), 1, 16384);
-            job.resolutionHeight = std::clamp(obj["resolutionHeight"].toInt(1080), 1, 16384);
-            const double frameRate = obj["frameRate"].toDouble(30.0);
-            job.frameRate = std::isfinite(frameRate) ? std::clamp(frameRate, 0.001, 240.0) : 30.0;
-            job.startTimeCodeFrame = obj.contains("startTimeCodeFrame")
-                ? static_cast<long long>(obj["startTimeCodeFrame"].toVariant().toLongLong())
-                : -1;
-            job.dropFrame = obj["dropFrame"].toBool(false);
-            job.bitDepth = obj["bitDepth"].toInt(8);
-            job.exrCompression = obj["exrCompression"].toString(QStringLiteral("zip"));
-            bool alphaStateKnown = false;
-            job.alphaState = Artifact::alphaStateFromName(
-                obj["alphaState"].toString(QStringLiteral("auto")), &alphaStateKnown);
-            if (!alphaStateKnown) {
-                job.alphaState = ArtifactRenderJob::AlphaState::Auto;
-            }
-            job.bitrate = std::clamp(obj["bitrate"].toInt(8000), 0, 1000000);
-            job.rateControlMode =
-                obj["rateControlMode"].toString(QStringLiteral("crf")).compare(
-                    QStringLiteral("bitrate"), Qt::CaseInsensitive) == 0
-                    ? ArtifactRenderJob::RateControlMode::Bitrate
-                    : ArtifactRenderJob::RateControlMode::Crf;
-            job.crf = std::clamp(obj["crf"].toInt(18), 0, 51);
-            job.startFrame = std::max(0, obj["startFrame"].toInt(0));
-            job.endFrame = std::max(job.startFrame, obj["endFrame"].toInt(100));
-            job.frameRangeMode = intToFrameRange(obj["frameRangeMode"].toInt(0));
-            qsizetype rangeCount = 0;
-            for (const auto& rangeValue : obj["selectedFrameRanges"].toArray()) {
-                if (rangeCount++ >= 10000) break;
-                if (!rangeValue.isObject()) continue;
-                const auto rangeObject = rangeValue.toObject();
-                const int start = rangeObject["start"].toInt(-1);
-                const int end = rangeObject["end"].toInt(-1);
-                if (start >= 0 && end > start) {
-                    job.selectedFrameRanges.append(qMakePair(start, end));
-                }
-            }
-            job.regionMode = intToRegion(obj["regionMode"].toInt(0));
-            job.cropX = obj["cropX"].toInt(0);
-            job.cropY = obj["cropY"].toInt(0);
-            job.cropW = std::max(0, obj["cropW"].toInt(0));
-            job.cropH = std::max(0, obj["cropH"].toInt(0));
-            job.layerFilterMode = intToFilter(obj["layerFilterMode"].toInt(0));
-            job.layerWhitelist = jsonToIds(obj["layerWhitelist"].toArray());
-            job.layerBlacklist = jsonToIds(obj["layerBlacklist"].toArray());
-            job.excludeGuideLayers = obj["excludeGuideLayers"].toBool(false);
-            job.excludeAdjustmentLayers = obj["excludeAdjustmentLayers"].toBool(false);
-            job.splitPasses = obj["splitPasses"].toBool(false);
-            job.resolutionPreset = intToResolution(obj["resolutionPreset"].toInt(1));
-            qsizetype passCount = 0;
-            for (const auto& passValue : obj["renderPasses"].toArray()) {
-                if (passCount++ >= 256) break;
-                if (!passValue.isObject()) continue;
-                const auto passObject = passValue.toObject();
-                ArtifactRenderJob::RenderPassConfig pass;
-                pass.name = passObject["name"].toString();
-                pass.layerFilter = intToFilter(passObject["layerFilter"].toInt(0));
-                pass.layerIds = jsonToIds(passObject["layerIds"].toArray());
-                pass.enabled = passObject["enabled"].toBool(true);
-                pass.overrideChannels = passObject["overrideChannels"].toBool(false);
-                qsizetype passChannelCount = 0;
-                for (const auto& channelValue : passObject["channels"].toArray()) {
-                    if (passChannelCount++ >= 128) break;
-                    pass.channels.append(channelValue.toString());
-                }
-                pass.overrideDeepExport = passObject["overrideDeepExport"].toBool(false);
-                pass.deepExport = passObject["deepExport"].toBool(false);
-                job.renderPasses.append(pass);
-            }
-            const double overlayOffsetX = obj["overlayOffsetX"].toDouble(0.0);
-            const double overlayOffsetY = obj["overlayOffsetY"].toDouble(0.0);
-            const double overlayScale = obj["overlayScale"].toDouble(1.0);
-            const double overlayRotation = obj["overlayRotationDeg"].toDouble(0.0);
-            job.overlayOffsetX = std::isfinite(overlayOffsetX)
-                ? std::clamp(static_cast<float>(overlayOffsetX), -100000.0f, 100000.0f) : 0.0f;
-            job.overlayOffsetY = std::isfinite(overlayOffsetY)
-                ? std::clamp(static_cast<float>(overlayOffsetY), -100000.0f, 100000.0f) : 0.0f;
-            job.overlayScale = std::isfinite(overlayScale)
-                ? std::clamp(static_cast<float>(overlayScale), 0.001f, 1000.0f) : 1.0f;
-            job.overlayRotationDeg = std::isfinite(overlayRotation)
-                ? std::clamp(static_cast<float>(overlayRotation), -360000.0f, 360000.0f) : 0.0f;
+            ArtifactRenderJob job = renderQueueJobFromJson(value.toObject());
+            // A process cannot safely restore an in-flight render thread. Queue
+            // imports also restart completed/failed jobs in a pending state.
             job.status = ArtifactRenderJob::Status::Pending;
             job.progress = 0;
-
             impl_->queueManager.addJob(job);
             ++restoredJobs;
         }

@@ -40,6 +40,7 @@ module;
 #include <QBrush>
 #include <QFont>
 #include <QKeyEvent>
+#include <QFocusEvent>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QScrollBar>
@@ -505,8 +506,10 @@ public:
     class GraphEditScope {
     public:
         GraphEditScope(Impl& impl, QString label)
-            : impl_(impl), before_(impl.captureGraphSnapshot()),
-              label_(std::move(label)) {}
+            : impl_(impl), label_(std::move(label)) {
+            impl_.finishPointerEdit();
+            before_ = impl_.captureGraphSnapshot();
+        }
 
         ~GraphEditScope() {
             impl_.commitGraphEdit(std::move(before_), label_);
@@ -566,12 +569,30 @@ public:
                 const bool addNodeShortcut =
                     keyEvent->modifiers() == Qt::ShiftModifier &&
                     keyEvent->key() == Qt::Key_A;
-                if (undoShortcut || redoShortcut || addNodeShortcut) {
+                const bool copyShortcut =
+                    keyEvent->modifiers() == Qt::ControlModifier &&
+                    keyEvent->key() == Qt::Key_C &&
+                    impl_->selectedNodeCount() > 0;
+                const bool pasteShortcut =
+                    keyEvent->modifiers() == Qt::ControlModifier &&
+                    keyEvent->key() == Qt::Key_V &&
+                    impl_->hasSelectionClipboard();
+                if (undoShortcut || redoShortcut || addNodeShortcut ||
+                    copyShortcut || pasteShortcut) {
                     event->accept();
                     return true;
                 }
             }
             return QGraphicsView::event(event);
+        }
+
+        void focusOutEvent(QFocusEvent* event) override {
+            // Key/button releases may go to another widget after focus moves.
+            spaceDown_ = false;
+            panning_ = false;
+            panButton_ = Qt::NoButton;
+            viewport()->unsetCursor();
+            QGraphicsView::focusOutEvent(event);
         }
 
         void mousePressEvent(QMouseEvent* event) override {
@@ -993,6 +1014,7 @@ public:
     bool canRedoGraphEdit() const { return graphRedoHistory_.notEmpty(); }
 
     void undoGraphEdit() {
+        finishPointerEdit();
         if (graphUndoHistory_.isEmpty()) {
             return;
         }
@@ -1007,6 +1029,7 @@ public:
     }
 
     void redoGraphEdit() {
+        finishPointerEdit();
         if (graphRedoHistory_.isEmpty()) {
             return;
         }
@@ -1021,8 +1044,7 @@ public:
     }
 
     void beginPointerEdit(const QPointF& scenePos) {
-        pointerEditActive_ = false;
-        pointerEditBefore_ = GraphSnapshot{};
+        finishPointerEdit();
         if (!scene_ || !view_) {
             return;
         }
@@ -1030,10 +1052,9 @@ public:
         while (root) {
             if (dynamic_cast<ShaderGraphNodeItem*>(root)) {
                 pointerEditBefore_ = captureGraphSnapshot();
-                pointerEditActive_ = pointerEditBefore_.eligibleForHistory;
-                if (!pointerEditActive_) {
-                    pointerEditBefore_ = GraphSnapshot{};
-                }
+                // Keep oversized snapshots until the edit boundary too:
+                // commitGraphEdit must invalidate stale history if JSON changed.
+                pointerEditActive_ = true;
                 return;
             }
             root = root->parentItem();
@@ -1452,6 +1473,13 @@ public:
             setStatus(QStringLiteral("Self-links are rejected."));
             return;
         }
+        if (graph_.getConnectedInput(toPin) == fromPin) {
+            return;
+        }
+        if (wouldCreateCycle(fromItem->node, toItem->node)) {
+            setStatus(QStringLiteral("Connection rejected: shader graph cycles are not allowed."));
+            return;
+        }
         graph_.disconnectInput(toPin);
         for (size_t i = 0; i < edges_.size();) {
             ShaderGraphEdgeItem* edge = edges_[i];
@@ -1476,6 +1504,36 @@ public:
         scene_->addItem(edge);
         edge->refreshPath();
         edges_.push_back(edge);
+    }
+
+    bool wouldCreateCycle(const ShaderNode::ShaderNodeBase* from,
+                          const ShaderNode::ShaderNodeBase* to) const {
+        if (from == to) {
+            return true;
+        }
+        // One traversal per explicit connection edit, never per drag update.
+        // Reserve once; each graph node enters the work list at most once.
+        ArtifactCore::NamedVector<const ShaderNode::ShaderNodeBase*> reachable{
+            ArtifactCore::ContainerName{"ShaderGraph.ConnectionReachability"}};
+        reachable.reserve(graph_.nodes.size());
+        reachable.push_back(to);
+        for (size_t index = 0; index < reachable.size(); ++index) {
+            const auto* node = reachable[index];
+            for (const auto& link : graph_.links) {
+                if (!link || !link->fromPin || !link->toPin ||
+                    link->fromPin->owner != node || !link->toPin->owner) {
+                    continue;
+                }
+                const auto* next = link->toPin->owner;
+                if (next == from) {
+                    return true;
+                }
+                if (!reachable.contains(next)) {
+                    reachable.push_back(next);
+                }
+            }
+        }
+        return false;
     }
 
     void showContextMenu(const QPoint& globalPos, const QPointF& scenePos) {
@@ -1934,7 +1992,11 @@ public:
             QPointF pos(cascade * 24.0, cascade * 24.0);
             for (const auto& placed : layout) {
                 if (placed.nodeId == backend->id) {
-                    pos = QPointF(placed.x, placed.y);
+                    // JSON coordinates are parsed as double, but saved layout
+                    // uses float. Overflow must not reach the graphics scene.
+                    if (std::isfinite(placed.x) && std::isfinite(placed.y)) {
+                        pos = QPointF(placed.x, placed.y);
+                    }
                     break;
                 }
             }
