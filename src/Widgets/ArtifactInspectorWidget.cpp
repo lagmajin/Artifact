@@ -277,12 +277,10 @@ class InspectorActionButton final : public QPushButton {
     if (componentId_.isEmpty()) setInspectorButtonOwnerDrawn(this, enabled);
   }
   void setAction(std::function<void()> action) {
-    if (componentId_.isEmpty()) setInspectorButtonAction(this, std::move(action));
-    else action_ = std::move(action);
+    action_ = std::move(action);
   }
   void triggerAction() {
-    if (componentId_.isEmpty()) triggerInspectorButtonAction(this);
-    else if (action_) action_();
+    if (action_) action_();
   }
 
  protected:
@@ -353,7 +351,14 @@ class InspectorActionButton final : public QPushButton {
     }
   }
   void mouseReleaseEvent(QMouseEvent* event) override {
-    if (componentId_.isEmpty()) { QPushButton::mouseReleaseEvent(event); return; }
+    if (componentId_.isEmpty()) {
+      const bool activate = event && event->button() == Qt::LeftButton &&
+          isEnabled() && isDown() &&
+          rect().contains(event->position().toPoint());
+      QPushButton::mouseReleaseEvent(event);
+      if (activate) triggerAction();
+      return;
+    }
     const bool activate = event->button() == Qt::LeftButton && isDown() &&
         rect().contains(event->position().toPoint()) &&
         pressedPart_ == partAt(event->position().toPoint());
@@ -381,8 +386,15 @@ class InspectorActionButton final : public QPushButton {
     event->accept();
   }
   void keyReleaseEvent(QKeyEvent* event) override {
-    if (componentId_.isEmpty()) QPushButton::keyReleaseEvent(event);
-    else event->accept();
+    if (componentId_.isEmpty()) {
+      const bool activate = event && isEnabled() && !event->isAutoRepeat() &&
+          (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return ||
+           event->key() == Qt::Key_Enter);
+      QPushButton::keyReleaseEvent(event);
+      if (activate) triggerAction();
+    } else {
+      event->accept();
+    }
   }
 
  private:
@@ -5486,6 +5498,8 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
   impl_->generatorMoveUpButton = new InspectorActionButton("Up");
   impl_->generatorMoveDownButton = new InspectorActionButton("Down");
   impl_->transformComponentButton = new InspectorActionButton("+ Transform");
+  impl_->transformComponentButton->setObjectName(
+      QStringLiteral("inspectorClonerAddTransformButton"));
   impl_->removeTransformComponentButton = new InspectorActionButton("Remove Transform");
   impl_->transformDuplicateButton = new InspectorActionButton("Duplicate Transform");
   impl_->transformMoveUpButton = new InspectorActionButton("Transform Up");

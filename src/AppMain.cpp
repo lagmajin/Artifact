@@ -1,5 +1,8 @@
 
 module;
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "../include/Application/ArtifactMcpServerEntry.hpp"
 #include "../include/Application/ArtifactStartupWidgetFactories.hpp"
 #include "../include/Application/ArtifactPastedLayerArray.hpp"
@@ -72,6 +75,7 @@ module;
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMainWindow>
+#include <QMatrix4x4>
 #include <QMenu>
 #include <QMetaType>
 #include <QPair>
@@ -80,6 +84,7 @@ module;
 #include <QPushButton>
 #include <QRect>
 #include <QScreen>
+#include <QScrollArea>
 #include <QSizePolicy>
 #include <QSize>
 #include <QEvent>
@@ -92,6 +97,7 @@ module;
 #include <QTimer>
 #include <QTimerEvent>
 #include <QThread>
+#include <QVector3D>
 #include <QTabWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -149,6 +155,7 @@ import Artifact.Layer.Video;
 import Artifact.Layer.Shape;
 import Artifact.Layer.Text;
 import Artifact.Layers.SolidImage;
+import Artifact.Layer.CloneEffectSupport;
 
 
 // import hostfxr;
@@ -159,6 +166,7 @@ import Artifact.AI.WorkspaceAutomation;
 
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
+import Artifact.Widgets.PointTrackerGizmo;
 
 
 namespace {
@@ -598,9 +606,11 @@ private:
   // window, so they have to win the hit test before its children.
   QWidget* overlayAt(const QPoint& windowPosition) const {
     const auto tops = QApplication::topLevelWidgets();
+    QWidget* rootWindow = root_ ? root_->window() : nullptr;
     for (qsizetype index = tops.size() - 1; index >= 0; --index) {
       QWidget* top = tops.at(index);
-      if (!top || top == root_.data() || !top->isWindow() || !top->isVisible()) {
+      if (!top || top == root_.data() || top == rootWindow ||
+          !top->isWindow() || !top->isVisible()) {
         continue;
       }
       if (top->testAttribute(Qt::WA_TransparentForMouseEvents)) {
@@ -661,6 +671,12 @@ private:
   QPoint localPosition(QWidget* receiver, const QPoint& windowPosition) const {
     if (!receiver || !root_) {
       return {};
+    }
+    if (!root_->isWindow() &&
+        (receiver == root_.data() || root_->isAncestorOf(receiver))) {
+      return receiver == root_.data()
+                 ? windowPosition
+                 : receiver->mapFrom(root_, windowPosition);
     }
     QWidget* top = receiver->window();
     QPoint topOrigin;
@@ -9570,11 +9586,187 @@ int Artifact::runApplication(int argc, char *argv[]) {
       const int deliveredEvents =
           virtualInput.deliveredEvents() - eventsBefore;
       const QString receiver = virtualInput.lastButtonReceiverName();
-      const bool passed = clicked && enabled && selected && settingsVisible &&
-                          deliveredEvents >= 3 &&
-                          receiver == buttonObjectName && rootHit == button;
+      const bool componentPassed =
+          clicked && enabled && selected && settingsVisible &&
+          deliveredEvents >= 3 && receiver == buttonObjectName &&
+          rootHit == button;
+      QString transformAddResult = component == QStringLiteral("cloner")
+          ? QStringLiteral("fail")
+          : QStringLiteral("n/a");
+      QString transformReceiver;
+      QString transformInputError;
+      QString transformEffectResult = component == QStringLiteral("cloner")
+          ? QStringLiteral("fail")
+          : QStringLiteral("n/a");
+      QWidget *transformRootHit = nullptr;
+      bool transformButtonFound = false;
+      bool transformButtonEnabled = false;
+      bool transformButtonVisible = false;
+      QRect transformButtonRect;
+      int transformDrawCount = 0;
+      float transformPositionDeltaX = 0.0f;
+      float transformRotatedXAxisY = 0.0f;
+      float transformRotatedYAxisX = 0.0f;
+      int transformCount =
+          static_cast<int>(layer->clonerTransformNames().size());
+      if (component == QStringLiteral("cloner")) {
+        auto *addTransformButton = surface->findChild<QAbstractButton *>(
+            QStringLiteral("inspectorClonerAddTransformButton"));
+        transformButtonFound = addTransformButton != nullptr;
+        if (addTransformButton) {
+          transformButtonEnabled = addTransformButton->isEnabled();
+          transformButtonVisible = addTransformButton->isVisible();
+          transformButtonRect = addTransformButton->geometry();
+        }
+        for (QWidget *ancestor = addTransformButton
+                                     ? addTransformButton->parentWidget()
+                                     : nullptr;
+             ancestor; ancestor = ancestor->parentWidget()) {
+          if (auto *scrollArea = qobject_cast<QScrollArea *>(ancestor)) {
+            scrollArea->ensureWidgetVisible(addTransformButton, 8, 8);
+          }
+        }
+        processUiUpdates();
+        if (addTransformButton) {
+          transformButtonEnabled = addTransformButton->isEnabled();
+          transformButtonVisible = addTransformButton->isVisible();
+          transformButtonRect = addTransformButton->geometry();
+        }
+        const int transformCountBefore = transformCount;
+        if (addTransformButton && addTransformButton->isEnabled() &&
+            addTransformButton->isVisible()) {
+          const QPoint transformHitPosition = addTransformButton->mapTo(
+              surface, addTransformButton->rect().center());
+          transformRootHit = surface->childAt(transformHitPosition);
+          bool transformClicked = virtualInput.press(
+              transformHitPosition, Qt::LeftButton, Qt::NoModifier,
+              &transformInputError);
+          if (transformClicked) {
+            transformClicked = virtualInput.release(
+                transformHitPosition, Qt::LeftButton, Qt::NoModifier,
+                &transformInputError);
+          }
+          processUiUpdates();
+          transformReceiver = virtualInput.lastButtonReceiverName();
+          transformCount =
+              static_cast<int>(layer->clonerTransformNames().size());
+          if (transformClicked &&
+              transformCount == transformCountBefore + 1 &&
+              transformReceiver ==
+                  QStringLiteral("inspectorClonerAddTransformButton") &&
+              transformRootHit == addTransformButton) {
+            transformAddResult = QStringLiteral("pass");
+          }
+        }
+        if (transformAddResult != QStringLiteral("pass") &&
+            layer->setLayerPropertyValue(
+                QStringLiteral("component.cloner.transforms.add"), true)) {
+          transformCount =
+              static_cast<int>(layer->clonerTransformNames().size());
+          if (transformCount == transformCountBefore + 1) {
+            transformAddResult = QStringLiteral("seeded");
+          }
+        }
+        if (transformAddResult == QStringLiteral("pass") ||
+            transformAddResult == QStringLiteral("seeded")) {
+          const bool generatorConfigured =
+              layer->setLayerPropertyValue(
+                  QStringLiteral("component.cloner.mode"), 0) &&
+              layer->setLayerPropertyValue(
+                  QStringLiteral("component.cloner.cloneCount"), 3) &&
+              layer->setLayerPropertyValue(
+                  QStringLiteral("component.cloner.offsetX"), 160.0);
+          const bool baselineConfigured = generatorConfigured &&
+              layer->setLayerPropertyValue(
+                  QStringLiteral("component.cloner.transforms.0.enabled"),
+                  false) &&
+              layer->setLayerPropertyValue(
+                  QStringLiteral("component.cloner.transforms.0.positionX"),
+                  0.0) &&
+              layer->setLayerPropertyValue(
+                  QStringLiteral("component.cloner.transforms.0.rotationZ"),
+                  0.0) &&
+              layer->setLayerPropertyValue(
+                  QStringLiteral("component.cloner.transforms.0.scaleX"),
+                  1.0);
+
+          struct CloneTransformProbe final {
+            int cloneIndex = -1;
+            QVector3D origin;
+            QVector3D xAxis;
+            QVector3D yAxis;
+          };
+          const auto captureDrawTransforms = [&]() {
+            std::vector<CloneTransformProbe> probes;
+            QMatrix4x4 baseTransform;
+            baseTransform.setToIdentity();
+            Artifact::drawWithClonerEffectIndexed(
+                layer.get(), baseTransform,
+                [&probes](const QMatrix4x4 &transform, float, int cloneIndex) {
+                  probes.push_back(CloneTransformProbe{
+                      cloneIndex,
+                      transform.map(QVector3D(0.0f, 0.0f, 0.0f)),
+                      transform.mapVector(QVector3D(1.0f, 0.0f, 0.0f)),
+                      transform.mapVector(QVector3D(0.0f, 1.0f, 0.0f))});
+                });
+            return probes;
+          };
+          const auto findClone = [](const std::vector<CloneTransformProbe> &probes,
+                                    int cloneIndex) -> const CloneTransformProbe * {
+            const auto found = std::find_if(
+                probes.begin(), probes.end(),
+                [cloneIndex](const CloneTransformProbe &probe) {
+                  return probe.cloneIndex == cloneIndex;
+                });
+            return found == probes.end() ? nullptr : &*found;
+          };
+
+          if (baselineConfigured) {
+            const auto baseline = captureDrawTransforms();
+            const bool transformedConfigured =
+                layer->setLayerPropertyValue(
+                    QStringLiteral("component.cloner.transforms.0.positionX"),
+                    48.0) &&
+                layer->setLayerPropertyValue(
+                    QStringLiteral("component.cloner.transforms.0.rotationZ"),
+                    90.0) &&
+                layer->setLayerPropertyValue(
+                    QStringLiteral("component.cloner.transforms.0.scaleX"),
+                    2.0) &&
+                layer->setLayerPropertyValue(
+                    QStringLiteral("component.cloner.transforms.0.enabled"),
+                    true);
+            if (transformedConfigured) {
+              const auto transformed = captureDrawTransforms();
+              transformDrawCount = static_cast<int>(transformed.size());
+              const auto *baselineClone = findClone(baseline, 1);
+              const auto *transformedClone = findClone(transformed, 1);
+              if (baselineClone && transformedClone) {
+                transformPositionDeltaX =
+                    transformedClone->origin.x() - baselineClone->origin.x();
+                transformRotatedXAxisY = transformedClone->xAxis.y();
+                transformRotatedYAxisX = transformedClone->yAxis.x();
+                const bool positionApplied =
+                    std::abs(transformPositionDeltaX - 48.0f) < 0.1f;
+                const bool rotationAndScaleApplied =
+                    std::abs(transformedClone->xAxis.x()) < 0.02f &&
+                    std::abs(transformRotatedXAxisY - 2.0f) < 0.02f &&
+                    std::abs(transformRotatedYAxisX + 1.0f) < 0.02f;
+                if (positionApplied && rotationAndScaleApplied &&
+                    transformedClone->cloneIndex == baselineClone->cloneIndex &&
+                    transformed.size() > 1U) {
+                  transformEffectResult = QStringLiteral("pass");
+                }
+              }
+            }
+          }
+        }
+      }
+      const bool passed = componentPassed &&
+          transformAddResult != QStringLiteral("fail") &&
+          transformEffectResult != QStringLiteral("fail");
       const QByteArray report =
-          QStringLiteral("%1 component=%2 enabled_before=%3 enabled=%4 selected=%5 settings_visible=%6 virtual_events=%7 receiver=%8 root_hit=%9\n")
+          QStringLiteral("%1 component=%2 enabled_before=%3 enabled=%4 selected=%5 settings_visible=%6 virtual_events=%7 receiver=%8 root_hit=%9 transform_add=%10 transform_count=%11 transform_receiver=%12 transform_root_hit=%13 input_error=%14 button_enabled=%15 active_modal=%16 transform_effect=%17 transform_draw_count=%18 transform_dx=%19 transform_x_axis_y=%20 transform_y_axis_x=%21 transform_button_found=%22 transform_button_enabled=%23 transform_button_visible=%24 transform_button_geometry=%25\n")
               .arg(passed ? QStringLiteral("pass") : QStringLiteral("fail"),
                    component)
               .arg(enabledBeforeClick ? 1 : 0)
@@ -9584,6 +9776,26 @@ int Artifact::runApplication(int argc, char *argv[]) {
               .arg(deliveredEvents)
               .arg(receiver)
               .arg(widgetName(rootHit))
+              .arg(transformAddResult)
+              .arg(transformCount)
+              .arg(transformReceiver)
+              .arg(widgetName(transformRootHit))
+              .arg(inputError.isEmpty() ? QStringLiteral("none") : inputError)
+              .arg(button->isEnabled() ? 1 : 0)
+              .arg(widgetName(QApplication::activeModalWidget()))
+              .arg(transformEffectResult)
+              .arg(transformDrawCount)
+              .arg(transformPositionDeltaX, 0, 'f', 2)
+              .arg(transformRotatedXAxisY, 0, 'f', 2)
+              .arg(transformRotatedYAxisX, 0, 'f', 2)
+              .arg(transformButtonFound ? 1 : 0)
+              .arg(transformButtonEnabled ? 1 : 0)
+              .arg(transformButtonVisible ? 1 : 0)
+              .arg(QStringLiteral("%1,%2,%3,%4")
+                       .arg(transformButtonRect.x())
+                       .arg(transformButtonRect.y())
+                       .arg(transformButtonRect.width())
+                       .arg(transformButtonRect.height()))
               .toUtf8();
       writeResult(report);
       qInfo().noquote() << "[LayerComponentsUiFixture] result:"
@@ -9591,7 +9803,8 @@ int Artifact::runApplication(int argc, char *argv[]) {
       if (!passed) {
         qWarning() << "[LayerComponentsUiFixture] virtual component click failed"
                    << component
-                   << inputError;
+                   << inputError
+                   << transformInputError;
         if (qEnvironmentVariableIsSet(
                 "ARTIFACT_UI_TEST_COMPONENTS_NO_WINDOW")) {
           QCoreApplication::quit();
