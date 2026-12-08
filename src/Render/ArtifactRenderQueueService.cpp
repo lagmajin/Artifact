@@ -8062,6 +8062,19 @@ namespace Artifact
             }
         }
 
+        if (isVideoContainer(outputFormat) && !externalRendererConfigured &&
+            normalizeCodecName(job.codec) == QStringLiteral("h265") &&
+            job.codecProfile.trimmed().compare(
+                QStringLiteral("main10"), Qt::CaseInsensitive) == 0) {
+            result.addDiagnostic(makePreflightDiagnostic(
+                ArtifactCore::DiagnosticSeverity::Warning,
+                ArtifactCore::DiagnosticCategory::Configuration,
+                QStringLiteral("HEVC Main10 encodes 8-bit SDR frames"),
+                QStringLiteral("The Render Queue supplies 8-bit SDR frames, so Main10 writes 10-bit samples without adding source precision or producing HDR."),
+                QStringLiteral("Use Main10 when the delivery specification requires 10-bit HEVC; HDR output needs a high-precision render path."),
+                compId));
+        }
+
         if (job.resolutionWidth <= 0 || job.resolutionHeight <= 0) {
             result.addDiagnostic(makePreflightDiagnostic(
                 ArtifactCore::DiagnosticSeverity::Error,
