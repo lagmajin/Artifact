@@ -25,6 +25,7 @@ module;
 #include <QToolButton>
 #include <wobjectimpl.h>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Menu.Test;
 import Translation.Manager;
 
@@ -523,3 +524,9 @@ ArtifactTestMenu::~ArtifactTestMenu()
 }
 
 };
+
+extern "C++" QMenu*
+Artifact::applicationCreateTestMenuForWindow(QWidget* parent)
+{
+ return new Artifact::ArtifactTestMenu(parent);
+}

@@ -1,5 +1,8 @@
 module;
+#include "../../include/Application/ArtifactToolOptionAccess.hpp"
 #include <algorithm>
+#include <QSettings>
+#include <QStringList>
 #include <wobjectimpl.h>
 #include <QLineF>
 #include <QRectF>
@@ -289,3 +292,162 @@ void ArtifactBrushTool::cancelStroke(const ArtifactAbstractLayerPtr& layer)
 } // namespace Artifact
 
 W_OBJECT_IMPL(Artifact::ArtifactBrushTool)
+
+extern "C++" void Artifact::applicationApplyBrushOption(
+    void* opaqueTool, const QString& optionName, const QVariant& value,
+    bool cloneTool)
+{
+  auto* tool = static_cast<ArtifactBrushTool*>(opaqueTool);
+  if (!tool) return;
+
+  if (optionName == QStringLiteral("brushSize") ||
+      optionName == QStringLiteral("size") ||
+      (cloneTool && optionName == QStringLiteral("radius"))) {
+    tool->setRadius(std::clamp(value.toFloat(), 1.0f, 2500.0f));
+  } else if (cloneTool && optionName == QStringLiteral("aligned")) {
+    tool->setCloneAligned(value.toBool());
+  } else if (cloneTool && optionName == QStringLiteral("timeOffset")) {
+    tool->setCloneTimeOffset(value.toInt());
+  } else if (optionName == QStringLiteral("brushOpacity") ||
+             optionName == QStringLiteral("opacity") ||
+             optionName == QStringLiteral("strength")) {
+    tool->setOpacity(std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
+  } else if (optionName == QStringLiteral("lastStrokeOnly")) {
+    tool->setLastStrokeOnly(value.toBool());
+  } else if (optionName == QStringLiteral("mode")) {
+    tool->setEraserModeKind(value.toInt());
+  } else if (optionName == QStringLiteral("brushFlow")) {
+    tool->setFlow(std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
+  } else if (optionName == QStringLiteral("brushHardness") ||
+             optionName == QStringLiteral("hardness")) {
+    tool->setHardness(std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
+  } else if (optionName == QStringLiteral("angle") ||
+             optionName == QStringLiteral("brushAngle")) {
+    tool->setAngle(value.toFloat());
+  } else if (optionName == QStringLiteral("roundness") ||
+             optionName == QStringLiteral("brushRoundness")) {
+    tool->setRoundness(std::clamp(value.toFloat() / 100.0f, 0.01f, 1.0f));
+  } else if (optionName == QStringLiteral("brushSpacing")) {
+    tool->setSpacing(std::clamp(value.toFloat() / 100.0f, 0.01f, 10.0f));
+  } else if (optionName == QStringLiteral("sizeJitter")) {
+    tool->setSizeJitter(std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
+  } else if (optionName == QStringLiteral("opacityJitter")) {
+    tool->setOpacityJitter(std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
+  } else if (optionName == QStringLiteral("scatter")) {
+    tool->setScatter(std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
+  } else if (optionName == QStringLiteral("angleJitter")) {
+    tool->setAngleJitter(std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
+  } else if (optionName == QStringLiteral("roundnessJitter")) {
+    tool->setRoundnessJitter(
+        std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
+  } else if (optionName == QStringLiteral("flowJitter")) {
+    tool->setFlowJitter(std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
+  } else if (optionName == QStringLiteral("pressureAffectsFlow")) {
+    tool->setPressureAffectsFlow(value.toBool());
+  } else if (optionName == QStringLiteral("pressureAffectsSize")) {
+    tool->setPressureAffectsSize(value.toBool());
+  } else if (optionName == QStringLiteral("pressureAffectsOpacity")) {
+    tool->setPressureAffectsOpacity(value.toBool());
+  } else if (optionName == QStringLiteral("tiltAffectsAngle")) {
+    tool->setTiltAffectsAngle(value.toBool());
+  } else if (optionName == QStringLiteral("tiltAffectsRoundness")) {
+    tool->setTiltAffectsRoundness(value.toBool());
+  } else if (optionName == QStringLiteral("brushColor")) {
+    const QStringList channels = value.toString().split(
+        QLatin1Char(','), Qt::KeepEmptyParts);
+    if (channels.size() == 4) {
+      bool okR = false, okG = false, okB = false, okA = false;
+      const float r = channels[0].toFloat(&okR);
+      const float g = channels[1].toFloat(&okG);
+      const float b = channels[2].toFloat(&okB);
+      const float a = channels[3].toFloat(&okA);
+      if (okR && okG && okB && okA) {
+        tool->setColor(FloatRGBA(std::clamp(r, 0.0f, 1.0f),
+                                 std::clamp(g, 0.0f, 1.0f),
+                                 std::clamp(b, 0.0f, 1.0f),
+                                 std::clamp(a, 0.0f, 1.0f)));
+      }
+    }
+  }
+}
+
+extern "C++" void Artifact::applicationRestoreBrushSettings(void* opaqueTool)
+{
+  auto* tool = static_cast<ArtifactBrushTool*>(opaqueTool);
+  if (!tool) return;
+
+  QSettings settings;
+  tool->setRadius(settings.value(QStringLiteral("brush/brushSize"),
+                                 tool->radius()).toFloat());
+  tool->setOpacity(settings.value(QStringLiteral("brush/brushOpacity"),
+                                  tool->opacity() * 100.0f).toFloat() / 100.0f);
+  tool->setFlow(settings.value(QStringLiteral("brush/brushFlow"),
+                               tool->flow() * 100.0f).toFloat() / 100.0f);
+  tool->setHardness(settings.value(QStringLiteral("brush/brushHardness"),
+                                   tool->hardness() * 100.0f).toFloat() / 100.0f);
+  tool->setSpacing(settings.value(QStringLiteral("brush/brushSpacing"),
+                                  tool->spacing() * 100.0f).toFloat() / 100.0f);
+  tool->setAngle(settings.value(QStringLiteral("brush/brushAngle"),
+                                tool->angle()).toFloat());
+  tool->setRoundness(settings.value(QStringLiteral("brush/brushRoundness"),
+                                    tool->roundness() * 100.0f).toFloat() / 100.0f);
+  tool->setSizeJitter(settings.value(QStringLiteral("brush/sizeJitter"),
+                                     tool->sizeJitter() * 100.0f).toFloat() / 100.0f);
+  tool->setOpacityJitter(settings.value(QStringLiteral("brush/opacityJitter"),
+                                        tool->opacityJitter() * 100.0f).toFloat() / 100.0f);
+  tool->setScatter(settings.value(QStringLiteral("brush/scatter"),
+                                 tool->scatter() * 100.0f).toFloat() / 100.0f);
+  tool->setAngleJitter(settings.value(QStringLiteral("brush/angleJitter"),
+                                     tool->angleJitter() * 100.0f).toFloat() / 100.0f);
+  tool->setRoundnessJitter(settings.value(QStringLiteral("brush/roundnessJitter"),
+                                          tool->roundnessJitter() * 100.0f).toFloat() / 100.0f);
+  tool->setFlowJitter(settings.value(QStringLiteral("brush/flowJitter"),
+                                    tool->flowJitter() * 100.0f).toFloat() / 100.0f);
+  tool->setPressureAffectsFlow(settings.value(
+      QStringLiteral("brush/pressureAffectsFlow"),
+      tool->pressureAffectsFlow()).toBool());
+  tool->setPressureAffectsSize(settings.value(
+      QStringLiteral("brush/pressureAffectsSize"),
+      tool->pressureAffectsSize()).toBool());
+  tool->setPressureAffectsOpacity(settings.value(
+      QStringLiteral("brush/pressureAffectsOpacity"),
+      tool->pressureAffectsOpacity()).toBool());
+  tool->setTiltAffectsAngle(settings.value(
+      QStringLiteral("brush/tiltAffectsAngle"),
+      tool->tiltAffectsAngle()).toBool());
+  tool->setTiltAffectsRoundness(settings.value(
+      QStringLiteral("brush/tiltAffectsRoundness"),
+      tool->tiltAffectsRoundness()).toBool());
+  tool->setEraserModeKind(settings.value(
+      QStringLiteral("brush/mode"),
+      settings.value(QStringLiteral("eraser/mode"),
+                     tool->eraserModeKind())).toInt());
+  tool->setLastStrokeOnly(settings.value(
+      QStringLiteral("brush/lastStrokeOnly"),
+      settings.value(QStringLiteral("eraser/lastStrokeOnly"),
+                     tool->lastStrokeOnly())).toBool());
+  if (!settings.contains(QStringLiteral("brush/brushSize"))) {
+    tool->setRadius(settings.value(QStringLiteral("brush/radius"),
+                                   tool->radius()).toFloat());
+  }
+  tool->setCloneAligned(settings.value(QStringLiteral("brush/aligned"),
+                                       tool->cloneAligned()).toBool());
+  tool->setCloneTimeOffset(settings.value(
+      QStringLiteral("brush/timeOffset"), tool->cloneTimeOffset()).toInt());
+  const QStringList channels = settings.value(
+      QStringLiteral("brush/brushColor")).toString().split(
+          QLatin1Char(','), Qt::KeepEmptyParts);
+  if (channels.size() == 4) {
+    bool okR = false, okG = false, okB = false, okA = false;
+    const float r = channels[0].toFloat(&okR);
+    const float g = channels[1].toFloat(&okG);
+    const float b = channels[2].toFloat(&okB);
+    const float a = channels[3].toFloat(&okA);
+    if (okR && okG && okB && okA) {
+      tool->setColor(FloatRGBA(std::clamp(r, 0.0f, 1.0f),
+                               std::clamp(g, 0.0f, 1.0f),
+                               std::clamp(b, 0.0f, 1.0f),
+                               std::clamp(a, 0.0f, 1.0f)));
+    }
+  }
+}

@@ -14,6 +14,7 @@ module;
 #include <wobjectimpl.h>
 #include <vector>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Menu.Render;
 import Translation.Manager;
 
@@ -407,4 +408,10 @@ void ArtifactRenderMenu::rebuildMenu()
  }
 }
 
+}
+
+extern "C++" QMenu*
+Artifact::applicationCreateRenderMenuForWindow(QWidget* mainWindow, QWidget* parent)
+{
+ return new Artifact::ArtifactRenderMenu(mainWindow, parent);
 }

@@ -23,6 +23,7 @@ module;
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Artifact.Menu.Edit;
 
 import Event.Bus;
@@ -904,3 +905,9 @@ void ArtifactEditMenu::Impl::rebuildMenu() {
   }
 
 } // namespace Artifact
+
+extern "C++" QMenu*
+Artifact::applicationCreateEditMenuForWindow(QWidget* mainWindow, QWidget* parent)
+{
+ return new Artifact::ArtifactEditMenu(mainWindow, parent);
+}

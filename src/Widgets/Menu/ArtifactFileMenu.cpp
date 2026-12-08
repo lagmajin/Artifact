@@ -26,6 +26,7 @@ module;
 #include <wobjectimpl.h>
 #include <algorithm>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Artifact.Menu.File;
 
 import File.TypeDetector;
@@ -1144,3 +1145,9 @@ void ArtifactFileMenu::resetRecentFilesMenu()
 }
 
 } // namespace Artifact
+
+extern "C++" QMenu*
+Artifact::applicationCreateFileMenuForWindow(QWidget* parent)
+{
+ return new Artifact::ArtifactFileMenu(parent);
+}

@@ -1,3 +1,6 @@
+module;
+#include <QStringList>
+
 module Artifact.Widgets.Render.QueueManager;
 
 import Artifact.Layer.Abstract;

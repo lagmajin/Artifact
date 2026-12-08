@@ -14,6 +14,7 @@ module Artifact.Layers.GaussianSplat;
 
 import Artifact.Layer.CloneEffectSupport;
 import Artifact.Composition.Access;
+import Artifact.Composition.Abstract;
 import Time.Rational;
 import Frame.Position;
 import Size;
@@ -426,7 +427,7 @@ void ArtifactGaussianSplatLayer::fromJsonProperties(const QJsonObject& obj) {
     // property seeding order.
     setSourcePath(obj.value(QStringLiteral("gaussianSplatSourcePath")).toString());
     setPointScale(static_cast<float>(
-        obj.value(QStringLiteral("gaussianSplatPointScale")).toDouble(1.0));
+        obj.value(QStringLiteral("gaussianSplatPointScale")).toDouble(1.0)));
 }
 
 std::vector<ArtifactCore::PropertyGroup>

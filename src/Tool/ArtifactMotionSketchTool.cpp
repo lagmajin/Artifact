@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactToolOptionAccess.hpp"
 #include <utility>
 #include <vector>
 #include <map>
@@ -8,6 +9,7 @@ module;
 #include <wobjectimpl.h>
 #include <algorithm>
 #include <memory>
+#include <QSettings>
 
 module Artifact.Tool.MotionSketchTool;
 
@@ -505,3 +507,43 @@ const std::vector<QPointF>& ArtifactMotionSketchTool::sampledPoints() const
 }
 
 } // namespace Artifact
+
+extern "C++" void Artifact::applicationSetMotionSketchSmoothing(
+    void* opaqueTool, float factor)
+{
+    if (auto* tool = static_cast<ArtifactMotionSketchTool*>(opaqueTool))
+        tool->setSmoothing(factor);
+}
+
+extern "C++" void Artifact::applicationSetMotionSketchSampleRate(
+    void* opaqueTool, float framesPerSecond)
+{
+    if (auto* tool = static_cast<ArtifactMotionSketchTool*>(opaqueTool))
+        tool->setSampleRate(framesPerSecond);
+}
+
+extern "C++" void Artifact::applicationSetMotionSketchShowWireframe(
+    void* opaqueTool, bool enabled)
+{
+    if (auto* tool = static_cast<ArtifactMotionSketchTool*>(opaqueTool))
+        tool->setShowWireframe(enabled);
+}
+
+extern "C++" void Artifact::applicationRestoreMotionSketchSettings(
+    void* opaqueTool)
+{
+    auto* tool = static_cast<ArtifactMotionSketchTool*>(opaqueTool);
+    if (!tool) return;
+
+    QSettings settings;
+    tool->setSmoothing(settings.value(QStringLiteral("motionSketch/smoothing"),
+                                      tool->smoothing() * 100.0f).toFloat() / 100.0f);
+    tool->setSampleRate(settings.value(QStringLiteral("motionSketch/sampleRate"),
+                                       tool->sampleRate()).toFloat());
+    tool->setShowWireframe(settings.value(
+        QStringLiteral("motionSketch/showWireframe"),
+        tool->showWireframe()).toBool());
+    tool->setShowBackground(settings.value(
+        QStringLiteral("motionSketch/showBackground"),
+        tool->showBackground()).toBool());
+}

@@ -14,12 +14,10 @@ module;
 
 export module Artifact.MainWindow;
 
+import Artifact.Widgets.AI.ArtifactAICloudWidget;
 export import Dock.Manager;
 import Dock.NativeDockSurface;
-import Artifact.Widgets.AudioMixer;               // Added
-import Audio.Mixer;                               // Added
-import Artifact.Widgets.AI.ArtifactAICloudWidget; // Added
-import Widgets.ToolBar;
+export import Artifact.Workspace.ModeTypes;
 
 export namespace Artifact {
 

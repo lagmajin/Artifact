@@ -3,10 +3,11 @@ module;
 #include <QList>
 #include <QStringList>
 #include <utility>
+#include "../../include/Core/ArtifactWorkspaceModesOpaqueAccess.hpp"
 
 module Artifact.Workspace.Modes;
 
-import Widgets.ToolBar;
+import Artifact.Workspace.ModeTypes;
 
 namespace Artifact {
 
@@ -118,6 +119,27 @@ QList<WorkspaceModeInfo> workspaceModeInfos() {
       {WorkspaceMode::Audio, QStringLiteral("audio"),
        QStringLiteral("Audio"), QStringLiteral("Studio/viewmenu_workspace_audio.svg")},
   };
+}
+
+extern "C++" QString applicationWorkspaceModeTextForWindow(int mode) {
+  return Artifact::workspaceModeText(
+      static_cast<Artifact::WorkspaceMode>(mode));
+}
+
+extern "C++" int applicationWorkspaceModeFromTextForWindow(
+    const QString& text) {
+  return static_cast<int>(Artifact::workspaceModeInfoForText(text).mode);
+}
+
+extern "C++" void applicationForEachWorkspaceModeForWindow(
+    const std::function<void(int, const QString&, const QString&,
+                             const QString&)>& callback) {
+  if (!callback) {
+    return;
+  }
+  for (const auto& info : Artifact::workspaceModeInfos()) {
+    callback(static_cast<int>(info.mode), info.key, info.label, info.iconPath);
+  }
 }
 
 } // namespace Artifact

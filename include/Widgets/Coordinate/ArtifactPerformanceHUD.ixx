@@ -2,7 +2,7 @@
 #include <utility>
 
 #include <wobjectdefs.h>
-#include <QObject>
+#include <QWidget>
 
 export module Artifact.Widgets.PerformanceHUD;
 
@@ -14,7 +14,7 @@ export namespace Artifact {
 /// FPS / レイヤー数 / メモリ / ズーム率をビューポート隅に常時表示する。
 /// 既存の CompositionRenderController::setInfoOverlayText を利用するため、
 /// コントローラの変更は不要。
-class ArtifactPerformanceHUD : public QObject
+class ArtifactPerformanceHUD : public QWidget
 {
     W_OBJECT(ArtifactPerformanceHUD)
 private:
@@ -22,7 +22,7 @@ private:
     Impl* impl_;
 
 public:
-    explicit ArtifactPerformanceHUD(QObject* parent = nullptr);
+    explicit ArtifactPerformanceHUD(QWidget* parent = nullptr);
     ~ArtifactPerformanceHUD() override;
 
     /// 対象のレンダーコントローラを設定（必須）

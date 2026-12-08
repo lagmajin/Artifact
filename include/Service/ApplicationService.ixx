@@ -4,15 +4,13 @@ module;
 #include <QString>
 #include <wobjectdefs.h>
 
-namespace Artifact {
-class ArtifactApplicationManager;
-class ArtifactProjectService;
-class ArtifactActiveContextService;
-class ArtifactClipboardService;
-class ArtifactToolService;
-}
-
 export module Artifact.Service.Application;
+
+import Artifact.Application.Manager;
+import Artifact.Service.Project;
+import Artifact.Service.ActiveContext;
+import Artifact.Service.ClipboardManager;
+import Artifact.Tool.Service;
 
 export namespace Artifact {
 

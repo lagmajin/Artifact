@@ -12927,8 +12927,10 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
         }
       });
   impl_->viewOrientationWidget_->setActivatedCallback(
-      [this](ArtifactCore::ViewOrientationHotspot hotspot) {
+      [this](int hotspotValue) {
         if (impl_) {
+          const auto hotspot = static_cast<ArtifactCore::ViewOrientationHotspot>(
+              hotspotValue);
           if (auto *controller = impl_->activeRenderController()) {
             controller->setViewportOrientation(hotspot);
             impl_->viewOrientationWidget_->setOrientationQuaternion(

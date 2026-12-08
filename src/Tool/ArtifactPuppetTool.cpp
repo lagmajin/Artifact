@@ -1,4 +1,5 @@
 module;
+#include "../../include/Application/ArtifactPuppetToolAccess.hpp"
 #include <utility>
 #include <cstdint>
 #include <memory>
@@ -2053,3 +2054,59 @@ int ArtifactPuppetTool::pinTypeFor(const QString& pinId) const
 }
 
 } // namespace Artifact
+
+extern "C++" int Artifact::applicationPuppetToolModeForLayer(
+    void* opaqueTool, void* opaqueLayer)
+{
+    auto* tool = static_cast<ArtifactPuppetTool*>(opaqueTool);
+    auto* layer = static_cast<ArtifactAbstractLayer*>(opaqueLayer);
+    return tool && layer
+               ? static_cast<int>(tool->deformation2DMode(layer->id()))
+               : 0;
+}
+
+extern "C++" bool Artifact::applicationPuppetSetModeForLayer(
+    void* opaqueTool, void* opaqueLayer, bool gridMode, int columns, int rows)
+{
+    auto* tool = static_cast<ArtifactPuppetTool*>(opaqueTool);
+    auto* layer = static_cast<ArtifactAbstractLayer*>(opaqueLayer);
+    if (!tool || !layer) return false;
+    const auto mode = gridMode ? Deformation2DMode::Grid : Deformation2DMode::Pins;
+    return tool->setDeformation2DMode(layer->id(), mode, columns, rows);
+}
+
+extern "C++" bool Artifact::applicationPuppetRestoreLayerData(
+    void* opaqueTool, void* opaqueLayer, const QJsonObject& state)
+{
+    auto* tool = static_cast<ArtifactPuppetTool*>(opaqueTool);
+    auto* layer = static_cast<ArtifactAbstractLayer*>(opaqueLayer);
+    return tool && layer && tool->restoreLayerData(layer->id(), state, layer);
+}
+
+extern "C++" bool Artifact::applicationPuppetProportionalEditingEnabled(
+    void* opaqueTool)
+{
+    auto* tool = static_cast<ArtifactPuppetTool*>(opaqueTool);
+    return tool && tool->isProportionalEditingEnabled();
+}
+
+extern "C++" void Artifact::applicationPuppetSetProportionalEditingEnabled(
+    void* opaqueTool, bool enabled)
+{
+    if (auto* tool = static_cast<ArtifactPuppetTool*>(opaqueTool))
+        tool->setProportionalEditingEnabled(enabled);
+}
+
+extern "C++" float Artifact::applicationPuppetProportionalEditRadius(
+    void* opaqueTool)
+{
+    auto* tool = static_cast<ArtifactPuppetTool*>(opaqueTool);
+    return tool ? tool->proportionalEditRadius() : 120.0f;
+}
+
+extern "C++" void Artifact::applicationPuppetSetProportionalEditRadius(
+    void* opaqueTool, float radius)
+{
+    if (auto* tool = static_cast<ArtifactPuppetTool*>(opaqueTool))
+        tool->setProportionalEditRadius(radius);
+}

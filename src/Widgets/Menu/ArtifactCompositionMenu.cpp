@@ -38,6 +38,7 @@ module;
 #include <numeric>
 #include <wobjectimpl.h>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Menu.Composition;
 
 import Translation.Manager;
@@ -1804,4 +1805,11 @@ void ArtifactCompositionMenu::handleCreateCompositionRequested()
  if (impl_) impl_->showCreate();
 }
 
+}
+
+extern "C++" QMenu*
+Artifact::applicationCreateCompositionMenuForWindow(QWidget* mainWindow,
+                                                     QWidget* parent)
+{
+ return new Artifact::ArtifactCompositionMenu(mainWindow, parent);
 }

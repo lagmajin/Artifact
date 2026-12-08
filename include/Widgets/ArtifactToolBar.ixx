@@ -7,6 +7,8 @@ module;
 
 export module Widgets.ToolBar;
 
+export import Artifact.Workspace.ModeTypes;
+
 export namespace Artifact {
 
 // 表示モード列挙型
@@ -15,22 +17,6 @@ enum class ToolBarDisplayMode {
   IconsOnly, // アイコンのみ
   Compact    // 主要ツールのみ
 };
-
-// ワークスペースモード列挙型
-enum class WorkspaceMode {
-  Default,     // 標準
-  Import,      // 取り込み重視
-  Layout,      // レイアウト重視
-  Animation,   // アニメーション重視
-  VFX,         // エフェクト重視
-  Compositing, // 合成重視
-  Text,        // テキスト/キャプション重視
-  Export,      // 書き出し重視
-  Debug,       // 診断重視
-  Audio        // オーディオ重視
-};
-
-class ArtifactToolOptionsBar; // 前方宣言
 
 class ArtifactToolBar : public QToolBar {
   W_OBJECT(ArtifactToolBar)
@@ -63,7 +49,7 @@ public:
   WorkspaceMode workspaceMode() const;
 
   // Tool options bar
-  void setToolOptionsBar(ArtifactToolOptionsBar *bar);
+  void setToolOptionsBar(QWidget *bar);
   void setCurrentTool(const QString &toolName);
   void refreshFromApplicationState();
   void refreshFromSettings();

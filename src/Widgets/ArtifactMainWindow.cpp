@@ -2,8 +2,22 @@ module;
 #include "../../include/Widgets/Render/ArtifactCompositionFocusReview.hpp"
 #include "../../include/Widgets/Render/ArtifactDeformationUndoAccess.hpp"
 #include "../../include/Application/ArtifactPuppetToolAccess.hpp"
+#include "../../include/Application/ArtifactToolOptionAccess.hpp"
+#include "../../include/Application/ArtifactApplicationManagerOpaqueAccess.hpp"
+#include "../../include/Application/ArtifactCurrentLayerAccess.hpp"
+#include "../../include/Widgets/ArtifactMainWindowEventAccess.hpp"
+#include "../../include/Widgets/ArtifactToolBarOpaqueAccess.hpp"
+#include "../../include/Widgets/ArtifactToolOptionsBarOpaqueAccess.hpp"
+#include "../../include/Widgets/ArtifactAICloudWidgetOpaqueAccess.hpp"
+#include "../../include/Widgets/ArtifactStartupScreenshotOpaqueAccess.hpp"
+#include "../../include/Core/ArtifactWorkspaceModesOpaqueAccess.hpp"
+#include "../../include/Project/ArtifactProjectManagerOpaqueAccess.hpp"
+#include "../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
+#include "../../include/Widgets/ArtifactProjectManagerWidgetOpaqueAccess.hpp"
 #include <algorithm>
+#include <functional>
 #include <utility>
+#include <vector>
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -74,43 +88,23 @@ module;
 
 module Artifact.MainWindow;
 
+import Artifact.Widgets.AI.ArtifactAICloudWidget;
 import Widgets.Common.DialogPlacement;
-import Artifact.Application.Manager.Access;
-import Artifact.Tool.MotionSketchTool;
-import Artifact.Tool.Brush;
 import Artifact.Service.PlaybackTransport;
-import Artifact.Tool.Manager;
-import Artifact.Composition.Access;
 import Artifact.Event.Layer.Selection.Types;
 import Artifact.Event.Layer.Change.Types;
 import Artifact.Event.Project.State.Types;
 import Artifact.Event.Project.Composition.Types;
 import Artifact.Event.Workspace.Types;
-import Artifact.Layers.Selection.Manager;
 import Artifact.Layer.Abstract;
-import Artifact.Layer.Image;
-import Artifact.Layer.Shape;
-import Artifact.Layer.Text;
-import Event.Bus;
-import Text.Style;
-import Utils.String.UniString;
-import Widgets.ToolOptionsBar;
-import Artifact.Widgets.ProjectManagerWidget;
 import Artifact.Widgets.Welcome;
-import Artifact.Project.Manager;
 import Artifact.Service.Project;
 import Artifact.Composition.InitParams;
 import Artifact.Widgets.ImportAssetsDialog;
-import Menu.MenuBar;
-import Artifact.Menu.View;
-import Widgets.ToolBar;
 import Widgets.Dock.StyleManager;
 import Widgets.Utils.CSS;
 import Utils.Path;
 import Artifact.Widgets.AppDialogs;
-import Artifact.Widgets.StartupScreenshot;
-import Artifact.Widgets.AI.ArtifactAICloudWidget;
-import Artifact.Workspace.Modes;
 import Application.AppSettings;
 import Memory.SharedPtr;
 import Settings.Accessibility;
@@ -512,12 +506,7 @@ void refreshFloatingWidgetTree(QWidget *widget) {
   // on children — these fight against Qt's own layout propagation
   // and can produce stale-geometry artifacts during live resize.
 
-  for (auto *projectView :
-       widget->findChildren<Artifact::ArtifactProjectView *>()) {
-    if (projectView) {
-      projectView->refreshVisibleContent();
-    }
-  }
+  applicationRefreshProjectViewsForWindow(widget);
 
   widget->update();
 }
@@ -763,8 +752,7 @@ bool confirmUnsavedChangesForClose(QWidget *parent)
     return true;
   }
 
-  auto &manager = ArtifactProjectManager::getInstance();
-  QString path = manager.currentProjectPath();
+  QString path = applicationCurrentProjectPathForWindow();
   if (path.isEmpty()) {
     path = QFileDialog::getSaveFileName(
         parent, QStringLiteral("プロジェクトを保存"), QString(),
@@ -774,12 +762,12 @@ bool confirmUnsavedChangesForClose(QWidget *parent)
     }
   }
 
-  const auto result = manager.saveToFile(path);
-  if (result.success) {
+  QString error;
+  if (applicationSaveProjectForWindow(path, &error)) {
     return true;
   }
 
-  const QString error = result.errorMessage.trimmed();
+  error = error.trimmed();
   QMessageBox::warning(
       parent, QStringLiteral("保存できませんでした"),
       error.isEmpty()
@@ -1170,6 +1158,10 @@ public:
   Impl() = default;
 
   ~Impl() {
+    for (void* subscription : eventBusSubscriptions_) {
+      applicationDestroyEventSubscriptionForWindow(subscription);
+    }
+    eventBusSubscriptions_.clear();
 #if defined(ARTIFACT_QADS_COMPAT_BACKEND)
     delete dockBackend;
 #endif
@@ -1179,12 +1171,12 @@ public:
   ArtifactQadsDockAdapter *dockBackend = nullptr;
 #endif
   DockStyleManager *dockStyleManager = nullptr;
-  ArtifactToolBar *toolBar = nullptr;
-  ArtifactToolOptionsBar *toolOptionsBar = nullptr;
+  QToolBar *toolBar = nullptr;
+  QWidget *toolOptionsBar = nullptr;
   QToolBar *toolOptionsHost = nullptr;
   QToolButton *workspaceButton = nullptr;
   QVBoxLayout *rootLayout = nullptr;
-  ArtifactMenuBar *menuBar = nullptr;
+  QWidget *menuBar = nullptr;
   QStatusBar *statusBar = nullptr;
   QWidget *centralWidgetHost = nullptr;
 #if defined(ARTIFACT_QADS_COMPAT_BACKEND)
@@ -1261,8 +1253,7 @@ public:
 #if defined(ARTIFACT_QADS_COMPAT_BACKEND)
   QHash<CDockWidget *, std::function<QWidget *()>> lazyDockFactories;
 #endif
-  ArtifactCore::EventBus eventBus_ = ArtifactCore::globalEventBus();
-  std::vector<ArtifactCore::EventBus::Subscription> eventBusSubscriptions_;
+  std::vector<void*> eventBusSubscriptions_;
 
   QString nativeDockIdForWidget(const QWidget *widget) const {
     if (!widget) {
@@ -1364,7 +1355,8 @@ public:
       dock->update();
     });
     if (dock->windowTitle() == QStringLiteral("AI Cloud")) {
-      aiCloudWidget_ = qobject_cast<ArtifactAICloudWidget *>(widget);
+      aiCloudWidget_ =
+          applicationAICloudWidgetFromWindowWidget<ArtifactAICloudWidget>(widget);
     }
     if (placeholder && placeholder != widget) {
       placeholder->deleteLater();
@@ -1392,95 +1384,37 @@ public:
     if (!owner || !toolOptionsBar) {
       return;
     }
-
-    auto *selection = ArtifactLayerSelectionManager::instance();
-    const auto current =
-        selection ? selection->currentLayer() : ArtifactAbstractLayerPtr{};
-    const auto textLayer = ArtifactCore::dynamicPointerCast<ArtifactTextLayer>(current);
-    if (!textLayer) {
-      toolOptionsBar->clearTextOptions();
-      return;
-    }
-
-    toolOptionsBar->setTextOptions(
-        textLayer->fontFamily().toQString(),
-        static_cast<int>(std::max(1.0, static_cast<double>(textLayer->fontSize()))),
-        textLayer->isBold(),
-        textLayer->isItalic(), textLayer->isUnderline(),
-        static_cast<int>(textLayer->horizontalAlignment()),
-        static_cast<int>(textLayer->verticalAlignment()),
-        static_cast<int>(textLayer->wrapMode()),
-        static_cast<int>(textLayer->layoutMode()), true);
-
+    applicationSyncTextToolOptionsForWindow(
+        toolOptionsBar, applicationCurrentLayerOpaqueForWindow());
   }
 
   void syncShapeToolOptions(ArtifactMainWindow *owner) {
     if (!owner || !toolOptionsBar) {
       return;
     }
-
-    auto *selection = ArtifactLayerSelectionManager::instance();
-    const auto current =
-        selection ? selection->currentLayer() : ArtifactAbstractLayerPtr{};
-    const auto shapeLayer =
-        ArtifactCore::dynamicPointerCast<ArtifactShapeLayer>(current);
-    if (!shapeLayer) {
-      toolOptionsBar->clearShapeOptions();
-      return;
-    }
-
-    QSettings shapeSettings;
-    shapeSettings.setValue(QStringLiteral("shape/createType"),
-                           static_cast<int>(shapeLayer->shapeType()));
-
-    auto fmtDash = [](const std::vector<float> &pat) {
-      QStringList parts;
-      for (auto v : pat)
-        parts << QString::number(static_cast<double>(v), 'f', 1);
-      return parts.join(QStringLiteral(","));
-    };
-
-    toolOptionsBar->setShapeOptions(
-        static_cast<int>(shapeLayer->shapeType()),
-        std::max(1, shapeLayer->shapeWidth()),
-        std::max(1, shapeLayer->shapeHeight()), shapeLayer->fillEnabled(),
-        shapeLayer->strokeEnabled(),
-        static_cast<int>(std::lround(std::max(0.0f, shapeLayer->strokeWidth()))),
-        static_cast<int>(shapeLayer->strokeCap()),
-        static_cast<int>(shapeLayer->strokeJoin()),
-        static_cast<int>(shapeLayer->strokeAlign()),
-        fmtDash(shapeLayer->dashPattern()),
-        static_cast<int>(std::lround(std::max(0.0f, shapeLayer->cornerRadius()))),
-        std::max(3, shapeLayer->starPoints()),
-        std::clamp(static_cast<int>(
-                       std::lround(shapeLayer->starInnerRadius() * 100.0f)),
-                   0, 100),
-        std::max(3, shapeLayer->polygonSides()), true);
-
+    applicationSyncShapeToolOptionsForWindow(
+        toolOptionsBar, applicationCurrentLayerOpaqueForWindow());
   }
 
   void syncPuppetToolOptions(ArtifactMainWindow *owner) {
     if (!owner || !toolOptionsBar) return;
-    auto *selection = ArtifactLayerSelectionManager::instance();
-    const auto current = selection ? selection->currentLayer()
-                                   : ArtifactAbstractLayerPtr{};
-    const auto layer = current;
-    const auto *toolManager = static_cast<ArtifactToolManager*>(applicationToolManagerOpaque());
-    const auto activeTool = toolManager ? toolManager->activeTool()
-                                        : ToolType::Selection;
-    const bool puppetActive = activeTool == ToolType::Puppet;
-    if (!layer || !applicationPuppetToolAvailable()) {
-      toolOptionsBar->setPuppetOptions(0, 5, 5, !puppetActive);
+    auto* layer = static_cast<ArtifactAbstractLayer*>(
+        applicationCurrentLayerOpaqueForWindow());
+    const bool puppetActive = applicationPuppetToolActiveForWindow();
+    auto *puppet = applicationPuppetToolOpaqueForWindow();
+    if (!layer || !puppet) {
+      applicationToolOptionsSetPuppetForWindow(
+          toolOptionsBar, 0, 5, 5, !puppetActive);
       return;
     }
     const auto state = layer->deformation2DData();
-    toolOptionsBar->setPuppetOptions(
-        applicationPuppetToolModeForLayer(layer.get()),
+    applicationToolOptionsSetPuppetForWindow(
+        toolOptionsBar, applicationPuppetToolModeForLayer(puppet, layer),
         std::clamp(state.value(QStringLiteral("columns")).toInt(5), 2, 64),
         std::clamp(state.value(QStringLiteral("rows")).toInt(5), 2, 64),
         puppetActive, state.value(QStringLiteral("enabled")).toBool(true),
-        applicationPuppetProportionalEditingEnabled(),
-        static_cast<double>(applicationPuppetProportionalEditRadius()));
+        applicationPuppetProportionalEditingEnabled(puppet),
+        static_cast<double>(applicationPuppetProportionalEditRadius(puppet)));
   }
 };
 
@@ -1497,16 +1431,11 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
   QTimer::singleShot(0, this, [this]() {
     if (!impl_ || impl_->menuBarInitialized)
       return;
-    auto *menuBar = new ArtifactMenuBar(this, this);
+    auto *menuBar = applicationCreateMenuBarForWindow(this);
     impl_->menuBar = menuBar;
     // The menu is created lazily to preserve the existing action bootstrap,
     // but it must remain the first chrome row in the QWidget root layout.
     impl_->rootLayout->insertWidget(0, menuBar);
-
-    // Pass main window reference to view menu for dynamic panel listing
-    if (auto *viewMenu = menuBar->findChild<ArtifactViewMenu *>()) {
-      viewMenu->setMainWindow(this);
-    }
 
     impl_->menuBarInitialized = true;
     if (impl_->focusMode_) {
@@ -1515,7 +1444,7 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
     }
   });
 
-  auto *toolBar = new ArtifactToolBar(this);
+  auto *toolBar = applicationCreateToolBarForWindow(this);
   impl_->rootLayout->addWidget(toolBar);
   impl_->toolBar = toolBar;
 
@@ -1524,39 +1453,47 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
   workspaceButton->setAccessibleName(QStringLiteral("Workspace mode"));
   workspaceButton->setAccessibleDescription(QStringLiteral(
       "Choose the active workspace layout and editing mode."));
-  workspaceButton->setText(Artifact::workspaceModeInfo(WorkspaceMode::Default).label);
+  workspaceButton->setText(applicationWorkspaceModeTextForWindow(
+      static_cast<int>(WorkspaceMode::Default)));
   workspaceButton->setPopupMode(QToolButton::InstantPopup);
   workspaceButton->setAutoRaise(true);
   workspaceButton->setMinimumHeight(Artifact::Accessibility::scaledSize(38));
   workspaceButton->setPalette(toolBar->palette());
   workspaceButton->setStyle(toolBar->style());
   auto *workspaceMenu = new QMenu(workspaceButton);
-  for (const auto &info : Artifact::workspaceModeInfos()) {
-    QAction *action = workspaceMenu->addAction(info.label);
-    action->setIcon(QIcon(resolveIconPath(info.iconPath)));
-    action->setData(static_cast<int>(info.mode));
-    QObject::connect(action, &QAction::triggered, this, [this, mode = info.mode]() {
-      setWorkspaceMode(mode);
-    });
-    if (info.mode == WorkspaceMode::Default) {
-      workspaceButton->setText(info.label);
-    }
-  };
+  applicationForEachWorkspaceModeForWindow(
+      [this, workspaceButton, workspaceMenu](
+          int modeValue, const QString&, const QString& label,
+          const QString& iconPath) {
+        QAction *action = workspaceMenu->addAction(label);
+        action->setIcon(QIcon(resolveIconPath(iconPath)));
+        action->setData(modeValue);
+        QObject::connect(action, &QAction::triggered, this,
+                         [this, modeValue]() {
+                           setWorkspaceMode(
+                               static_cast<WorkspaceMode>(modeValue));
+                         });
+        if (modeValue == static_cast<int>(WorkspaceMode::Default)) {
+          workspaceButton->setText(label);
+        }
+      });
   workspaceButton->setMenu(workspaceMenu);
   toolBar->addWidget(workspaceButton);
 
-  impl_->toolOptionsBar = new ArtifactToolOptionsBar(this);
-  impl_->toolOptionsBar->clearTextOptions();
-  impl_->toolOptionsBar->clearShapeOptions();
+  impl_->toolOptionsBar = applicationCreateToolOptionsBarForWindow(this);
+  applicationToolOptionsClearTextForWindow(impl_->toolOptionsBar);
+  applicationToolOptionsClearShapeForWindow(impl_->toolOptionsBar);
   impl_->toolOptionsHost = new QToolBar(this);
   impl_->toolOptionsHost->setObjectName(QStringLiteral("ArtifactToolOptionsBar"));
   if (auto *settings = ArtifactCore::ArtifactAppSettings::instance()) {
-    impl_->workspaceMode_ = Artifact::workspaceModeInfoForText(
-                                settings->projectDefaultWorkspaceModeText())
-                                .mode;
+    impl_->workspaceMode_ = static_cast<WorkspaceMode>(
+        applicationWorkspaceModeFromTextForWindow(
+            settings->projectDefaultWorkspaceModeText()));
   }
   if (impl_->workspaceButton) {
-    impl_->workspaceButton->setText(Artifact::workspaceModeText(impl_->workspaceMode_));
+        impl_->workspaceButton->setText(
+            applicationWorkspaceModeTextForWindow(
+                static_cast<int>(impl_->workspaceMode_)));
   }
   impl_->toolOptionsHost->setMovable(false);
   impl_->toolOptionsHost->setFloatable(false);
@@ -1591,11 +1528,12 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
   optionsScroll->viewport()->setBackgroundRole(QPalette::Window);
   impl_->toolOptionsHost->addWidget(optionsScroll);
   impl_->rootLayout->addWidget(impl_->toolOptionsHost);
-  toolBar->setToolOptionsBar(impl_->toolOptionsBar);
-  toolBar->refreshFromApplicationState();
+  applicationToolBarSetOptionsBarForWindow(toolBar, impl_->toolOptionsBar);
+  applicationToolBarRefreshApplicationStateForWindow(toolBar);
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<WorkspaceModeChangedEvent>(
-          [this](const WorkspaceModeChangedEvent &event) {
+      applicationSubscribeWorkspaceModeEventForWindow(
+          [this](const void* opaqueEvent) {
+            const auto& event = *static_cast<const WorkspaceModeChangedEvent*>(opaqueEvent);
             const int modeValue = event.mode;
             const auto apply = [this, modeValue]() {
               if (!impl_ ||
@@ -1607,7 +1545,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
               impl_->workspaceMode_ = mode;
               if (impl_->workspaceButton) {
                 impl_->workspaceButton->setText(
-                    Artifact::workspaceModeText(mode));
+                    applicationWorkspaceModeTextForWindow(
+                        static_cast<int>(mode)));
               }
             };
             if (QThread::currentThread() == thread()) {
@@ -1620,17 +1559,17 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
   // Tool diagnostics use the existing internal tool state event. The toolbar
   // action itself remains a local widget boundary.
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<ToolChangedEvent>(
-          [this](const ToolChangedEvent &event) {
+      applicationSubscribeToolChangedEventForWindow(
+          [this](const void* opaqueEvent) {
             if (impl_) impl_->syncPuppetToolOptions(this);
-            switch (event.toolType) {
-            case ToolType::Move:
+            switch (applicationToolChangedDiagnosticForWindow(opaqueEvent)) {
+            case 1:
               qDebug() << "[MainWindow] Move tool selected (W)";
               break;
-            case ToolType::Rotation:
+            case 2:
               qDebug() << "[MainWindow] Rotate tool selected (E)";
               break;
-            case ToolType::Scale:
+            case 3:
               qDebug() << "[MainWindow] Scale tool selected (R)";
               break;
             default:
@@ -1639,30 +1578,28 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
           }));
 
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<ToolOptionChangedEvent>(
-          [this](const ToolOptionChangedEvent &event) {
+      applicationSubscribeToolOptionChangedEventForWindow(
+          [this](const void* opaqueEvent) {
+        const auto& event = *static_cast<const ToolOptionChangedEvent*>(opaqueEvent);
         const QString &toolName = event.toolName;
         const QString &optionName = event.optionName;
         const QVariant &value = event.value;
-        auto *selection = ArtifactLayerSelectionManager::instance();
-        const auto current =
-            selection ? selection->currentLayer() : ArtifactAbstractLayerPtr{};
+        auto* current = static_cast<ArtifactAbstractLayer*>(
+            applicationCurrentLayerOpaqueForWindow());
 
-        if (toolName == QStringLiteral("シェイプ") &&
-            optionName == QStringLiteral("shapeType")) {
-          QSettings shapeSettings;
-          shapeSettings.setValue(QStringLiteral("shape/createType"),
-                                 value.toInt());
+        if (applicationApplyLayerToolOptionForWindow(opaqueEvent, current)) {
+          return;
         }
 
         if (toolName == QStringLiteral("パペット")) {
-          const auto layer = current;
-          auto *puppet = applicationPuppetToolOpaque();
+          auto* layer = current;
+          auto *puppet = applicationPuppetToolOpaqueForWindow();
           if (!layer || !puppet) return;
           const auto state = layer->deformation2DData();
           const int columns = std::clamp(state.value(QStringLiteral("columns")).toInt(5), 2, 64);
           const int rows = std::clamp(state.value(QStringLiteral("rows")).toInt(5), 2, 64);
-          const bool gridMode = applicationPuppetToolModeForLayer(layer.get()) == 1;
+          const bool gridMode =
+              applicationPuppetToolModeForLayer(puppet, layer) == 1;
           if (optionName == QStringLiteral("enabled")) {
             const bool enabled = value.toBool();
             if (state.value(QStringLiteral("enabled")).toBool(true) != enabled) {
@@ -1671,9 +1608,9 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
               after[QStringLiteral("enabled")] = enabled;
               layer->setDeformation2DData(after);
               if (auto *undo = UndoManager::instance()) {
-                if (!pushCompositionDeformationUndo(undo, &current, before, after,
+                if (!pushCompositionDeformationUndo(undo, current, before, after,
                         QStringLiteral("Toggle 2D Deformer"), puppet)) {
-                  applicationPuppetRestoreLayerData(layer.get(), before);
+                  applicationPuppetRestoreLayerData(puppet, layer, before);
                   impl_->syncPuppetToolOptions(this);
                 }
               }
@@ -1682,14 +1619,15 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             const bool requestedGridMode = value.toInt() == 1;
             if (requestedGridMode != gridMode) {
               const QJsonObject before = layer->deformation2DData();
-              if (applicationPuppetSetModeForLayer(layer.get(), requestedGridMode,
+              if (applicationPuppetSetModeForLayer(puppet, layer,
+                                                    requestedGridMode,
                                                     columns, rows)) {
                 impl_->syncPuppetToolOptions(this);
                 if (auto *undo = UndoManager::instance()) {
                   const QJsonObject after = layer->deformation2DData();
-                  if (!pushCompositionDeformationUndo(undo, &current, before, after,
+                  if (!pushCompositionDeformationUndo(undo, current, before, after,
                         QStringLiteral("Change 2D Deformer Mode"), puppet)) {
-                    applicationPuppetRestoreLayerData(layer.get(), before);
+                    applicationPuppetRestoreLayerData(puppet, layer, before);
                     impl_->syncPuppetToolOptions(this);
                   }
                 }
@@ -1700,14 +1638,14 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
           } else if (optionName == QStringLiteral("columns") && gridMode) {
             const QJsonObject before = layer->deformation2DData();
             if (value.toInt() != columns &&
-                applicationPuppetSetModeForLayer(layer.get(), true,
+                applicationPuppetSetModeForLayer(puppet, layer, true,
                                                  value.toInt(), rows)) {
               impl_->syncPuppetToolOptions(this);
               if (auto *undo = UndoManager::instance()) {
                 const QJsonObject after = layer->deformation2DData();
-                if (!pushCompositionDeformationUndo(undo, &current, before, after,
+                if (!pushCompositionDeformationUndo(undo, current, before, after,
                         QStringLiteral("Change Deformer Grid Columns"), puppet)) {
-                  applicationPuppetRestoreLayerData(layer.get(), before);
+                  applicationPuppetRestoreLayerData(puppet, layer, before);
                   impl_->syncPuppetToolOptions(this);
                 }
               }
@@ -1715,14 +1653,14 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
           } else if (optionName == QStringLiteral("rows") && gridMode) {
             const QJsonObject before = layer->deformation2DData();
             if (value.toInt() != rows &&
-                applicationPuppetSetModeForLayer(layer.get(), true,
+                applicationPuppetSetModeForLayer(puppet, layer, true,
                                                  columns, value.toInt())) {
               impl_->syncPuppetToolOptions(this);
               if (auto *undo = UndoManager::instance()) {
                 const QJsonObject after = layer->deformation2DData();
-                if (!pushCompositionDeformationUndo(undo, &current, before, after,
+                if (!pushCompositionDeformationUndo(undo, current, before, after,
                         QStringLiteral("Change Deformer Grid Rows"), puppet)) {
-                  applicationPuppetRestoreLayerData(layer.get(), before);
+                  applicationPuppetRestoreLayerData(puppet, layer, before);
                   impl_->syncPuppetToolOptions(this);
                 }
               }
@@ -1730,9 +1668,11 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
           } else if (optionName == QStringLiteral("proportionalEnabled")) {
             // 比例編集は編集中の扱いではなくツール状態のトグルなので Undo を
             // 持たない。編集中のピンを消さないよう、単なる状態の切替とする。
-            applicationPuppetSetProportionalEditingEnabled(value.toBool());
+            applicationPuppetSetProportionalEditingEnabled(puppet,
+                                                           value.toBool());
           } else if (optionName == QStringLiteral("proportionalRadius")) {
-            applicationPuppetSetProportionalEditRadius(value.toFloat());
+            applicationPuppetSetProportionalEditRadius(puppet,
+                                                       value.toFloat());
           }
           return;
         }
@@ -1740,99 +1680,13 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
         if (toolName == QStringLiteral("ブラシ") ||
             toolName == QStringLiteral("消しゴム") ||
             toolName == QStringLiteral("コピースタンプ")) {
-          auto *brushTool = static_cast<ArtifactBrushTool*>(applicationBrushToolOpaque());
+          auto *brushTool = applicationBrushToolOpaqueForWindow();
           if (!brushTool) {
             return;
           }
-          if (optionName == QStringLiteral("brushSize") ||
-              optionName == QStringLiteral("size") ||
-              (toolName == QStringLiteral("コピースタンプ") &&
-               optionName == QStringLiteral("radius"))) {
-            brushTool->setRadius(
-                std::clamp(value.toFloat(), 1.0f, 2500.0f));
-          } else if (toolName == QStringLiteral("コピースタンプ") &&
-                     optionName == QStringLiteral("aligned")) {
-            brushTool->setCloneAligned(value.toBool());
-          } else if (toolName == QStringLiteral("コピースタンプ") &&
-                     optionName == QStringLiteral("timeOffset")) {
-            brushTool->setCloneTimeOffset(value.toInt());
-          } else if (optionName == QStringLiteral("brushOpacity") ||
-                     optionName == QStringLiteral("opacity") ||
-                     optionName == QStringLiteral("strength")) {
-            brushTool->setOpacity(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("lastStrokeOnly")) {
-            brushTool->setLastStrokeOnly(value.toBool());
-          } else if (optionName == QStringLiteral("mode")) {
-            brushTool->setEraserModeKind(value.toInt());
-          } else if (optionName == QStringLiteral("brushFlow")) {
-            brushTool->setFlow(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("brushHardness")) {
-            brushTool->setHardness(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("hardness")) {
-            brushTool->setHardness(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("angle")) {
-            brushTool->setAngle(value.toFloat());
-          } else if (optionName == QStringLiteral("roundness")) {
-            brushTool->setRoundness(
-                std::clamp(value.toFloat() / 100.0f, 0.01f, 1.0f));
-          } else if (optionName == QStringLiteral("brushSpacing")) {
-            brushTool->setSpacing(
-                std::clamp(value.toFloat() / 100.0f, 0.01f, 10.0f));
-          } else if (optionName == QStringLiteral("brushAngle")) {
-            brushTool->setAngle(value.toFloat());
-          } else if (optionName == QStringLiteral("brushRoundness")) {
-            brushTool->setRoundness(
-                std::clamp(value.toFloat() / 100.0f, 0.01f, 1.0f));
-          } else if (optionName == QStringLiteral("sizeJitter")) {
-            brushTool->setSizeJitter(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("opacityJitter")) {
-            brushTool->setOpacityJitter(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("scatter")) {
-            brushTool->setScatter(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("angleJitter")) {
-            brushTool->setAngleJitter(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("roundnessJitter")) {
-            brushTool->setRoundnessJitter(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("flowJitter")) {
-            brushTool->setFlowJitter(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          } else if (optionName == QStringLiteral("pressureAffectsFlow")) {
-            brushTool->setPressureAffectsFlow(value.toBool());
-          } else if (optionName == QStringLiteral("pressureAffectsSize")) {
-            brushTool->setPressureAffectsSize(value.toBool());
-          } else if (optionName == QStringLiteral("pressureAffectsOpacity")) {
-            brushTool->setPressureAffectsOpacity(value.toBool());
-          } else if (optionName == QStringLiteral("tiltAffectsAngle")) {
-            brushTool->setTiltAffectsAngle(value.toBool());
-          } else if (optionName == QStringLiteral("tiltAffectsRoundness")) {
-            brushTool->setTiltAffectsRoundness(value.toBool());
-          } else if (optionName == QStringLiteral("brushColor")) {
-            const QStringList channels = value.toString().split(
-                QLatin1Char(','), Qt::KeepEmptyParts);
-            if (channels.size() == 4) {
-              bool okR = false, okG = false, okB = false, okA = false;
-              const float r = channels[0].toFloat(&okR);
-              const float g = channels[1].toFloat(&okG);
-              const float b = channels[2].toFloat(&okB);
-              const float a = channels[3].toFloat(&okA);
-              if (okR && okG && okB && okA) {
-                brushTool->setColor(
-                    FloatRGBA(std::clamp(r, 0.0f, 1.0f),
-                              std::clamp(g, 0.0f, 1.0f),
-                              std::clamp(b, 0.0f, 1.0f),
-                              std::clamp(a, 0.0f, 1.0f)));
-              }
-            }
-          }
+          applicationApplyBrushOption(
+              brushTool, optionName, value,
+              toolName == QStringLiteral("コピースタンプ"));
           QSettings brushSettings;
           brushSettings.setValue(QStringLiteral("brush/%1").arg(optionName),
                                  value);
@@ -1843,10 +1697,9 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             optionName == QStringLiteral("smoothing")) {
           QSettings motionSettings;
           motionSettings.setValue(QStringLiteral("motionSketch/smoothing"), value);
-          if (static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())) {
-            static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())->setSmoothing(
-                std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
-          }
+          applicationSetMotionSketchSmoothing(
+              applicationMotionSketchToolOpaqueForWindow(),
+              std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f));
           return;
         }
 
@@ -1854,10 +1707,9 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             optionName == QStringLiteral("sampleRate")) {
           QSettings motionSettings;
           motionSettings.setValue(QStringLiteral("motionSketch/sampleRate"), value);
-          if (static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())) {
-            static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())->setSampleRate(
-                std::clamp(value.toFloat(), 1.0f, 60.0f));
-          }
+          applicationSetMotionSketchSampleRate(
+              applicationMotionSketchToolOpaqueForWindow(),
+              std::clamp(value.toFloat(), 1.0f, 60.0f));
           return;
         }
 
@@ -1865,353 +1717,21 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             optionName == QStringLiteral("showWireframe")) {
           QSettings motionSettings;
           motionSettings.setValue(QStringLiteral("motionSketch/showWireframe"), value);
-          if (static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())) {
-            static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())->setShowWireframe(value.toBool());
-          }
+          applicationSetMotionSketchShowWireframe(
+              applicationMotionSketchToolOpaqueForWindow(), value.toBool());
           return;
         }
 
-        if (toolName == QStringLiteral("テキスト")) {
-          const auto textLayer =
-              ArtifactCore::dynamicPointerCast<ArtifactTextLayer>(current);
-          if (!textLayer) {
-            return;
-          }
-
-          bool changed = false;
-          if (optionName == QStringLiteral("font")) {
-            const QString family = value.toString().trimmed();
-            if (!family.isEmpty() &&
-                textLayer->fontFamily().toQString() != family) {
-              textLayer->setFontFamily(
-                  ArtifactCore::UniString::fromQString(family));
-              changed = true;
-            }
-          } else if (optionName == QStringLiteral("fontSize")) {
-            const float fontSize = std::max(1.0, static_cast<double>(value.toFloat()));
-            if (std::abs(textLayer->fontSize() - fontSize) > 0.001f) {
-              textLayer->setFontSize(fontSize);
-              changed = true;
-            }
-          } else if (optionName == QStringLiteral("bold")) {
-            const bool enabled = value.toBool();
-            if (textLayer->isBold() != enabled) {
-              textLayer->setBold(enabled);
-              changed = true;
-            }
-          } else if (optionName == QStringLiteral("italic")) {
-            const bool enabled = value.toBool();
-            if (textLayer->isItalic() != enabled) {
-              textLayer->setItalic(enabled);
-              changed = true;
-            }
-          } else if (optionName == QStringLiteral("underline")) {
-            const bool enabled = value.toBool();
-            if (textLayer->isUnderline() != enabled) {
-              textLayer->setUnderline(enabled);
-              changed = true;
-            }
-          } else if (optionName == QStringLiteral("horizontalAlignment")) {
-            const auto alignment =
-                static_cast<ArtifactCore::TextHorizontalAlignment>(value.toInt());
-            if (textLayer->horizontalAlignment() != alignment) {
-              textLayer->setHorizontalAlignment(alignment);
-              changed = true;
-            }
-          } else if (optionName == QStringLiteral("verticalAlignment")) {
-            const auto alignment =
-                static_cast<ArtifactCore::TextVerticalAlignment>(value.toInt());
-            if (textLayer->verticalAlignment() != alignment) {
-              textLayer->setVerticalAlignment(alignment);
-              changed = true;
-            }
-          } else if (optionName == QStringLiteral("wrapMode")) {
-            const auto wrapMode =
-                static_cast<ArtifactCore::TextWrapMode>(value.toInt());
-            if (textLayer->wrapMode() != wrapMode) {
-              textLayer->setWrapMode(wrapMode);
-              changed = true;
-            }
-          } else if (optionName == QStringLiteral("layoutMode")) {
-            const auto layoutMode = static_cast<TextLayoutMode>(value.toInt());
-            if (textLayer->layoutMode() != layoutMode) {
-              textLayer->setLayoutMode(layoutMode);
-              changed = true;
-            }
-          }
-
-          if (!changed) {
-            return;
-          }
-
-          textLayer->setDirty(LayerDirtyFlag::Property);
-          textLayer->addDirtyReason(LayerDirtyReason::UserEdit);
-          textLayer->changed();
-          if (auto *comp = static_cast<ArtifactAbstractCompositionAccess *>(
-                  textLayer->composition())) {
-            ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
-                LayerChangedEvent{comp->id().toString(),
-                                  textLayer->id().toString(),
-                                  LayerChangedEvent::ChangeType::Modified});
-          }
-          return;
-        }
-
-        if (toolName != QStringLiteral("シェイプ")) {
-          return;
-        }
-
-        const auto shapeLayer =
-            ArtifactCore::dynamicPointerCast<ArtifactShapeLayer>(current);
-        if (!shapeLayer) {
-          return;
-        }
-
-        bool changed = false;
-        if (optionName == QStringLiteral("shapeType")) {
-          const auto shapeType = static_cast<Artifact::ShapeType>(value.toInt());
-          if (shapeLayer->shapeType() != shapeType) {
-            shapeLayer->setShapeType(shapeType);
-            changed = true;
-          }
-        } else if (optionName == QStringLiteral("shapeWidth")) {
-          const int width = std::max(1, value.toInt());
-          if (shapeLayer->shapeWidth() != width) {
-            shapeLayer->setSize(width, shapeLayer->shapeHeight());
-            changed = true;
-          }
-        } else if (optionName == QStringLiteral("shapeHeight")) {
-          const int height = std::max(1, value.toInt());
-          if (shapeLayer->shapeHeight() != height) {
-            shapeLayer->setSize(shapeLayer->shapeWidth(), height);
-            changed = true;
-          }
-        } else if (optionName == QStringLiteral("fillEnabled")) {
-          const bool enabled = value.toBool();
-          if (shapeLayer->fillEnabled() != enabled) {
-            shapeLayer->setFillEnabled(enabled);
-            changed = true;
-          }
-        } else if (optionName == QStringLiteral("strokeEnabled")) {
-          const bool enabled = value.toBool();
-          if (shapeLayer->strokeEnabled() != enabled) {
-            shapeLayer->setStrokeEnabled(enabled);
-            changed = true;
-          }
-        } else if (optionName == QStringLiteral("strokeWidth")) {
-          const float strokeWidth = std::max(0.0f, value.toFloat());
-          if (std::abs(shapeLayer->strokeWidth() - strokeWidth) > 0.001f) {
-            shapeLayer->setStrokeWidth(strokeWidth);
-            changed = true;
-          }
-        } else if (optionName == QStringLiteral("strokeCap")) {
-          const auto cap = static_cast<Artifact::StrokeCap>(value.toInt());
-          if (shapeLayer->strokeCap() != cap) {
-            shapeLayer->setStrokeCap(cap);
-            changed = true;
-          }
-        } else if (optionName == QStringLiteral("strokeJoin")) {
-          const auto join = static_cast<Artifact::StrokeJoin>(value.toInt());
-          if (shapeLayer->strokeJoin() != join) {
-            shapeLayer->setStrokeJoin(join);
-            changed = true;
-          }
-        } else if (optionName == QStringLiteral("strokeAlign")) {
-          const auto align = static_cast<Artifact::StrokeAlign>(value.toInt());
-          if (shapeLayer->strokeAlign() != align) {
-            shapeLayer->setStrokeAlign(align);
-            changed = true;
-          }
-        } else if (optionName == QStringLiteral("dashPattern")) {
-          const QString text = value.toString();
-          std::vector<float> pattern;
-          const auto parts = text.split(QStringLiteral(","),
-                                        Qt::SkipEmptyParts);
-          for (const auto &p : parts) {
-            bool ok = false;
-            const float v = p.trimmed().toFloat(&ok);
-            if (ok && v > 0.0f)
-              pattern.push_back(v);
-          }
-          shapeLayer->setDashPattern(pattern);
-          changed = true;
-        } else if (optionName == QStringLiteral("shapePrimary")) {
-          switch (shapeLayer->shapeType()) {
-          case Artifact::ShapeType::Rect:
-          case Artifact::ShapeType::Square:
-          case Artifact::ShapeType::Diamond: {
-            const float radius = std::max(0.0f, value.toFloat());
-            if (std::abs(shapeLayer->cornerRadius() - radius) > 0.001f) {
-              shapeLayer->setCornerRadius(radius);
-              changed = true;
-            }
-            break;
-          }
-          case Artifact::ShapeType::Star: {
-            const int points = std::max(3, value.toInt());
-            if (shapeLayer->starPoints() != points) {
-              shapeLayer->setStarPoints(points);
-              changed = true;
-            }
-            break;
-          }
-          case Artifact::ShapeType::Polygon: {
-            const int sides = std::max(3, value.toInt());
-            if (shapeLayer->polygonSides() != sides) {
-              shapeLayer->setPolygonSides(sides);
-              changed = true;
-            }
-            break;
-          }
-          case Artifact::ShapeType::Gear: {
-            const int teeth = std::clamp(value.toInt(), 3, 64);
-            if (shapeLayer->polygonSides() != teeth) {
-              shapeLayer->setPolygonSides(teeth);
-              changed = true;
-            }
-            break;
-          }
-          default:
-            break;
-          }
-        } else if (optionName == QStringLiteral("shapeSecondary") &&
-                   (shapeLayer->shapeType() == Artifact::ShapeType::Star ||
-                    shapeLayer->shapeType() == Artifact::ShapeType::Arrow ||
-                    shapeLayer->shapeType() == Artifact::ShapeType::Heart ||
-                    shapeLayer->shapeType() == Artifact::ShapeType::Gear ||
-                    shapeLayer->shapeType() == Artifact::ShapeType::Cross)) {
-          const float innerRadius =
-              std::clamp(value.toFloat() / 100.0f, 0.0f, 1.0f);
-          if (std::abs(shapeLayer->starInnerRadius() - innerRadius) > 0.001f) {
-            shapeLayer->setStarInnerRadius(innerRadius);
-            changed = true;
-          }
-        }
-
-        if (!changed) {
-          return;
-        }
-
-        shapeLayer->setDirty(LayerDirtyFlag::Property);
-        shapeLayer->addDirtyReason(LayerDirtyReason::UserEdit);
-        if (auto *comp = static_cast<ArtifactAbstractCompositionAccess *>(
-                shapeLayer->composition())) {
-          ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
-              LayerChangedEvent{comp->id().toString(),
-                                shapeLayer->id().toString(),
-                                LayerChangedEvent::ChangeType::Modified});
-        }
       }));
 
-  // Restore the shared brush profile after the option route is established.
-  // The toolbar widgets may be recreated independently, so the BrushTool is
-  // the single source of truth for the restored values.
-  {
-    if (auto *brushTool = static_cast<ArtifactBrushTool*>(applicationBrushToolOpaque())) {
-      QSettings brushSettings;
-      brushTool->setRadius(brushSettings.value(QStringLiteral("brush/brushSize"),
-                                               brushTool->radius()).toFloat());
-      brushTool->setOpacity(brushSettings.value(QStringLiteral("brush/brushOpacity"),
-                                                brushTool->opacity() * 100.0f).toFloat() /
-                            100.0f);
-      brushTool->setFlow(brushSettings.value(QStringLiteral("brush/brushFlow"),
-                                             brushTool->flow() * 100.0f).toFloat() /
-                        100.0f);
-      brushTool->setHardness(brushSettings.value(QStringLiteral("brush/brushHardness"),
-                                                 brushTool->hardness() * 100.0f).toFloat() /
-                             100.0f);
-      brushTool->setSpacing(brushSettings.value(QStringLiteral("brush/brushSpacing"),
-                                                brushTool->spacing() * 100.0f).toFloat() /
-                            100.0f);
-      brushTool->setAngle(brushSettings.value(QStringLiteral("brush/brushAngle"),
-                                              brushTool->angle()).toFloat());
-      brushTool->setRoundness(brushSettings.value(QStringLiteral("brush/brushRoundness"),
-                                                  brushTool->roundness() * 100.0f).toFloat() /
-                              100.0f);
-      brushTool->setSizeJitter(brushSettings.value(QStringLiteral("brush/sizeJitter"),
-                                                   brushTool->sizeJitter() * 100.0f).toFloat() /
-                               100.0f);
-      brushTool->setOpacityJitter(brushSettings.value(QStringLiteral("brush/opacityJitter"),
-                                                      brushTool->opacityJitter() * 100.0f).toFloat() /
-                                  100.0f);
-      brushTool->setScatter(brushSettings.value(QStringLiteral("brush/scatter"),
-                                                brushTool->scatter() * 100.0f).toFloat() /
-                            100.0f);
-      brushTool->setAngleJitter(brushSettings.value(QStringLiteral("brush/angleJitter"),
-                                                    brushTool->angleJitter() * 100.0f).toFloat() /
-                                100.0f);
-      brushTool->setRoundnessJitter(brushSettings.value(QStringLiteral("brush/roundnessJitter"),
-                                                        brushTool->roundnessJitter() * 100.0f).toFloat() /
-                                    100.0f);
-      brushTool->setFlowJitter(brushSettings.value(QStringLiteral("brush/flowJitter"),
-                                                   brushTool->flowJitter() * 100.0f).toFloat() /
-                               100.0f);
-      brushTool->setPressureAffectsFlow(brushSettings.value(QStringLiteral("brush/pressureAffectsFlow"),
-                                                             brushTool->pressureAffectsFlow()).toBool());
-      brushTool->setPressureAffectsSize(brushSettings.value(QStringLiteral("brush/pressureAffectsSize"),
-                                                             brushTool->pressureAffectsSize()).toBool());
-      brushTool->setPressureAffectsOpacity(brushSettings.value(QStringLiteral("brush/pressureAffectsOpacity"),
-                                                                brushTool->pressureAffectsOpacity()).toBool());
-      brushTool->setTiltAffectsAngle(brushSettings.value(QStringLiteral("brush/tiltAffectsAngle"),
-                                                         brushTool->tiltAffectsAngle()).toBool());
-      brushTool->setTiltAffectsRoundness(brushSettings.value(QStringLiteral("brush/tiltAffectsRoundness"),
-                                                             brushTool->tiltAffectsRoundness()).toBool());
-      brushTool->setEraserModeKind(
-          brushSettings.value(QStringLiteral("brush/mode"),
-                              brushSettings.value(QStringLiteral("eraser/mode"),
-                                                  brushTool->eraserModeKind()))
-              .toInt());
-      brushTool->setLastStrokeOnly(
-          brushSettings.value(QStringLiteral("brush/lastStrokeOnly"),
-                              brushSettings.value(QStringLiteral("eraser/lastStrokeOnly"),
-                                                  brushTool->lastStrokeOnly()))
-              .toBool());
-      if (!brushSettings.contains(QStringLiteral("brush/brushSize"))) {
-        brushTool->setRadius(brushSettings.value(
-            QStringLiteral("brush/radius"), brushTool->radius()).toFloat());
-      }
-      brushTool->setCloneAligned(brushSettings.value(
-          QStringLiteral("brush/aligned"), brushTool->cloneAligned()).toBool());
-      brushTool->setCloneTimeOffset(brushSettings.value(
-          QStringLiteral("brush/timeOffset"), brushTool->cloneTimeOffset()).toInt());
-      const QString colorText =
-          brushSettings.value(QStringLiteral("brush/brushColor")).toString();
-      const QStringList channels = colorText.split(QLatin1Char(','),
-                                                    Qt::KeepEmptyParts);
-      if (channels.size() == 4) {
-        bool okR = false, okG = false, okB = false, okA = false;
-        const float r = channels[0].toFloat(&okR);
-        const float g = channels[1].toFloat(&okG);
-        const float b = channels[2].toFloat(&okB);
-        const float a = channels[3].toFloat(&okA);
-        if (okR && okG && okB && okA) {
-          brushTool->setColor(FloatRGBA(std::clamp(r, 0.0f, 1.0f),
-                                        std::clamp(g, 0.0f, 1.0f),
-                                        std::clamp(b, 0.0f, 1.0f),
-                                        std::clamp(a, 0.0f, 1.0f)));
-        }
-      }
-    }
-  }
-  impl_->toolOptionsBar->syncBrushOptionsFromTool();
-  {
-    if (auto *motion = static_cast<ArtifactMotionSketchTool*>(applicationMotionSketchToolOpaque())) {
-      QSettings motionSettings;
-      motion->setSmoothing(motionSettings.value(
-          QStringLiteral("motionSketch/smoothing"), motion->smoothing() * 100.0f).toFloat() /
-                           100.0f);
-      motion->setSampleRate(motionSettings.value(
-          QStringLiteral("motionSketch/sampleRate"), motion->sampleRate()).toFloat());
-      motion->setShowWireframe(motionSettings.value(
-          QStringLiteral("motionSketch/showWireframe"), motion->showWireframe()).toBool());
-      motion->setShowBackground(motionSettings.value(
-          QStringLiteral("motionSketch/showBackground"), motion->showBackground()).toBool());
-    }
-  }
-  impl_->toolOptionsBar->syncMotionSketchOptionsFromTool();
+  applicationRestoreBrushSettings(applicationBrushToolOpaqueForWindow());
+  applicationToolOptionsSyncBrushForWindow(impl_->toolOptionsBar);
+  applicationRestoreMotionSketchSettings(
+      applicationMotionSketchToolOpaqueForWindow());
+  applicationToolOptionsSyncMotionSketchForWindow(impl_->toolOptionsBar);
 
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<LayerSelectionChangedEvent>([this](const LayerSelectionChangedEvent&) {
+      applicationSubscribeLayerSelectionChangedEventForWindow([this](const void*) {
         if (impl_) {
           impl_->syncTextToolOptions(this);
           impl_->syncShapeToolOptions(this);
@@ -2219,16 +1739,16 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
         }
       }));
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<LayerChangedEvent>(
-          [this](const LayerChangedEvent &event) {
+      applicationSubscribeLayerChangedEventForWindow(
+          [this](const void* opaqueEvent) {
+            const auto& event = *static_cast<const LayerChangedEvent*>(opaqueEvent);
             if (event.changeType == LayerChangedEvent::ChangeType::FrameReady) return;
             const auto refresh = [this, layerId = event.layerId]() {
               if (!impl_) {
                 return;
               }
-              auto *selection = ArtifactLayerSelectionManager::instance();
-              const auto current = selection ? selection->currentLayer()
-                                             : ArtifactAbstractLayerPtr{};
+              auto* current = static_cast<ArtifactAbstractLayer*>(
+                  applicationCurrentLayerOpaqueForWindow());
               if (!current || current->id().toString() != layerId) {
                 return;
               }
@@ -2296,18 +1816,18 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
   // Sync welcome widget size with central host when it resizes
   impl_->centralWidgetHost->installEventFilter(this);
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<OpenRecentProjectRequestedEvent>(
-      [this](const OpenRecentProjectRequestedEvent& event) {
+      applicationSubscribeOpenRecentProjectEventForWindow(
+      [this](const void* opaqueEvent) {
+          const auto& event = *static_cast<const OpenRecentProjectRequestedEvent*>(opaqueEvent);
           const QString path = event.path;
           if (!path.isEmpty()) {
               const QPointer<ArtifactMainWindow> windowGuard(this);
-              ArtifactProjectManager::getInstance().loadFromFileAsync(
+              applicationLoadProjectForWindow(
                   path,
-                  [windowGuard, path](const ArtifactProjectImporterResult& result) {
-                      if (!windowGuard || result.success) {
+                  [windowGuard, path](bool success, const QString& error) {
+                      if (!windowGuard || success) {
                           return;
                       }
-                      const QString error = result.errorMessage.toQString();
                       QMessageBox::warning(
                           windowGuard, QStringLiteral("Open Project"),
                           error.isEmpty()
@@ -2317,16 +1837,16 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
           }
       }));
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<CreateCompositionRequestedEvent>(
-          [this](const CreateCompositionRequestedEvent&) {
+      applicationSubscribeCreateCompositionEventForWindow(
+          [this](const void*) {
             auto* svc = ArtifactProjectService::instance();
             if (!svc) return;
             if (!svc->ensureProject()) return;
             svc->createComposition(ArtifactCompositionInitParams::hdPreset());
           }));
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<ImportAssetsRequestedEvent>(
-          [this](const ImportAssetsRequestedEvent&) {
+      applicationSubscribeImportAssetsEventForWindow(
+          [this](const void*) {
             auto* svc = ArtifactProjectService::instance();
             if (!svc || !svc->ensureProject()) return;
             if (svc) {
@@ -2355,8 +1875,8 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             }
           }));
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<OpenProjectRequestedEvent>(
-          [this](const OpenProjectRequestedEvent&) {
+      applicationSubscribeOpenProjectEventForWindow(
+          [this](const void*) {
             auto* settings = ArtifactAppSettings::instance();
             ArtifactProjectOpenPickerDialog picker(
                 settings ? settings->recentProjectPaths() : QStringList{}, this);
@@ -2364,13 +1884,12 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             const QString path = picker.selectedPath();
             if (!path.isEmpty()) {
                 const QPointer<ArtifactMainWindow> windowGuard(this);
-                ArtifactProjectManager::getInstance().loadFromFileAsync(
+                applicationLoadProjectForWindow(
                     path,
-                    [windowGuard, path](const ArtifactProjectImporterResult& result) {
-                        if (!windowGuard || result.success) {
+                    [windowGuard, path](bool success, const QString& error) {
+                        if (!windowGuard || success) {
                             return;
                         }
-                        const QString error = result.errorMessage.toQString();
                         QMessageBox::warning(
                             windowGuard, QStringLiteral("Open Project"),
                             error.isEmpty()
@@ -2381,12 +1900,12 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
           }));
   // Keep recent-project data fresh without covering Composition Viewer.
   impl_->eventBusSubscriptions_.push_back(
-      impl_->eventBus_.subscribe<ProjectChangedEvent>(
-          [this](const ProjectChangedEvent&) {
+      applicationSubscribeProjectChangedEventForWindow(
+          [this](const void*) {
               if (!impl_ || !impl_->welcomeWidget) return;
-              const auto& mgr = ArtifactProjectManager::getInstance();
-              const bool noProject = mgr.currentProjectPath().isEmpty()
-                                     && !mgr.isProjectCreated();
+              const bool noProject =
+                  applicationCurrentProjectPathForWindow().isEmpty() &&
+                  !applicationProjectCreatedForWindow();
               impl_->welcomeWidget->hide();
               if (noProject) {
                   impl_->welcomeWidget->refreshRecentProjects();
@@ -2422,12 +1941,12 @@ ArtifactMainWindow::~ArtifactMainWindow() {
   // event filter while earlier children tear down their native QWidgetWindow
   // instances.  Destroy it while the owning window is still fully valid.
   if (impl_ && impl_->menuBar) {
-    ArtifactMenuBar *menuBar = impl_->menuBar;
+    QWidget *menuBar = impl_->menuBar;
     impl_->menuBar = nullptr;
     if (impl_->rootLayout) {
       impl_->rootLayout->removeWidget(menuBar);
     }
-    delete menuBar;
+    applicationDestroyMenuBarForWindow(menuBar);
   }
 
   delete impl_;
@@ -2486,7 +2005,7 @@ void ArtifactMainWindow::applyUiFontSettings() {
     return;
   }
   if (impl_->menuBar) {
-    impl_->menuBar->refreshFontFromSettings();
+    applicationRefreshMenuBarForWindow(impl_->menuBar);
   }
   if (impl_->dockStyleManager) {
     impl_->dockStyleManager->applyStyle();
@@ -2504,7 +2023,7 @@ void ArtifactMainWindow::applyApplicationSettings() {
 
   // —— accessibility ——
   if (impl_->toolBar) {
-    impl_->toolBar->refreshFromSettings();
+    applicationToolBarRefreshSettingsForWindow(impl_->toolBar);
     const int sz = Accessibility::scaledSize(24);
     impl_->toolBar->setIconSize(QSize(sz, sz));
   }
@@ -2528,7 +2047,8 @@ void ArtifactMainWindow::addDockedWidget(const QString &title,
     return;
   impl_->nativeDockWidgets.insert(title, widget);
   if (title == "AI Cloud") {
-    impl_->aiCloudWidget_ = qobject_cast<ArtifactAICloudWidget *>(widget);
+    impl_->aiCloudWidget_ =
+        applicationAICloudWidgetFromWindowWidget<ArtifactAICloudWidget>(widget);
   }
   if (!impl_->startupLayoutFrozen) {
     applyWorkspaceMode(this, impl_->workspaceMode_);
@@ -2702,7 +2222,8 @@ void ArtifactMainWindow::addDockedWidgetFloating(
     return;
   }
   impl_->nativeDockWidgets.insert(nativeDockId, widget);
-  if (auto *aiWidget = qobject_cast<ArtifactAICloudWidget *>(widget)) {
+  if (auto *aiWidget =
+          applicationAICloudWidgetFromWindowWidget<ArtifactAICloudWidget>(widget)) {
     impl_->aiCloudWidget_ = aiWidget;
   }
   if (!impl_->startupLayoutFrozen) {
@@ -3442,7 +2963,8 @@ void ArtifactMainWindow::toggleFocusMode() {
 }
 
 void ArtifactMainWindow::setWorkspaceModeFromText(const QString& text) {
-  setWorkspaceMode(workspaceModeInfoForText(text).mode);
+  setWorkspaceMode(static_cast<WorkspaceMode>(
+      applicationWorkspaceModeFromTextForWindow(text)));
 }
 
 void ArtifactMainWindow::setWorkspaceMode(WorkspaceMode mode) {
@@ -3460,8 +2982,11 @@ void ArtifactMainWindow::setWorkspaceMode(WorkspaceMode mode) {
   if (shouldApplyWorkspace) {
     applyWorkspaceMode(this, mode);
   }
-  if (impl_->toolBar && impl_->toolBar->workspaceMode() != mode) {
-    impl_->toolBar->setWorkspaceMode(mode);
+  if (impl_->toolBar &&
+      applicationToolBarWorkspaceModeForWindow(impl_->toolBar) !=
+          static_cast<int>(mode)) {
+    applicationToolBarSetWorkspaceModeForWindow(
+        impl_->toolBar, static_cast<int>(mode));
   }
   if (workspaceModeChanged) {
     if (auto *settings = ArtifactCore::ArtifactAppSettings::instance()) {
@@ -5228,7 +4753,7 @@ void ArtifactMainWindow::closeEvent(QCloseEvent *event) {
 void ArtifactMainWindow::showEvent(QShowEvent *event) {
   QWidget::showEvent(event);
   if (!property("artifactStartupScreenshotScheduled").toBool() &&
-      startupScreenshotEnabled()) {
+      applicationStartupScreenshotEnabledForWindow()) {
     setProperty("artifactStartupScreenshotScheduled", true);
     const int delayMs = std::clamp(
         QSettings().value(QString::fromLatin1(kStartupScreenshotDelayKey), 1500)
@@ -5237,7 +4762,7 @@ void ArtifactMainWindow::showEvent(QShowEvent *event) {
     QPointer<ArtifactMainWindow> guardedWindow(this);
     QTimer::singleShot(delayMs, this, [guardedWindow]() {
       if (guardedWindow) {
-        captureStartupScreenshot(guardedWindow);
+        applicationCaptureStartupScreenshotForWindow(guardedWindow);
       }
     });
   }
@@ -5410,3 +4935,75 @@ void ArtifactMainWindow::setPalette_instance(QWidget *palette) {
 #endif
 
 } // namespace Artifact
+
+
+extern "C++" void Artifact::applicationPopulateDockPanelMenuForWindow(
+    QWidget* mainWindow, QMenu* addPanelMenu) {
+                    addPanelMenu->clear();
+                    auto *window = dynamic_cast<ArtifactMainWindow*>(mainWindow);
+                    if (!window) return;
+                    const auto dockIds = window->dockIds();
+                    QSettings settings;
+                    const auto normalizeDockIds = [window, &dockIds](
+                                                     const QStringList& storedIds) {
+                      QStringList normalized;
+                      for (const QString& storedId : storedIds) {
+                        const QString dockId = window->resolveDockId(storedId);
+                        if (!dockId.isEmpty() && dockIds.contains(dockId) &&
+                            !normalized.contains(dockId)) {
+                          normalized.append(dockId);
+                        }
+                      }
+                      return normalized;
+                    };
+                    const QString favoriteKey = QStringLiteral("Workspace/FavoriteDockIds");
+                    const QString recentKey = QStringLiteral("Workspace/RecentDockIds");
+                    const QStringList storedFavorites = settings.value(favoriteKey).toStringList();
+                    const QStringList favorites = normalizeDockIds(storedFavorites);
+                    if (favorites != storedFavorites) {
+                      settings.setValue(favoriteKey, favorites);
+                    }
+                    const QStringList storedRecent = settings.value(recentKey).toStringList();
+                    const QStringList recent = normalizeDockIds(storedRecent);
+                    if (recent != storedRecent) {
+                      settings.setValue(recentKey, recent);
+                    }
+                    auto addActivate = [window](QMenu* menu, const QString& dockId) {
+                      const QString title = window->dockDisplayTitle(dockId);
+                      QAction* action = menu->addAction(title);
+                      action->setToolTip(QStringLiteral("Show and activate %1").arg(title));
+                      QObject::connect(action, &QAction::triggered, window,
+                                       [window, dockId]() {
+                                         window->setDockVisible(dockId, true);
+                                         window->activateDock(dockId);
+                                         QSettings settings;
+                                         QStringList ids = settings.value(
+                                             QStringLiteral("Workspace/RecentDockIds")).toStringList();
+                                         ids.removeAll(dockId);
+                                         ids.prepend(dockId);
+                                         while (ids.size() > 8) ids.removeLast();
+                                         settings.setValue(QStringLiteral("Workspace/RecentDockIds"), ids);
+                                       });
+                    };
+                    auto *recentMenu = addPanelMenu->addMenu(QStringLiteral("最近使ったパネル"));
+                    for (const auto& dockId : recent) {
+                      if (dockIds.contains(dockId)) addActivate(recentMenu, dockId);
+                    }
+                    if (recentMenu->actions().isEmpty()) {
+                      recentMenu->addAction(QStringLiteral("(なし)"))->setEnabled(false);
+                    }
+                    auto *favoriteMenu = addPanelMenu->addMenu(QStringLiteral("お気に入り"));
+                    for (const auto& dockId : dockIds) {
+                      if (favorites.contains(dockId)) addActivate(favoriteMenu, dockId);
+                    }
+                    if (favoriteMenu->actions().isEmpty()) {
+                      favoriteMenu->addAction(QStringLiteral("(なし)"))->setEnabled(false);
+                    }
+                    addPanelMenu->addSeparator();
+                    for (const auto& dockId : dockIds) {
+                      addActivate(addPanelMenu, dockId);
+                    }
+                    if (dockIds.isEmpty()) {
+                      addPanelMenu->addAction(QStringLiteral("(no panels)"))->setEnabled(false);
+                    }
+}

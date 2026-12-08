@@ -5,7 +5,7 @@ module;
 
 export module Artifact.Workspace.Modes;
 
-export import Widgets.ToolBar;
+export import Artifact.Workspace.ModeTypes;
 
 export namespace Artifact {
 

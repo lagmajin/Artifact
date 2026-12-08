@@ -26,7 +26,7 @@ module;
 
 export module Artifact.Widgets.ViewOrientationWidget;
 
-import UI.View.Orientation.Navigator;
+export import UI.View.Orientation.Navigator;
 
 export namespace Artifact {
 
@@ -88,9 +88,7 @@ public:
   Presentation presentation() const { return presentation_; }
 
   void setActivatedCallback(
-      std::function<void(ArtifactCore::ViewOrientationHotspot)> callback) {
-    activatedCallback_ = std::move(callback);
-  }
+      std::function<void(int)> callback);
 
   void setOrbitChangedCallback(
       std::function<void(const QQuaternion &)> callback) {
@@ -334,7 +332,7 @@ protected:
       navigator_.snapTo(hotspot_, true);
       orientation_ = navigator_.currentOrientation();
       if (activatedCallback_) {
-        activatedCallback_(hotspot_);
+        activatedCallback_(static_cast<int>(hotspot_));
       }
       update();
       event->accept();
@@ -881,7 +879,7 @@ private:
       ArtifactCore::ViewOrientationHotspot::Front;
   ArtifactCore::ViewOrientationHotspot hoverHotspot_ =
       ArtifactCore::ViewOrientationHotspot::None;
-  std::function<void(ArtifactCore::ViewOrientationHotspot)> activatedCallback_;
+  std::function<void(int)> activatedCallback_;
   std::function<void(const QQuaternion &)> orbitChangedCallback_;
   std::function<void(Presentation)> presentationChangedCallback_;
   ArtifactCore::ViewOrientationHotspot pressedHotspot_ =
@@ -893,5 +891,10 @@ private:
   Presentation presentation_ = Presentation::MayaCube;
   bool hoverPresentationButton_ = false;
 };
+
+void ViewOrientationWidget::setActivatedCallback(
+    std::function<void(int)> callback) {
+  activatedCallback_ = std::move(callback);
+}
 
 }

@@ -42,6 +42,7 @@ module;
 #include <numbers>
 #include <wobjectimpl.h>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Artifact.Menu.Layer;
 import File.TypeDetector;
 import Memory.SharedPtr;
@@ -6276,3 +6277,9 @@ QMenu* ArtifactLayerMenu::newLayerMenu() const
 }
 
 } // namespace Artifact
+
+extern "C++" QMenu*
+Artifact::applicationCreateLayerMenuForWindow(QWidget* mainWindow, QWidget* parent)
+{
+ return new Artifact::ArtifactLayerMenu(mainWindow, parent);
+}

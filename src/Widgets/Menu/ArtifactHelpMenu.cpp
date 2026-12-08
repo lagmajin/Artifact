@@ -20,6 +20,7 @@ module;
 #include <QVariant>
 #include <QWidget>
 #include <QMenuBar>
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Menu.Help;
 
 import Core.FastSettingsStore;
@@ -306,3 +307,9 @@ namespace Artifact {
  }
 
 };
+
+extern "C++" QMenu*
+Artifact::applicationCreateHelpMenuForWindow(QWidget* parent)
+{
+ return new Artifact::ArtifactHelpMenu(parent);
+}

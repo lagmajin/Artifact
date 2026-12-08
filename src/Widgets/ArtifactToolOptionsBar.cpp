@@ -1,4 +1,5 @@
 module;
+#include "../../include/Widgets/ArtifactToolOptionsBarOpaqueAccess.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1788,3 +1789,71 @@ bool ArtifactToolOptionsBar::eventFilter(QObject *watched, QEvent *event) {
 }
 
 } // namespace Artifact
+
+extern "C++" QWidget* Artifact::applicationCreateToolOptionsBarForWindow(
+    QWidget* parent) {
+  return new ArtifactToolOptionsBar(parent);
+}
+
+extern "C++" void Artifact::applicationToolOptionsClearTextForWindow(
+    QWidget* toolOptionsBar) {
+  if (auto* bar = dynamic_cast<ArtifactToolOptionsBar*>(toolOptionsBar)) {
+    bar->clearTextOptions();
+  }
+}
+
+extern "C++" void Artifact::applicationToolOptionsSetTextForWindow(
+    QWidget* toolOptionsBar, const QString& fontFamily, int fontSize,
+    bool bold, bool italic, bool underline, int horizontalAlignment,
+    int verticalAlignment, int wrapMode, int layoutMode, bool enabled) {
+  if (auto* bar = dynamic_cast<ArtifactToolOptionsBar*>(toolOptionsBar)) {
+    bar->setTextOptions(fontFamily, fontSize, bold, italic, underline,
+                        horizontalAlignment, verticalAlignment, wrapMode,
+                        layoutMode, enabled);
+  }
+}
+
+extern "C++" void Artifact::applicationToolOptionsClearShapeForWindow(
+    QWidget* toolOptionsBar) {
+  if (auto* bar = dynamic_cast<ArtifactToolOptionsBar*>(toolOptionsBar)) {
+    bar->clearShapeOptions();
+  }
+}
+
+extern "C++" void Artifact::applicationToolOptionsSetShapeForWindow(
+    QWidget* toolOptionsBar, int shapeType, int width, int height,
+    bool fillEnabled, bool strokeEnabled, int strokeWidth, int strokeCap,
+    int strokeJoin, int strokeAlign, const QString& dashPattern,
+    int cornerRadius, int starPoints, int starInnerRadiusPercent,
+    int polygonSides, bool enabled) {
+  if (auto* bar = dynamic_cast<ArtifactToolOptionsBar*>(toolOptionsBar)) {
+    bar->setShapeOptions(shapeType, width, height, fillEnabled, strokeEnabled,
+                         strokeWidth, strokeCap, strokeJoin, strokeAlign,
+                         dashPattern, cornerRadius, starPoints,
+                         starInnerRadiusPercent, polygonSides, enabled);
+  }
+}
+
+extern "C++" void Artifact::applicationToolOptionsSetPuppetForWindow(
+    QWidget* toolOptionsBar, int mode, int columns, int rows, bool enabled,
+    bool deformerEnabled, bool proportionalEnabled,
+    double proportionalRadius) {
+  if (auto* bar = dynamic_cast<ArtifactToolOptionsBar*>(toolOptionsBar)) {
+    bar->setPuppetOptions(mode, columns, rows, enabled, deformerEnabled,
+                          proportionalEnabled, proportionalRadius);
+  }
+}
+
+extern "C++" void Artifact::applicationToolOptionsSyncBrushForWindow(
+    QWidget* toolOptionsBar) {
+  if (auto* bar = dynamic_cast<ArtifactToolOptionsBar*>(toolOptionsBar)) {
+    bar->syncBrushOptionsFromTool();
+  }
+}
+
+extern "C++" void Artifact::applicationToolOptionsSyncMotionSketchForWindow(
+    QWidget* toolOptionsBar) {
+  if (auto* bar = dynamic_cast<ArtifactToolOptionsBar*>(toolOptionsBar)) {
+    bar->syncMotionSketchOptionsFromTool();
+  }
+}

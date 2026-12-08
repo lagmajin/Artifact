@@ -116,8 +116,8 @@ private:
 
 W_OBJECT_IMPL(ArtifactPerformanceHUD)
 
-ArtifactPerformanceHUD::ArtifactPerformanceHUD(QObject* parent)
-    : QObject(parent), impl_(new Impl(this)) {}
+ArtifactPerformanceHUD::ArtifactPerformanceHUD(QWidget* parent)
+    : QWidget(parent), impl_(new Impl(this)) {}
 
 ArtifactPerformanceHUD::~ArtifactPerformanceHUD()
 {

@@ -22,6 +22,7 @@ module;
 #include <QSet>
 #include <wobjectimpl.h>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Menu.Animation;
 
 import Translation.Manager;
@@ -47,6 +48,7 @@ import Property.Abstract;
 import Artifact.Widgets.ArtifactPropertyWidget;
 import Artifact.Widgets.ExpressionCopilotWidget;
 import Artifact.Widgets.Timeline;
+import Artifact.Widgets.Timeline.GlobalSwitches;
 import Artifact.Widgets.Timeline.EasingLab;
 import Utils.Id;
 import Utils.Path;
@@ -1916,4 +1918,135 @@ bool hasActiveExpressionTarget(QWidget* root)
   return impl_->pasteKeyframesAction;
  }
 
+} // namespace Artifact
+
+extern "C++" QMenu*
+Artifact::applicationCreateAnimationMenuForWindow(QWidget* parent)
+{
+ return new Artifact::ArtifactAnimationMenu(parent);
+}
+
+
+namespace Artifact {
+namespace {
+ArtifactTimelineGlobalSwitches* activeTimelineGlobalSwitches(QWidget* root)
+{
+ if (!root) {
+  return nullptr;
+ }
+
+ const auto widgets = root->findChildren<ArtifactTimelineGlobalSwitches*>();
+ for (auto* widget : widgets) {
+  if (widget && widget->hasFocus()) {
+   return widget;
+  }
+ }
+ for (auto* widget : widgets) {
+  if (widget && widget->isVisible()) {
+   return widget;
+  }
+ }
+ return widgets.isEmpty() ? nullptr : widgets.front();
+}
+}
+
+class MenuBarTimelineCommandSubscriptions {
+public:
+ std::vector<ArtifactCore::EventBus::Subscription> values;
+};
+
+extern "C++" void* applicationSubscribeMenuBarTimelineCommandsForWindow(
+    QWidget** mainWindow) {
+ auto* subscriptions = new MenuBarTimelineCommandSubscriptions;
+ auto& eventBus = ArtifactCore::globalEventBus();
+ subscriptions->values.push_back(
+     eventBus.subscribe<TimelineInterpolationCommandRequestedEvent>(
+         [mainWindow](const TimelineInterpolationCommandRequestedEvent& event) {
+          if (auto* timeline = activeTimelineWidget(*mainWindow)) {
+           timeline->applyInterpolationToSelectedKeyframes(event.type);
+          }
+         }));
+ subscriptions->values.push_back(
+     eventBus.subscribe<TimelineGraphCommandRequestedEvent>(
+         [mainWindow](const TimelineGraphCommandRequestedEvent& event) {
+          switch (event.kind) {
+          case TimelineGraphCommandKind::ShowEditor:
+           if (auto* switches = activeTimelineGlobalSwitches(*mainWindow)) {
+            switches->setGraphEditorActive(true);
+           }
+           break;
+          case TimelineGraphCommandKind::ShowValue:
+           if (auto* timeline = activeTimelineWidget(*mainWindow)) {
+            timeline->showValueGraph();
+           }
+           break;
+          case TimelineGraphCommandKind::ShowSpeed:
+           if (auto* timeline = activeTimelineWidget(*mainWindow)) {
+            timeline->showSpeedGraph();
+           }
+           break;
+          }
+         }));
+ subscriptions->values.push_back(
+     eventBus.subscribe<TimelineKeyframeEditCommandRequestedEvent>(
+         [mainWindow](const TimelineKeyframeEditCommandRequestedEvent& event) {
+          if (auto* timeline = activeTimelineWidget(*mainWindow)) {
+           switch (event.kind) {
+           case TimelineKeyframeEditCommandKind::Add:
+            timeline->addKeyframeAtPlayhead();
+            break;
+           case TimelineKeyframeEditCommandKind::Remove:
+            timeline->removeKeyframeAtPlayhead();
+            break;
+           case TimelineKeyframeEditCommandKind::SelectAll:
+            timeline->selectAllKeyframes();
+            break;
+           case TimelineKeyframeEditCommandKind::Copy:
+            timeline->copySelectedKeyframes();
+            break;
+           case TimelineKeyframeEditCommandKind::Paste:
+            timeline->pasteKeyframesAtPlayhead();
+            break;
+           case TimelineKeyframeEditCommandKind::ReverseSelected:
+            timeline->reverseSelectedKeyframes();
+            break;
+           case TimelineKeyframeEditCommandKind::ReverseCurrentLayer:
+            timeline->reverseAllKeyframesInCurrentLayer();
+            break;
+           case TimelineKeyframeEditCommandKind::ReverseSelectedLayers:
+            timeline->reverseAllKeyframesInSelectedLayers();
+            break;
+           case TimelineKeyframeEditCommandKind::ReverseComposition:
+            timeline->reverseAllKeyframesInComposition();
+            break;
+           }
+          }
+         }));
+ subscriptions->values.push_back(
+     eventBus.subscribe<TimelineKeyframeNavigationRequestedEvent>(
+         [mainWindow](const TimelineKeyframeNavigationRequestedEvent& event) {
+          if (auto* timeline = activeTimelineWidget(*mainWindow)) {
+           switch (event.kind) {
+           case TimelineKeyframeNavigationKind::Next:
+            timeline->jumpToKeyframeHit(+1);
+            break;
+           case TimelineKeyframeNavigationKind::Previous:
+            timeline->jumpToKeyframeHit(-1);
+            break;
+           case TimelineKeyframeNavigationKind::First:
+            timeline->jumpToFirstKeyframe();
+            break;
+           case TimelineKeyframeNavigationKind::Last:
+            timeline->jumpToLastKeyframe();
+            break;
+           }
+          }
+         }));
+ return subscriptions;
+}
+
+extern "C++" void applicationDestroyMenuBarTimelineCommandSubscriptionForWindow(
+    void* handle) {
+ delete static_cast<MenuBarTimelineCommandSubscriptions*>(handle);
+}
 } // namespace Artifact

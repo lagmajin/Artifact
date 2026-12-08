@@ -2102,6 +2102,8 @@ import Artifact.Widgets.StartupScreenshot;
 import Artifact.Tool.CameraTracker;
 import Artifact.Widgets.RenderLayerEditor;
 import Artifact.Widgets.SoftwareRenderInspectors;
+import Artifact.Widgets.ProjectHealthDashboard;
+import Artifact.Widgets.ProblemViewWidget;
 
 
 import Artifact.Render.Queue.Service;
@@ -6329,6 +6331,35 @@ int Artifact::runApplication(int argc, char *argv[]) {
           return panel;
         },
         QStringLiteral("cache-memory-map::"));
+    // Existing diagnostic surfaces are registered here so the dock manager
+    // exposes them; they keep their own EventBus subscriptions for refresh.
+    mw->addLazyDockedWidgetTabbedWithId(
+        QStringLiteral("Project Health"), QStringLiteral("Project Health"),
+        DockArea::Bottom,
+        [mw]() -> QWidget* {
+          ArtifactProject* project = nullptr;
+          if (auto* service = ArtifactProjectService::instance()) {
+            project = service->getCurrentProjectSharedPtr().get();
+          }
+          auto* panel = new ArtifactProjectHealthDashboard(project, mw);
+          panel->setMinimumHeight(260);
+          return panel;
+        },
+        QString());
+    mw->setDockVisible(QStringLiteral("Project Health"), false);
+    mw->addLazyDockedWidgetTabbedWithId(
+        QStringLiteral("Problem View"), QStringLiteral("Problem View"),
+        DockArea::Bottom,
+        [mw]() -> QWidget* {
+          auto* panel = new ArtifactProblemViewWidget(mw);
+          if (auto* service = ArtifactProjectService::instance()) {
+            panel->setProject(service->getCurrentProjectSharedPtr().get());
+          }
+          panel->setMinimumHeight(260);
+          return panel;
+        },
+        QString());
+    mw->setDockVisible(QStringLiteral("Problem View"), false);
     static ArtifactCore::EventBus appEventBus = ArtifactCore::globalEventBus();
     static std::vector<ArtifactCore::EventBus::Subscription>
         appEventSubscriptions;

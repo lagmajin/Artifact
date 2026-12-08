@@ -23,6 +23,7 @@ module;
 #include <wobjectimpl.h>
 #include <vector>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Artifact.Menu.Effect;
 import Translation.Manager;
 
@@ -559,3 +560,9 @@ ArtifactEffectMenu::~ArtifactEffectMenu()
 }
 
 };
+
+extern "C++" QMenu*
+Artifact::applicationCreateEffectMenuForWindow(QWidget* parent)
+{
+ return new Artifact::ArtifactEffectMenu(parent);
+}

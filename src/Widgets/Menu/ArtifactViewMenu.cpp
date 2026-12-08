@@ -46,6 +46,7 @@ module;
 #include <optional>
 #include <vector>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Artifact.Menu.View;
 import Translation.Manager;
 
@@ -4656,3 +4657,11 @@ void ArtifactViewMenu::Impl::showDetachedTaskTray()
  }
 
 } // namespace Artifact
+
+extern "C++" QMenu*
+Artifact::applicationCreateViewMenuForWindow(QWidget* mainWindow, QWidget* parent)
+{
+ auto* menu = new Artifact::ArtifactViewMenu(parent);
+ menu->setMainWindow(mainWindow);
+ return menu;
+}

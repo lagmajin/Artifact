@@ -1473,8 +1473,10 @@ public:
             setStatus(QStringLiteral("Self-links are rejected."));
             return;
         }
-        if (graph_.getConnectedInput(toPin) == fromPin) {
-            return;
+        for (const auto& link : graph_.links) {
+            if (link && link->toPin == toPin && link->fromPin == fromPin) {
+                return;
+            }
         }
         if (wouldCreateCycle(fromItem->node, toItem->node)) {
             setStatus(QStringLiteral("Connection rejected: shader graph cycles are not allowed."));

@@ -14,6 +14,7 @@ module;
 #include <wobjectimpl.h>
 #include <vector>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Artifact.Menu.Script;
 import Translation.Manager;
 
@@ -649,4 +650,10 @@ ArtifactScriptMenu::~ArtifactScriptMenu()
  delete impl_;
 }
 
+}
+
+extern "C++" QMenu*
+Artifact::applicationCreateScriptMenuForWindow(QWidget* parent)
+{
+ return new Artifact::ArtifactScriptMenu(parent);
 }

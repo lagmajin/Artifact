@@ -126,6 +126,7 @@ module;
 #include <numeric>
 #include <regex>
 #include <random>
+#include "../../include/Widgets/ArtifactProjectManagerWidgetOpaqueAccess.hpp"
 module Artifact.Widgets.ProjectManagerWidget;
 
 import Artifact.Widgets.DialogButtons;
@@ -194,6 +195,17 @@ namespace Artifact {
 
 using namespace ArtifactCore;
 using namespace detail;
+
+extern "C++" void applicationRefreshProjectViewsForWindow(QWidget* root) {
+    if (!root) {
+        return;
+    }
+    for (auto* projectView : root->findChildren<ArtifactProjectView*>()) {
+        if (projectView) {
+            projectView->refreshVisibleContent();
+        }
+    }
+}
 
 // Forward declarations
 struct FootageImpactRow;

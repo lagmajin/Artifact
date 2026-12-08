@@ -5,15 +5,12 @@ module;
 #include <QDebug>
 #include <memory>
 
-namespace Artifact {
-class ArtifactToolManager;
-}
-
 module Artifact.Service.Application;
 
 import Artifact.Application.Manager.Access;
 import Artifact.Application.ActiveContextAccess;
 import Artifact.Service.ClipboardManager;
+import Artifact.Tool.Manager;
 import Artifact.Tool.Service;
 
 namespace Artifact {

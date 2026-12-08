@@ -12,6 +12,7 @@ module;
 #include <QString>
 #include <wobjectimpl.h>
 
+#include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
 module Menu.Option;
 import Translation.Manager;
 
@@ -169,3 +170,9 @@ ArtifactOptionMenu::~ArtifactOptionMenu()
 }
 
 };
+
+extern "C++" QMenu*
+Artifact::applicationCreateOptionMenuForWindow(QWidget* parent)
+{
+ return new Artifact::ArtifactOptionMenu(parent);
+}

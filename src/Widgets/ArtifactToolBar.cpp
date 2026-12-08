@@ -1,4 +1,7 @@
 module;
+#include "../../include/Widgets/ArtifactToolOptionsBarOpaqueAccess.hpp"
+#include "../../include/Widgets/ArtifactToolServiceOpaqueAccess.hpp"
+#include "../../include/Widgets/ArtifactToolBarOpaqueAccess.hpp"
 #include <utility>
 #include <QAction>
 #include <QActionGroup>
@@ -39,7 +42,6 @@ import Tool;
 import Artifact.Tool.Manager;
 import Artifact.Event.Workspace.Types;
 import Event.Bus;
-import Artifact.Service.Application;
 import Application.AppSettings;
 import Artifact.Workspace.Modes;
 import Settings.Accessibility;
@@ -300,7 +302,7 @@ public:
   };
   QList<ToolGroup> groupedTools_;
   WorkspaceMode workspaceMode_ = WorkspaceMode::Default;
-  class ArtifactToolOptionsBar *toolOptionsBar_ = nullptr;
+  ArtifactToolOptionsBar *toolOptionsBar_ = nullptr;
   ArtifactCore::EventBus eventBus_ = ArtifactCore::globalEventBus();
   std::vector<ArtifactCore::EventBus::Subscription> eventBusSubscriptions_;
 
@@ -634,38 +636,35 @@ ArtifactToolBar::ArtifactToolBar(QWidget *parent)
                    });
 
   auto setTool = [](ToolType type) {
-    if (auto *app = Artifact::ApplicationService::instance()) {
-      if (auto *toolService = app->toolService()) {
-        EditMode editMode = EditMode::Transform;
-        switch (type) {
-        case ToolType::Hand:
-        case ToolType::Zoom:
-        case ToolType::ScrubPreview:
-          editMode = EditMode::View;
-          break;
-        case ToolType::Pen:
-          editMode = EditMode::Mask;
-          break;
-        case ToolType::Brush:
-        case ToolType::Fill:
-        case ToolType::RotoBrush:
-        case ToolType::Clone:
-        case ToolType::Eraser:
-          editMode = EditMode::Paint;
-          break;
-        case ToolType::Shape:
-        case ToolType::Rectangle:
-        case ToolType::Ellipse:
-        case ToolType::Text:
-          editMode = EditMode::Shape;
-          break;
-        default:
-          break;
-        }
-        toolService->setEditMode(editMode);
-        toolService->setActiveTool(type);
-        return;
-      }
+    EditMode editMode = EditMode::Transform;
+    switch (type) {
+    case ToolType::Hand:
+    case ToolType::Zoom:
+    case ToolType::ScrubPreview:
+      editMode = EditMode::View;
+      break;
+    case ToolType::Pen:
+      editMode = EditMode::Mask;
+      break;
+    case ToolType::Brush:
+    case ToolType::Fill:
+    case ToolType::RotoBrush:
+    case ToolType::Clone:
+    case ToolType::Eraser:
+      editMode = EditMode::Paint;
+      break;
+    case ToolType::Shape:
+    case ToolType::Rectangle:
+    case ToolType::Ellipse:
+    case ToolType::Text:
+      editMode = EditMode::Shape;
+      break;
+    default:
+      break;
+    }
+    if (applicationSetToolServiceStateForWindow(
+            static_cast<int>(editMode), static_cast<int>(type))) {
+      return;
     }
     ArtifactCore::globalEventBus().publish<ToolChangedEvent>(ToolChangedEvent{type});
   };
@@ -1145,8 +1144,8 @@ void ArtifactToolBar::setCurrentTool(const QString &toolName) {
   }
 }
 
-void ArtifactToolBar::setToolOptionsBar(ArtifactToolOptionsBar *bar) {
-  impl_->toolOptionsBar_ = bar;
+void ArtifactToolBar::setToolOptionsBar(QWidget *bar) {
+  impl_->toolOptionsBar_ = dynamic_cast<ArtifactToolOptionsBar *>(bar);
 }
 
 void ArtifactToolBar::refreshFromApplicationState()
@@ -1155,12 +1154,12 @@ void ArtifactToolBar::refreshFromApplicationState()
     return;
   }
 
-  if (auto *app = Artifact::ApplicationService::instance()) {
-    if (auto *toolService = app->toolService()) {
-      const QString toolLabel = toolLabelForType(toolService->activeTool());
-      if (!toolLabel.isEmpty()) {
-        setCurrentTool(toolLabel);
-      }
+  const int activeToolType = applicationActiveToolTypeForWindow();
+  if (activeToolType >= 0) {
+    const QString toolLabel =
+        toolLabelForType(static_cast<ToolType>(activeToolType));
+    if (!toolLabel.isEmpty()) {
+      setCurrentTool(toolLabel);
     }
   }
 }
@@ -1195,3 +1194,45 @@ void ArtifactToolBar::refreshFromSettings()
 }
 
 } // namespace Artifact
+
+extern "C++" QToolBar* Artifact::applicationCreateToolBarForWindow(
+    QWidget* parent) {
+  return new ArtifactToolBar(parent);
+}
+
+extern "C++" void Artifact::applicationToolBarSetOptionsBarForWindow(
+    QToolBar* toolBar, QWidget* toolOptionsBar) {
+  auto* bar = dynamic_cast<ArtifactToolBar*>(toolBar);
+  if (bar) {
+    bar->setToolOptionsBar(toolOptionsBar);
+  }
+}
+
+extern "C++" void Artifact::applicationToolBarRefreshApplicationStateForWindow(
+    QToolBar* toolBar) {
+  if (auto* bar = dynamic_cast<ArtifactToolBar*>(toolBar)) {
+    bar->refreshFromApplicationState();
+  }
+}
+
+extern "C++" void Artifact::applicationToolBarRefreshSettingsForWindow(
+    QToolBar* toolBar) {
+  if (auto* bar = dynamic_cast<ArtifactToolBar*>(toolBar)) {
+    bar->refreshFromSettings();
+  }
+}
+
+extern "C++" void Artifact::applicationToolBarSetWorkspaceModeForWindow(
+    QToolBar* toolBar, int mode) {
+  if (auto* bar = dynamic_cast<ArtifactToolBar*>(toolBar)) {
+    bar->setWorkspaceMode(static_cast<WorkspaceMode>(mode));
+  }
+}
+
+extern "C++" int Artifact::applicationToolBarWorkspaceModeForWindow(
+    QToolBar* toolBar) {
+  if (auto* bar = dynamic_cast<ArtifactToolBar*>(toolBar)) {
+    return static_cast<int>(bar->workspaceMode());
+  }
+  return -1;
+}

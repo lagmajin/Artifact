@@ -13,6 +13,7 @@ import Artifact.Layer.Construction;
 import Artifact.Event.Layer.Change.Types;
 import Artifact.Project;
 import Event.Bus;
+import Memory.SharedPtr;
 import Undo.UndoManager;
 
 namespace Artifact {

@@ -23,6 +23,7 @@ module;
 #include <wobjectimpl.h>
 #include <functional>
 #include <memory>
+#include "../../include/Project/ArtifactProjectManagerOpaqueAccess.hpp"
 //#include <folly\Singleton.h>
 
 module Artifact.Project.Manager;
@@ -1639,6 +1640,37 @@ ArtifactCompositionPtr ArtifactProjectManager::currentComposition()
    {
    auto result = impl_->addLayerToComposition(compositionId, params);
    return result;
+  }
+
+  extern "C++" QString applicationCurrentProjectPathForWindow() {
+    return ArtifactProjectManager::getInstance().currentProjectPath();
+  }
+
+  extern "C++" bool applicationProjectCreatedForWindow() {
+    return ArtifactProjectManager::getInstance().isProjectCreated();
+  }
+
+  extern "C++" bool applicationSaveProjectForWindow(
+      const QString& path, QString* error) {
+    const auto result = ArtifactProjectManager::getInstance().saveToFile(path);
+    if (result.success) {
+      return true;
+    }
+    if (error) {
+      *error = result.errorMessage.trimmed();
+    }
+    return false;
+  }
+
+  extern "C++" void applicationLoadProjectForWindow(
+      const QString& path, ArtifactWindowProjectLoadCallback callback) {
+    ArtifactProjectManager::getInstance().loadFromFileAsync(
+        path, [callback = std::move(callback)](
+                  ArtifactProjectImporterResult result) {
+          if (callback) {
+            callback(result.success, result.errorMessage.toQString());
+          }
+        });
   }
 
 } // namespace Artifact

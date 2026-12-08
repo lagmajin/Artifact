@@ -17,6 +17,8 @@ module;
 #include <QJsonArray>
 
 #include <QByteArray>
+#include <QString>
+#include <QVariant>
 
 #include <QColor>
 #include <QDebug>
@@ -366,6 +368,41 @@ import Artifact.Widgets.LayerEditor.Geometry;
 namespace Artifact {
 
 using namespace CompositionRenderControllerDetail;
+
+namespace {
+
+// Phase 1 of docs/analysis/DX12_VULKAN_PERFORMANCE_DESIGN_2026-12-07.md.
+// A layer boundary can rely on the submit that the next call performs
+// (popRenderTarget / MSAA resolve / convertLayerToFloat) instead of forcing a
+// GPU flush for every layer. Opt-in until Phase 0 A/B measurement confirms the
+// gain; the startup flag restores the per-layer flush when disabled.
+bool batchLayerBoundaryFlushEnabled()
+{
+  static const bool enabled = [] {
+    constexpr auto environmentName = "ARTIFACT_BATCH_LAYER_BOUNDARY_FLUSH";
+    constexpr auto configKey = "Render/BatchLayerBoundaryFlush";
+    const QByteArray environmentValue = qgetenv(environmentName);
+    const QVariant configured = ArtifactCore::LayeredConfigStore::instance()
+                                    .value(QString::fromLatin1(configKey));
+    if (configured.isValid()) {
+      if (!environmentValue.isEmpty()) {
+        qWarning().noquote()
+            << "[StartupFlags]" << environmentName << "is set in the environment but"
+            << configKey << "is set in ArtifactStartup.json; the JSON value wins.";
+      }
+      return configured.toBool();
+    }
+    if (environmentValue.isEmpty()) {
+      return false;
+    }
+    bool ok = false;
+    const int parsed = environmentValue.toInt(&ok);
+    return ok && parsed != 0;
+  }();
+  return enabled;
+}
+
+}  // namespace
 
 std::vector<FrameRenderPass> CompositionRenderController::Impl::buildFrameRenderPassPlan(
 
@@ -774,7 +811,11 @@ bool CompositionRenderController::Impl::seedGpuBasePassBackground(
     ::Artifact::drawNavigationCrossOverlay(renderer_.get(), composition);
   }
 
-  renderer_->flush();
+  // Background seed boundary: popRenderTarget() submits the recorded packets
+  // before it swaps targets, so the GPU flush can wait for the frame boundary.
+  if (!batchLayerBoundaryFlushEnabled()) {
+    renderer_->flush();
+  }
 
   renderer_->popRenderTarget();
 
@@ -1496,7 +1537,11 @@ void CompositionRenderController::Impl::drawGpuLayerToIntermediate(
       &precompGpuResolver, deferRasterizerEffectsToGpu,
       &solidPointwiseCache_, &viewportCullingStats_);
 
-  renderer_->flush();
+  // Layer boundary: the MSAA resolve and the following convert/blend submit the
+  // recorded packets, so the GPU flush can wait for the frame boundary.
+  if (!batchLayerBoundaryFlushEnabled()) {
+    renderer_->flush();
+  }
 
   if (msaaColorRTV &&
       !renderer_->resolveOffscreenMultisampleTexture(msaaColorRTV, layerRTV)) {

@@ -116,4 +116,12 @@ void captureStartupScreenshot(QWidget *window) {
           << "size=" << screenshot.size();
 }
 
+bool applicationStartupScreenshotEnabledForWindow() {
+  return startupScreenshotEnabled();
+}
+
+void applicationCaptureStartupScreenshotForWindow(QWidget* window) {
+  captureStartupScreenshot(window);
+}
+
 } // namespace Artifact

@@ -2,6 +2,7 @@
 #include <QSet>
 #include <QVector>
 #include <wobjectimpl.h>
+#include "../../include/Application/ArtifactCurrentLayerAccess.hpp"
 #include <iostream>
 #include <vector>
 #include <string>
@@ -169,3 +170,11 @@ namespace Artifact {
  }
 
 };
+
+extern "C++" void* Artifact::applicationCurrentLayerOpaqueForWindow()
+{
+    auto* manager = ArtifactLayerSelectionManager::instance();
+    if (!manager) return nullptr;
+    const auto layer = manager->currentLayer();
+    return layer.get();
+}

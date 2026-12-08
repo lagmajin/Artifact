@@ -287,8 +287,12 @@ extern "C++" bool Artifact::pushCompositionDeformationUndo(
     void* undo, const void* layer, const QJsonObject& before,
     const QJsonObject& after, const QString& label, void* tool)
 {
+  auto* selection = ArtifactLayerSelectionManager::instance();
+  const auto selectedLayer = selection ? selection->currentLayer()
+                                       : ArtifactAbstractLayerPtr{};
+  if (!selectedLayer || selectedLayer.get() != layer) return false;
   return static_cast<UndoManager*>(undo)->push(
       std::make_unique<Deformation2DStateUndoCommand>(
-          *static_cast<const ArtifactAbstractLayerPtr*>(layer), before, after,
-          label, static_cast<ArtifactPuppetTool*>(tool)));
+          selectedLayer, before, after, label,
+          static_cast<ArtifactPuppetTool*>(tool)));
 }
