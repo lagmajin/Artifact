@@ -649,15 +649,16 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
     ~DeferredPacketRecordWorker() override { shutdown(); }
 
     bool initialize(RefCntAutoPtr<IRenderDevice> device,
-                    ShaderManager& shaderManager) {
+                    ShaderManager& shaderManager,
+                    TEXTURE_FORMAT rtvFormat) {
       if (initialized_) return true;
       if (!device) return false;
 
       device_ = device;
-      primitiveRenderer3D_.createBuffers(device, RenderConfig::MainRTVFormat);
+      primitiveRenderer3D_.createBuffers(device, rtvFormat);
       primitiveRenderer3D_.setPSOs(shaderManager, true);
       submitter_.setPrimitiveRenderer3D(&primitiveRenderer3D_, true);
-      submitter_.createBuffers(device, RenderConfig::MainRTVFormat);
+      submitter_.createBuffers(device, rtvFormat);
       submitter_.setPSOs(shaderManager);
       submitter_.setFrameCostStats(nullptr);
       if (!warmup()) {
@@ -1366,6 +1367,7 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   mutable const char* m_currentGpuPassLabel = nullptr;
   int m_offlineWidth  = 0;
   int m_offlineHeight = 0;
+  TEXTURE_FORMAT offlineColorFormat_ = RenderConfig::MainRTVFormat;
   float m_viewportWidth  = 0.0f;
   float m_viewportHeight = 0.0f;
   RenderViewportState m_renderViewportState_;
@@ -1518,8 +1520,8 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
     deferredPacketRecordBuffer_.reserve(kParallelGeometryQueueCapacity);
     cmdBuf_.reservePreparedGlyphs();
     deferredPacketRecordBuffer_.reservePreparedGlyphs();
-    if (!deferredPacketRecordWorker_.initialize(deviceManager_.device(),
-                                               shaderManager_)) {
+    if (!deferredPacketRecordWorker_.initialize(
+            deviceManager_.device(), shaderManager_, offlineColorFormat_)) {
       qWarning() << "[ArtifactIRenderer] worker deferred packet recorder unavailable;"
                      " queued draws will use the immediate submit path";
     }
@@ -3196,11 +3198,15 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   void initializeOnRenderThread(HWND renderHwnd, int physicalWidth,
                                 int physicalHeight, bool independentDevice,
                                 int adapterId);
-  void initializeHeadless(int width, int height,
-                          bool enableGpuClonerPlacement = false);
+  void initializeHeadless(
+      int width, int height, bool enableGpuClonerPlacement = false,
+      ArtifactIRenderer::HeadlessOutputPrecision outputPrecision =
+          ArtifactIRenderer::HeadlessOutputPrecision::Sdr8);
   void initializeHeadlessWithAdapter(
       int width, int height, int adapterId,
-      bool enableGpuClonerPlacement = false);
+      bool enableGpuClonerPlacement = false,
+      ArtifactIRenderer::HeadlessOutputPrecision outputPrecision =
+          ArtifactIRenderer::HeadlessOutputPrecision::Sdr8);
   bool initializeViewportExposure();
   bool ensureViewportDisplayPostProcess();
   void updateViewportDisplayLut(const float *data, int edge,
@@ -3952,6 +3958,7 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
 
  void ArtifactIRenderer::Impl::initializeRendererResources()
  {
+  offlineColorFormat_ = RenderConfig::MainRTVFormat;
   shaderManager_.initialize(deviceManager_.device(), RenderConfig::MainRTVFormat);
   shaderManager_.setClonerGpuPlacementEnabled(
       clonerGpuPlacementStartupEnabled());
@@ -4081,19 +4088,25 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
  }
 
  void ArtifactIRenderer::Impl::initializeHeadless(
-     int width, int height, bool enableGpuClonerPlacement)
+     int width, int height, bool enableGpuClonerPlacement,
+     ArtifactIRenderer::HeadlessOutputPrecision outputPrecision)
  {
   initializeHeadlessWithAdapter(width, height, -1,
-                                enableGpuClonerPlacement);
+                                enableGpuClonerPlacement, outputPrecision);
  }
 
  void ArtifactIRenderer::Impl::initializeHeadlessWithAdapter(int width, int height,
                                                               int adapterId,
-                                                              bool enableGpuClonerPlacement)
+                                                              bool enableGpuClonerPlacement,
+                                                              ArtifactIRenderer::HeadlessOutputPrecision outputPrecision)
  {
   deferredPacketRecordWorker_.shutdown();
   m_offlineWidth  = width;
   m_offlineHeight = height;
+  offlineColorFormat_ = outputPrecision ==
+          ArtifactIRenderer::HeadlessOutputPrecision::LinearFloat32
+      ? TEX_FORMAT_RGBA32_FLOAT
+      : RenderConfig::MainRTVFormat;
   meshRenderers_.clear();
   meshRendererGeometry_.clear();
   materialRangeCache_.clear();
@@ -4118,7 +4131,7 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   }
   if (!deviceManager_.isInitialized()) return;
 
-  shaderManager_.initialize(deviceManager_.device(), RenderConfig::MainRTVFormat);
+  shaderManager_.initialize(deviceManager_.device(), offlineColorFormat_);
   shaderManager_.setClonerGpuPlacementEnabled(enableGpuClonerPlacement);
   shaderManager_.createShaders();
   shaderManager_.createPSOs();
@@ -4139,9 +4152,9 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
             << "supported=" << rayTracingManager_->isSupported();
   }
 
-  primitiveRenderer_.createBuffers(deviceManager_.device(), RenderConfig::MainRTVFormat);
+  primitiveRenderer_.createBuffers(deviceManager_.device(), offlineColorFormat_);
   primitiveRenderer_.setPSOs(shaderManager_);
-  submitter_.createBuffers(deviceManager_.device(), RenderConfig::MainRTVFormat);
+  submitter_.createBuffers(deviceManager_.device(), offlineColorFormat_);
   submitter_.setPSOs(shaderManager_);
   initializeDeferredPacketRecordWorker();
   submitter_.setFrameCostStats(nullptr);
@@ -4158,7 +4171,7 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   previousMeshViewMatrix_.setToIdentity();
   previousMeshProjMatrix_.setToIdentity();
 
-  primitiveRenderer3D_.createBuffers(deviceManager_.device());
+  primitiveRenderer3D_.createBuffers(deviceManager_.device(), offlineColorFormat_);
   primitiveRenderer3D_.setPSOs(shaderManager_);
   primitiveRenderer3D_.setCommandBuffer(&cmdBuf_);
 
@@ -4168,9 +4181,13 @@ void waitForFenceCompletion(Diligent::IFence* fence, Diligent::Uint64 value)
   TexDesc.Width     = static_cast<Uint32>(width);
   TexDesc.Height    = static_cast<Uint32>(height);
   TexDesc.MipLevels = 1;
-  TexDesc.Format    = RenderConfig::MainRTVFormat;
+  TexDesc.Format    = offlineColorFormat_;
   TexDesc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
   deviceManager_.device()->CreateTexture(TexDesc, nullptr, &m_layerRT);
+  if (offlineColorFormat_ == TEX_FORMAT_RGBA32_FLOAT && !m_layerRT) {
+   qWarning() << "[ArtifactIRenderer] failed to create the float32 headless target";
+   return;
+  }
 
   TextureDesc depthDesc;
   depthDesc.Name      = "OfflineDepthTarget";
@@ -5201,7 +5218,7 @@ QImage ArtifactIRenderer::Impl::readbackChannelToImage(ArtifactIRenderer::Channe
   TexDesc.Width     = targetWidth;
   TexDesc.Height    = targetHeight;
   TexDesc.MipLevels = 1;
-  TexDesc.Format    = TEX_FORMAT_RGBA8_UNORM_SRGB;
+  TexDesc.Format    = offlineColorFormat_;
   TexDesc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
   deviceManager_.device()->CreateTexture(TexDesc, nullptr, &m_layerRT);
 
@@ -5340,6 +5357,7 @@ void ArtifactIRenderer::Impl::setRenderTargetOverrides(ITextureView* colorRTV,
   deviceManager_.createSwapChain(window);
 
   if (!m_initialized) {
+   offlineColorFormat_ = RenderConfig::MainRTVFormat;
    shaderManager_.initialize(deviceManager_.device(), RenderConfig::MainRTVFormat);
    shaderManager_.setClonerGpuPlacementEnabled(
        clonerGpuPlacementStartupEnabled());
@@ -6149,15 +6167,35 @@ void ArtifactIRenderer::Impl::setAuxiliaryChannelSource(
    impl_->initializeHeadless(w, h);
    if (impl_->isInitialized()) (void)impl_->prepareParallelGeometryRecording();
  }
+ void ArtifactIRenderer::initializeHeadless(
+     int w, int h, HeadlessOutputPrecision outputPrecision)
+ {
+   impl_->initializeHeadless(w, h, false, outputPrecision);
+   if (impl_->isInitialized()) (void)impl_->prepareParallelGeometryRecording();
+ }
  void ArtifactIRenderer::initializeHeadless(int w, int h,
                                             bool enableGpuClonerPlacement)
  {
    impl_->initializeHeadless(w, h, enableGpuClonerPlacement);
    if (impl_->isInitialized()) (void)impl_->prepareParallelGeometryRecording();
  }
+ void ArtifactIRenderer::initializeHeadless(
+     int w, int h, bool enableGpuClonerPlacement,
+     HeadlessOutputPrecision outputPrecision)
+ {
+   impl_->initializeHeadless(w, h, enableGpuClonerPlacement, outputPrecision);
+   if (impl_->isInitialized()) (void)impl_->prepareParallelGeometryRecording();
+ }
  void ArtifactIRenderer::initializeHeadlessWithAdapter(int w, int h, int adapterId)
  {
    impl_->initializeHeadlessWithAdapter(w, h, adapterId);
+   if (impl_->isInitialized()) (void)impl_->prepareParallelGeometryRecording();
+ }
+ void ArtifactIRenderer::initializeHeadlessWithAdapter(
+     int w, int h, int adapterId, HeadlessOutputPrecision outputPrecision)
+ {
+   impl_->initializeHeadlessWithAdapter(
+       w, h, adapterId, false, outputPrecision);
    if (impl_->isInitialized()) (void)impl_->prepareParallelGeometryRecording();
  }
  void ArtifactIRenderer::createSwapChain(QWidget* widget)  { impl_->createSwapChain(widget); }

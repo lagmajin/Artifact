@@ -190,6 +190,11 @@ struct ClonerGridPlacementRange {
 
 class ArtifactIRenderer {
 public:
+  enum class HeadlessOutputPrecision {
+    Sdr8,
+    LinearFloat32
+  };
+
   class Impl;
   using DeferredContextWorkRecorder = bool (*)(
       void *userData, Diligent::IDeviceContext *deferredContext);
@@ -212,11 +217,19 @@ public:
                                           int physicalHeight,
                                           int adapterId = -1);
   void initializeHeadless(int width, int height);
+  void initializeHeadless(int width, int height,
+                          HeadlessOutputPrecision outputPrecision);
   // Opt in to the production Cloner GPU placement and sprite pipelines for
   // headless renderer contract tests. The existing overload remains disabled.
   void initializeHeadless(int width, int height,
                           bool enableGpuClonerPlacement);
+  void initializeHeadless(int width, int height,
+                          bool enableGpuClonerPlacement,
+                          HeadlessOutputPrecision outputPrecision);
   void initializeHeadlessWithAdapter(int width, int height, int adapterId);
+  void initializeHeadlessWithAdapter(
+      int width, int height, int adapterId,
+      HeadlessOutputPrecision outputPrecision);
   void createSwapChain(QWidget *widget);
   void recreateSwapChain(QWidget *widget);
 

@@ -30,6 +30,7 @@ module Artifact.Render.Queue.Encoder;
 
 import Artifact.Render.Queue.Job;
 import Encoder.FFmpegEncoder;
+import Image.ImageF32x4_RGBA;
 import Core.Diagnostics.Recorder;
 import Core.Diagnostics.Snapshot;
 import Core.Diagnostics.Trace;
@@ -1622,6 +1623,26 @@ namespace Artifact {
                 ? frame
                 : frame.convertToFormat(QImage::Format_RGBA8888);
             if (!encoder_.addImage(rgba)) {
+                lastError_ = encoder_.lastError();
+                if (errorMessage) *errorMessage = lastError_;
+                return false;
+            }
+            return true;
+        }
+
+        bool supportsFloatFrames() const override { return !useGpuBackend_; }
+
+        bool addFloatFrame(
+            const ArtifactCore::ImageF32x4_RGBA& frame, int /*frameIndex*/,
+            QString* errorMessage) override
+        {
+            if (useGpuBackend_) {
+                lastError_ = QStringLiteral(
+                    "The native GPU encoder does not accept float render frames");
+                if (errorMessage) *errorMessage = lastError_;
+                return false;
+            }
+            if (!encoder_.addImage(frame)) {
                 lastError_ = encoder_.lastError();
                 if (errorMessage) *errorMessage = lastError_;
                 return false;

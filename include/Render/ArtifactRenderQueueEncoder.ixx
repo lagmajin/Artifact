@@ -9,6 +9,7 @@ module;
 export module Artifact.Render.Queue.Encoder;
 
 import Artifact.Render.Queue.Job;
+import Image.ImageF32x4_RGBA;
 
 export namespace Artifact {
 
@@ -17,6 +18,17 @@ public:
     virtual ~IVideoEncodeBackend() = default;
     virtual bool open(const ArtifactRenderJob& job, QString* errorMessage) = 0;
     virtual bool addFrame(const QImage& frame, int frameIndex, QString* errorMessage) = 0;
+    virtual bool supportsFloatFrames() const { return false; }
+    virtual bool addFloatFrame(
+        const ArtifactCore::ImageF32x4_RGBA& frame, int frameIndex,
+        QString* errorMessage) {
+        (void)frame;
+        (void)frameIndex;
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("The selected video backend does not accept float frames");
+        }
+        return false;
+    }
     virtual bool close(QString* errorMessage) = 0;
     // True when addFrame() may be called from a dedicated encode thread.
     // Backends that own thread-affine Qt objects (for example QProcess) must

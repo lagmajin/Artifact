@@ -3460,6 +3460,7 @@ namespace Artifact
         std::unique_ptr<ArtifactCore::LayerBlendPipeline> gpuMattePipeline_;
         int gpuRendererWidth_ = 0;
         int gpuRendererHeight_ = 0;
+        bool gpuRendererFloatOutput_ = false;
 
         // A composition seek mutates the composition, its layers, and shared physics
         // state. Frame workers may prepare/encode concurrently, but they must never
@@ -3575,6 +3576,7 @@ namespace Artifact
             ArtifactCompositionPtr composition;
             QString compositionId;
             bool compositionIsIsolated = false;
+            bool highPrecisionBeautyOutput = false;
             ArtifactRenderJob job;
             // Freeze application-wide shutter controls at job dispatch so all
             // sequential and MFR frames in this export share one exposure.
@@ -3596,22 +3598,37 @@ namespace Artifact
 
         struct FrameRenderOutput {
             QImage beauty;
+            ArtifactCore::ImageF32x4_RGBA beautyFloat;
             ArtifactCore::MultiChannelImage channels;
             ArtifactCore::DeepImageBuffer deep;
 
             bool isValid(bool requireChannels, bool requireDeep) const {
                 if (requireDeep) return !deep.isEmpty();
-                return requireChannels ? !channels.isEmpty() : !beauty.isNull();
+                return requireChannels
+                    ? !channels.isEmpty()
+                    : (!beautyFloat.isEmpty() || !beauty.isNull());
             }
 
             int width(bool requireChannels, bool requireDeep) const {
                 if (requireDeep) return deep.width();
-                return requireChannels ? channels.width() : beauty.width();
+                return requireChannels ? channels.width()
+                    : (!beautyFloat.isEmpty() ? beautyFloat.width() : beauty.width());
             }
 
             int height(bool requireChannels, bool requireDeep) const {
                 if (requireDeep) return deep.height();
-                return requireChannels ? channels.height() : beauty.height();
+                return requireChannels ? channels.height()
+                    : (!beautyFloat.isEmpty() ? beautyFloat.height() : beauty.height());
+            }
+
+            size_t approximateMemoryBytes(bool requireChannels,
+                                          bool requireDeep) const {
+                const size_t channelMultiplier = (requireChannels || requireDeep)
+                    ? std::max<size_t>(1, channels.channelCount()) : 1;
+                const size_t bytesPerPixel = beautyFloat.isEmpty() ? 4 : 16;
+                return static_cast<size_t>(width(requireChannels, requireDeep)) *
+                    static_cast<size_t>(height(requireChannels, requireDeep)) *
+                    bytesPerPixel * channelMultiplier;
             }
         };
 
@@ -3978,6 +3995,7 @@ namespace Artifact
             const ArtifactCompositionPtr& compositionForRender,
             bool useGpuBackend,
             bool isVideo,
+            bool highPrecisionBeautyOutput,
             bool isHtmlPlayer,
             const QString& videoRenderPath,
             const QDir& outDir,
@@ -4416,6 +4434,38 @@ namespace Artifact
             }
             if (bytes > 0) {
                 h ^= static_cast<size_t>(bits[bytes - 1]);
+                h *= 1099511628211ULL;
+            }
+            return h;
+        }
+
+        static size_t xpuImageParityHash(
+            const ArtifactCore::ImageF32x4_RGBA& image)
+        {
+            if (image.isEmpty()) {
+                return 0;
+            }
+            size_t h = 1469598103934665603ULL;
+            h ^= static_cast<size_t>(image.width());
+            h *= 1099511628211ULL;
+            h ^= static_cast<size_t>(image.height());
+            h *= 1099511628211ULL;
+            h ^= 32u;
+            h *= 1099511628211ULL;
+            const float* rgba = image.rgba32fData();
+            if (!rgba) {
+                return 0;
+            }
+            const auto* bytes = reinterpret_cast<const unsigned char*>(
+                rgba);
+            const size_t byteCount = static_cast<size_t>(image.width()) *
+                static_cast<size_t>(image.height()) * 4u * sizeof(float);
+            for (size_t i = 0; i < byteCount; i += 16) {
+                h ^= static_cast<size_t>(bytes[i]);
+                h *= 1099511628211ULL;
+            }
+            if (byteCount > 0) {
+                h ^= static_cast<size_t>(bytes[byteCount - 1]);
                 h *= 1099511628211ULL;
             }
             return h;
@@ -4997,29 +5047,38 @@ namespace Artifact
             return true;
         }
 
-        bool ensureGpuRendererInitialized(int width, int height, QString* failureReason)
+        bool ensureGpuRendererInitialized(
+            int width, int height, bool highPrecisionBeautyOutput,
+            QString* failureReason)
         {
             if (!gpuRenderer_) {
                 gpuRenderer_ = std::make_unique<ArtifactIRenderer>();
             }
             if (gpuRenderer_->isInitialized() &&
                 gpuRendererWidth_ == width &&
-                gpuRendererHeight_ == height) {
+                gpuRendererHeight_ == height &&
+                gpuRendererFloatOutput_ == highPrecisionBeautyOutput) {
                 return true;
             }
             if (gpuRenderer_->isInitialized()) {
                 gpuMattePipeline_.reset();
                 gpuRenderer_->destroy();
             }
-            gpuRenderer_->initializeHeadless(width, height);
+            gpuRenderer_->initializeHeadless(
+                width, height,
+                highPrecisionBeautyOutput
+                    ? ArtifactIRenderer::HeadlessOutputPrecision::LinearFloat32
+                    : ArtifactIRenderer::HeadlessOutputPrecision::Sdr8);
             if (!gpuRenderer_->isInitialized()) {
                 if (failureReason) {
                     *failureReason = QStringLiteral("Failed to initialize GPU renderer");
                 }
+                gpuRenderer_->destroy();
                 return false;
             }
             gpuRendererWidth_ = width;
             gpuRendererHeight_ = height;
+            gpuRendererFloatOutput_ = highPrecisionBeautyOutput;
             return true;
         }
 
@@ -5090,6 +5149,7 @@ namespace Artifact
 
         bool ensureWorkerRendererInitialized(
             GpuFinalWorker& worker, int width, int height, int adapterId,
+            bool highPrecisionBeautyOutput,
             QString* failureReason)
         {
             // Diligent device creation is serialized; each completed worker
@@ -5100,7 +5160,10 @@ namespace Artifact
                 worker.renderer = std::make_unique<ArtifactIRenderer>();
             }
             worker.renderer->initializeHeadlessWithAdapter(
-                width, height, adapterId);
+                width, height, adapterId,
+                highPrecisionBeautyOutput
+                    ? ArtifactIRenderer::HeadlessOutputPrecision::LinearFloat32
+                    : ArtifactIRenderer::HeadlessOutputPrecision::Sdr8);
             if (!worker.renderer->isInitialized()) {
                 if (failureReason) {
                     *failureReason = QStringLiteral(
@@ -6011,7 +6074,8 @@ namespace Artifact
             }
             if (!gpuRenderer_->isInitialized() ||
                 gpuRendererWidth_ != width ||
-                gpuRendererHeight_ != height) {
+                gpuRendererHeight_ != height ||
+                gpuRendererFloatOutput_) {
                 if (gpuRenderer_->isInitialized()) {
                     gpuMattePipeline_.reset();
                     gpuRenderer_->destroy();
@@ -6025,6 +6089,7 @@ namespace Artifact
                 }
                 gpuRendererWidth_ = width;
                 gpuRendererHeight_ = height;
+                gpuRendererFloatOutput_ = false;
             }
 
             // コンポジションのフレームを設定
@@ -8067,11 +8132,11 @@ namespace Artifact
             job.codecProfile.trimmed().compare(
                 QStringLiteral("main10"), Qt::CaseInsensitive) == 0) {
             result.addDiagnostic(makePreflightDiagnostic(
-                ArtifactCore::DiagnosticSeverity::Warning,
+                ArtifactCore::DiagnosticSeverity::Info,
                 ArtifactCore::DiagnosticCategory::Configuration,
-                QStringLiteral("HEVC Main10 encodes 8-bit SDR frames"),
-                QStringLiteral("The Render Queue supplies 8-bit SDR frames, so Main10 writes 10-bit samples without adding source precision or producing HDR."),
-                QStringLiteral("Use Main10 when the delivery specification requires 10-bit HEVC; HDR output needs a high-precision render path."),
+                QStringLiteral("HEVC Main10 precision depends on the render path"),
+                QStringLiteral("The GPU/native path can pass linear float frames to the 10-bit encoder. Software rendering and the explicit FFmpeg pipe backend still provide 8-bit SDR frames; Main10 does not by itself produce HDR."),
+                QStringLiteral("Use the GPU render path with the native encoder to preserve float precision through Main10 encoding."),
                 compId));
         }
 
@@ -9840,7 +9905,30 @@ namespace Artifact
                 // directly and avoid a full-size float buffer plus conversion.
                 const bool hasCompositionEffects =
                     snap.composition->effectCount() > 0;
-                if (!hasCompositionEffects) {
+                if (snap.highPrecisionBeautyOutput) {
+                    auto beautyBuffer = renderer->readbackToImageF32();
+                    if (beautyBuffer.isEmpty()) {
+                        failureReason = QStringLiteral(
+                            "Float render target readback failed for the 10-bit video job");
+                        return false;
+                    }
+                    if (snap.job.regionMode != ArtifactRenderJob::RegionMode::Full) {
+                        const QRect fullRect(0, 0, beautyBuffer.width(),
+                                             beautyBuffer.height());
+                        const QRect crop = QRect(snap.job.cropX, snap.job.cropY,
+                                                 snap.job.cropW, snap.job.cropH)
+                                               .intersected(fullRect);
+                        if (!crop.isEmpty()) {
+                            beautyBuffer = beautyBuffer.crop(
+                                crop.x(), crop.y(), crop.width(), crop.height());
+                        }
+                    }
+                    if (hasCompositionEffects) {
+                        applyCompositionFinalEffectsToBuffer(
+                            snap.composition.get(), beautyBuffer);
+                    }
+                    output.beautyFloat = std::move(beautyBuffer);
+                } else if (!hasCompositionEffects) {
                     output.beauty = renderer->readbackToImage();
                     if (snap.job.regionMode != ArtifactRenderJob::RegionMode::Full) {
                         const QRect fullRect(0, 0, output.beauty.width(),
@@ -9909,6 +9997,7 @@ namespace Artifact
         const ArtifactCompositionPtr& compositionForRender,
         bool useGpuBackend,
         bool isVideo,
+        bool highPrecisionBeautyOutput,
         bool isHtmlPlayer,
         const QString& videoRenderPath,
         const QDir& outDir,
@@ -10042,6 +10131,7 @@ namespace Artifact
         baseSnap.composition = compositionForRender;
         baseSnap.compositionId = job.compositionId.toString();
         baseSnap.job = job;
+        baseSnap.highPrecisionBeautyOutput = highPrecisionBeautyOutput;
         if (const auto appSettings =
                 ArtifactCore::ArtifactAppSettings::instance()) {
             baseSnap.timelineMotionBlur.enabled =
@@ -10082,7 +10172,7 @@ namespace Artifact
             useGpuBackend && !revealGpuOnly && !usesComponentSimulation &&
             tileRenderMode_ != TileRenderMode::Tiled &&
             !isHtmlPlayer && !job.multiChannelExportEnabled &&
-            !job.deepExportEnabled;
+            !job.deepExportEnabled && !highPrecisionBeautyOutput;
 #if defined(ARTIFACT_RENDER_QUEUE_ENABLE_TEST_HOOKS)
         int xpuInjectedGpuFailureFrame = -1;
         if (xpuMixedEligibleForJob) {
@@ -10293,7 +10383,8 @@ namespace Artifact
                         adapterIds[static_cast<size_t>(workerIndex)];
                     if (!ensureWorkerRendererInitialized(
                             *worker, gpuRendererWidth_, gpuRendererHeight_,
-                            adapterId, &workerError)) {
+                            adapterId, highPrecisionBeautyOutput,
+                            &workerError)) {
                         qWarning() << "[RenderQueue] GPU worker init failed; skipping adapter"
                                    << "worker=" << workerIndex
                                    << "adapterId=" << adapterId
@@ -10712,15 +10803,9 @@ namespace Artifact
                                 std::memory_order_relaxed);
                         }
                     }
-                    const size_t channelMultiplier = (snap.job.multiChannelExportEnabled ||
-                                                      snap.job.deepExportEnabled)
-                        ? std::max<size_t>(1, frameOutput.channels.channelCount()) : 1;
-                    const size_t frameBytes = static_cast<size_t>(
-                        frameOutput.width(snap.job.multiChannelExportEnabled,
-                                          snap.job.deepExportEnabled)) *
-                        static_cast<size_t>(frameOutput.height(snap.job.multiChannelExportEnabled,
-                                                               snap.job.deepExportEnabled)) *
-                        4 * channelMultiplier;
+                    const size_t frameBytes = frameOutput.approximateMemoryBytes(
+                        snap.job.multiChannelExportEnabled,
+                        snap.job.deepExportEnabled);
                     const size_t deepBytes = snap.job.deepExportEnabled
                         ? frameOutput.deep.approximateMemoryBytes() : 0;
                     outputBufferMemory.fetch_add(frameBytes + deepBytes,
@@ -11121,6 +11206,10 @@ namespace Artifact
             if (!videoBackend) {
                 qWarning() << "[RenderQueue] XPU video pipeline requested without "
                               "an encoder backend; using the synchronous path";
+            } else if (highPrecisionBeautyOutput &&
+                       videoBackend->supportsFloatFrames()) {
+                qInfo() << "[RenderQueue] Float-frame encode stays on the direct path"
+                        << "job=" << jobIndex;
             } else if (!videoBackend->encodeOnWorkerThread()) {
                 qWarning() << "[RenderQueue] XPU video pipeline requested but the "
                               "selected encoder backend is thread-affine; using "
@@ -11169,15 +11258,8 @@ namespace Artifact
                 }
                 frameOutput = std::move(it->second);
                 outputBuffer.erase(it);
-                const size_t channelMultiplier = (job.multiChannelExportEnabled ||
-                                                  job.deepExportEnabled)
-                    ? std::max<size_t>(1, frameOutput.channels.channelCount()) : 1;
-                const size_t frameBytes = static_cast<size_t>(
-                    frameOutput.width(job.multiChannelExportEnabled,
-                                      job.deepExportEnabled)) *
-                    static_cast<size_t>(frameOutput.height(job.multiChannelExportEnabled,
-                                                           job.deepExportEnabled)) *
-                    4 * channelMultiplier;
+                const size_t frameBytes = frameOutput.approximateMemoryBytes(
+                    job.multiChannelExportEnabled, job.deepExportEnabled);
                 const size_t deepBytes = job.deepExportEnabled
                     ? frameOutput.deep.approximateMemoryBytes() : 0;
                 outputBufferMemory.fetch_sub(frameBytes + deepBytes,
@@ -11238,9 +11320,13 @@ namespace Artifact
                 }
             }
 
-            QImage qimg = std::move(frameOutput.beauty);
+            const bool hasFloatBeauty = !frameOutput.beautyFloat.isEmpty();
+            QImage qimg = hasFloatBeauty
+                ? QImage() : std::move(frameOutput.beauty);
             if (xpuDoParity) {
-                const size_t fh = xpuImageParityHash(qimg);
+                const size_t fh = hasFloatBeauty
+                    ? xpuImageParityHash(frameOutput.beautyFloat)
+                    : xpuImageParityHash(qimg);
                 xpuParityCombined = xpuCombineParityHash(xpuParityCombined, fh);
             }
             const bool isFinalFrame = f + 1 >= endF;
@@ -11268,12 +11354,14 @@ namespace Artifact
             if (shouldPublishPreview) {
                 lastPreviewPublishTime_ = std::chrono::steady_clock::now();
                 previewUpdatePending_.store(true, std::memory_order_release);
+                QImage previewSource = hasFloatBeauty
+                    ? frameOutput.beautyFloat.toQImage() : qimg;
                 QImage previewImage = job.multiChannelExportEnabled
                     ? makeMultiChannelPreview(frameOutput.channels, QSize(320, 180))
-                    : qimg.scaled(320, 180, Qt::KeepAspectRatio,
-                                  Qt::SmoothTransformation);
+                    : previewSource.scaled(320, 180, Qt::KeepAspectRatio,
+                                           Qt::SmoothTransformation);
                 if (!job.multiChannelExportEnabled &&
-                    previewImage.size() == qimg.size() &&
+                    !hasFloatBeauty && previewImage.size() == qimg.size() &&
                     previewImage.constBits() == qimg.constBits()) {
                     // Keep the preview's sRGB pixels independent so the
                     // encoder can rewrite the source frame in place below.
@@ -11299,7 +11387,8 @@ namespace Artifact
                 }, Qt::QueuedConnection);
             }
 
-            if (isVideo && Artifact::videoOutputUsesYuv(job)) {
+            if (isVideo && !hasFloatBeauty &&
+                Artifact::videoOutputUsesYuv(job)) {
                 if (!convertSrgbFrameToBt709InPlace(qimg)) {
                     success.store(false, std::memory_order_relaxed);
                     failureReason = QStringLiteral(
@@ -11308,8 +11397,12 @@ namespace Artifact
                 }
             }
             if (isVideo) {
-                const QSize encodeSize = qimg.size();
-                const int encodeFormat = static_cast<int>(qimg.format());
+                const QSize encodeSize = hasFloatBeauty
+                    ? QSize(frameOutput.beautyFloat.width(),
+                            frameOutput.beautyFloat.height())
+                    : qimg.size();
+                const int encodeFormat = hasFloatBeauty
+                    ? -1 : static_cast<int>(qimg.format());
                 const char* encodePipelineLabel = xpuEncodePipeline
                     ? "lookahead" : "off";
                 qCDebug(renderQueueFrameLog)
@@ -11324,7 +11417,10 @@ namespace Artifact
                     // finish(); submit() returns false once it has failed.
                     encodeOk = xpuEncodePipeline->submit(std::move(qimg), f);
                 } else {
-                    encodeOk = videoBackend->addFrame(qimg, f, &failureReason);
+                    encodeOk = hasFloatBeauty
+                        ? videoBackend->addFloatFrame(
+                              frameOutput.beautyFloat, f, &failureReason)
+                        : videoBackend->addFrame(qimg, f, &failureReason);
                 }
                 if (qEnvironmentVariableIsSet(
                         "ARTIFACT_UI_TEST_TEXT_ANIMATION_VIDEO")) {
@@ -12177,14 +12273,42 @@ namespace Artifact
                                  dynamic_cast<ArtifactFormParticleLayer*>(layer.get()) != nullptr);
                         });
                 bool useGpuBackend = false;
+                const bool isHevcMain10Video = isVideo &&
+                    normalizeCodecName(job.codec) == QStringLiteral("h265") &&
+                    job.codecProfile.trimmed().compare(
+                        QStringLiteral("main10"), Qt::CaseInsensitive) == 0;
+                const bool requestsFloatBeautyOutput = isHevcMain10Video &&
+                    videoBackend && videoBackend->supportsFloatFrames();
+                bool highPrecisionBeautyOutput = false;
+                const auto initializeGpuRendererForJob =
+                    [&](QString* rendererFailureReason) {
+                    if (requestsFloatBeautyOutput) {
+                        QString floatTargetFailure;
+                        if (impl_->ensureGpuRendererInitialized(
+                                effectiveSize.width(), effectiveSize.height(),
+                                true, &floatTargetFailure)) {
+                            highPrecisionBeautyOutput = true;
+                            return true;
+                        }
+                        qWarning() << "[RenderQueue] Float32 output target unavailable;"
+                                      " retrying with the SDR target"
+                                   << "job=" << i
+                                   << "reason=" << floatTargetFailure;
+                    }
+                    if (impl_->ensureGpuRendererInitialized(
+                            effectiveSize.width(), effectiveSize.height(),
+                            false, rendererFailureReason)) {
+                        highPrecisionBeautyOutput = false;
+                        return true;
+                    }
+                    return false;
+                };
                 if (success.load(std::memory_order_relaxed)) {
                     if (requestedBackend == Impl::RenderBackend::GPU ||
                         requiresGeneratorGpu) {
-                        const int rw = effectiveSize.width();
-                        const int rh = effectiveSize.height();
                         const char* requestedLabel = "gpu";
                         QString gpuFailureReason;
-                        if (impl_->ensureGpuRendererInitialized(rw, rh, &gpuFailureReason)) {
+                        if (initializeGpuRendererForJob(&gpuFailureReason)) {
                             useGpuBackend = true;
                         } else {
                             if (requiresGeneratorGpu) {
@@ -12200,10 +12324,8 @@ namespace Artifact
                             }
                         }
                     } else if (requestedBackend == Impl::RenderBackend::Auto) {
-                        const int rw = effectiveSize.width();
-                        const int rh = effectiveSize.height();
                         QString gpuProbeReason;
-                        if (impl_->ensureGpuRendererInitialized(rw, rh, &gpuProbeReason)) {
+                        if (initializeGpuRendererForJob(&gpuProbeReason)) {
                             useGpuBackend = true;
                         } else {
                             qInfo() << "[RenderQueue] Auto backend resolved to CPU"
@@ -12211,6 +12333,12 @@ namespace Artifact
                                     << "reason=" << gpuProbeReason;
                         }
                     }
+                }
+                if (isHevcMain10Video && !highPrecisionBeautyOutput) {
+                    qWarning() << "[RenderQueue] HEVC Main10 will encode 8-bit SDR render frames"
+                               << "job=" << i
+                               << "renderBackend=" << job.renderBackend
+                               << "encoderBackend=" << job.encoderBackend;
                 }
 
                 QHash<QString, LayerSurfaceCacheEntry> gpuSurfaceCache;
@@ -12247,6 +12375,7 @@ namespace Artifact
                     *compositionForRender,
                     useGpuBackend,
                     isVideo,
+                    highPrecisionBeautyOutput,
                     isHtmlPlayer,
                     videoRenderPath,
                     outDir,
