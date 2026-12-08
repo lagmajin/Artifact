@@ -4237,11 +4237,30 @@ ArtifactCore::ImageF32x4_RGBA ArtifactIRenderer::Impl::readbackToImageF32() cons
     return {};
   }
 
+  ArtifactCore::SurfaceColorDescriptor colorDescriptor =
+      ArtifactCore::SurfaceColorDescriptor::unknownRgba32Float();
+  if (const auto* colorView = activeColorView()) {
+    switch (colorView->GetDesc().Format) {
+    case TEX_FORMAT_RGBA8_UNORM_SRGB:
+      colorDescriptor =
+          ArtifactCore::SurfaceColorDescriptor::encodedSrgbRgba8Premultiplied();
+      break;
+    case TEX_FORMAT_RGBA16_FLOAT:
+    case TEX_FORMAT_RGBA32_FLOAT:
+      colorDescriptor =
+          ArtifactCore::SurfaceColorDescriptor::canonicalLinearPremultiplied();
+      break;
+    default:
+      break;
+    }
+  }
+
   ArtifactCore::ImageF32x4_RGBA result;
   // readbackTextureViewToFloatBuffer copies the active RGBA texture's raw
   // channel order into this buffer. Convert that external RGBA payload into
-  // ImageF32x4_RGBA's canonical BGRA backing at the image boundary.
-  result.setFromRGBA32F(rgba.data(), width, height);
+  // ImageF32x4_RGBA's canonical BGRA backing at the image boundary, while
+  // preserving the active render target's transfer and alpha semantics.
+  result.setFromRGBA32F(rgba.data(), width, height, colorDescriptor);
   return result;
 }
 
