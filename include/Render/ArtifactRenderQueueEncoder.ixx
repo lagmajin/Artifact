@@ -48,6 +48,8 @@ bool isAudioContainer(const QString& format);
 // job.codec) and for non-audio containers.
 QString audioCodecForContainer(const QString& format);
 QString normalizeCodecName(const QString& codec);
+// True when the resolved FFmpeg pixel format stores luma/chroma samples.
+bool videoOutputUsesYuv(const ArtifactRenderJob& job);
 
 // Alpha contract helpers. The canonical names are stable enough to be used
 // in job JSON, service APIs and UI item data.

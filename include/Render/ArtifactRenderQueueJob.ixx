@@ -117,8 +117,8 @@ public:
     long long startTimeCodeFrame = -1;
     // Drop-frame (29.97 / 59.94) timecode numbering. Valid only for 30 / 60 fps.
     bool dropFrame = false;
-    // Bit depth written to image-sequence outputs. 8 = 8-bit integer,
-    // 16 = 16-bit half (EXR/TIFF), 32 = 32-bit float.
+    // Bit depth written to image-sequence outputs. DPX supports 10/12/16-bit
+    // integer samples and 32-bit float; EXR/TIFF use 16-bit half or 32-bit float.
     int bitDepth = 8;
     // EXR compression: none / zip / zips / piz / pxr24. Ignored by other formats.
     // "zip" is the default because it is the only one every EXR reader supports.

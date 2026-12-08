@@ -174,6 +174,49 @@ namespace Artifact
         // the drop once instead of letting extra lights vanish silently.
         constexpr std::size_t kQueueMaxSceneLights = 8;
 
+        const std::array<std::uint8_t, 256>& srgbToBt709ByteLut() {
+            static const std::array<std::uint8_t, 256> lookup = [] {
+                std::array<std::uint8_t, 256> values{};
+                for (std::size_t code = 0; code < values.size(); ++code) {
+                    const double srgb = static_cast<double>(code) / 255.0;
+                    const double linear = srgb <= 0.04045
+                        ? srgb / 12.92
+                        : std::pow((srgb + 0.055) / 1.055, 2.4);
+                    const double bt709 = linear < 0.018
+                        ? 4.5 * linear
+                        : 1.099 * std::pow(linear, 0.45) - 0.099;
+                    values[code] = static_cast<std::uint8_t>(
+                        std::clamp(bt709, 0.0, 1.0) * 255.0 + 0.5);
+                }
+                return values;
+            }();
+            return lookup;
+        }
+
+        bool convertSrgbFrameToBt709InPlace(QImage& frame) {
+            if (frame.isNull()) {
+                return false;
+            }
+            if (frame.format() != QImage::Format_RGBA8888) {
+                frame = frame.convertToFormat(QImage::Format_RGBA8888);
+                if (frame.isNull()) {
+                    return false;
+                }
+            }
+
+            const auto& lookup = srgbToBt709ByteLut();
+            for (int y = 0; y < frame.height(); ++y) {
+                auto* row = frame.scanLine(y);
+                for (int x = 0; x < frame.width(); ++x) {
+                    auto* pixel = row + static_cast<std::size_t>(x) * 4u;
+                    pixel[0] = lookup[pixel[0]];
+                    pixel[1] = lookup[pixel[1]];
+                    pixel[2] = lookup[pixel[2]];
+                }
+            }
+            return true;
+        }
+
         FootageItem* findProjectRenderInput(const ArtifactCore::Id& projectItemId) {
             if (projectItemId.isNil()) return {};
             auto project = ArtifactProjectManager::getInstance().getCurrentProjectSharedPtr();
@@ -302,6 +345,96 @@ namespace Artifact
                 ? QStringLiteral("render")
                 : info.completeBaseName();
             return info.dir().filePath(QStringLiteral("%1.__video_tmp__.%2").arg(baseName, suffix));
+        }
+
+        QString deriveStagedVideoOutputPath(const QString& targetPath)
+        {
+            const QFileInfo info(targetPath);
+            QString stagedName =
+                info.completeBaseName() + QStringLiteral(".partial-") +
+                QUuid::createUuid().toString(QUuid::WithoutBraces);
+            if (!info.suffix().isEmpty()) {
+                stagedName += QLatin1Char('.') + info.suffix();
+            }
+            return info.dir().filePath(stagedName);
+        }
+
+        bool promoteStagedVideoOutput(const QString& stagedPath,
+                                      const QString& finalPath,
+                                      const bool autoVersionOutput,
+                                      QString* errorMessage)
+        {
+            const QFileInfo stagedInfo(stagedPath);
+            if (!stagedInfo.isFile() || stagedInfo.size() <= 0) {
+                if (errorMessage) {
+                    *errorMessage = QStringLiteral(
+                        "The encoder did not produce a non-empty staged video file.");
+                }
+                return false;
+            }
+
+            QString backupPath;
+            if (QFileInfo::exists(finalPath)) {
+                if (autoVersionOutput) {
+                    if (errorMessage) {
+                        *errorMessage = QStringLiteral(
+                            "The output path became occupied while encoding; the existing file was preserved.");
+                    }
+                    return false;
+                }
+                if (!QFileInfo(finalPath).isFile()) {
+                    if (errorMessage) {
+                        *errorMessage = QStringLiteral(
+                            "The output path exists but is not a regular file.");
+                    }
+                    return false;
+                }
+                backupPath = finalPath + QStringLiteral(".backup-") +
+                    QUuid::createUuid().toString(QUuid::WithoutBraces);
+                QFile existingOutput(finalPath);
+                if (!existingOutput.rename(backupPath)) {
+                    if (errorMessage) {
+                        *errorMessage = QStringLiteral(
+                            "Could not preserve the existing output before replacement.");
+                    }
+                    return false;
+                }
+            }
+
+            QFile stagedOutput(stagedPath);
+            if (!stagedOutput.rename(finalPath)) {
+                QString restoreFailure;
+                if (!backupPath.isEmpty()) {
+                    QFile backupOutput(backupPath);
+                    if (!backupOutput.rename(finalPath)) {
+                        restoreFailure = QStringLiteral(
+                            " The previous output remains at %1.").arg(backupPath);
+                    }
+                }
+                if (errorMessage) {
+                    *errorMessage = QStringLiteral(
+                        "Could not move the completed encode to its output path.%1")
+                        .arg(restoreFailure);
+                }
+                return false;
+            }
+            if (!backupPath.isEmpty() && !QFile::remove(backupPath)) {
+                qWarning() << "[RenderQueue] Completed output but could not remove backup"
+                           << backupPath;
+            }
+            return true;
+        }
+
+        void removeStagedVideoOutput(const QString& path, const char* context)
+        {
+            if (path.isEmpty()) {
+                return;
+            }
+            if (!QFile::remove(path) && QFileInfo::exists(path)) {
+                qWarning() << "[RenderQueue] Could not remove staged video output"
+                           << "context=" << context
+                           << "path=" << path;
+            }
         }
 
         QString deriveIntegratedAudioTempPath(const QString& finalOutputPath)
@@ -1509,15 +1642,28 @@ namespace Artifact
             }
         }
     }
-    // Maps the job's bitDepth (8 / 16 / 32) onto the OIIO write type. 16 is HALF so
-    // a 16-bit EXR / TIFF request stays 16-bit instead of silently becoming float.
-    static OIIO::TypeDesc bitDepthToTypeDesc(int bitDepth)
+    // Select a storage type the chosen image-sequence format can represent.
+    // DPX uses unsigned integer samples for 10/12/16-bit output; EXR/TIFF retain
+    // their existing HALF/FLOAT behavior for 16/32-bit output.
+    static OIIO::TypeDesc bitDepthToTypeDesc(int bitDepth,
+                                             const QString& outputExtension)
     {
+        const QString extension = outputExtension.trimmed().toLower();
+        const bool isDpx = extension == QStringLiteral("dpx");
+        const bool isExrOrTiff = extension == QStringLiteral("exr") ||
+            extension == QStringLiteral("tiff") ||
+            extension == QStringLiteral("tif");
         switch (bitDepth) {
+        case 10:
+        case 12:
+            return isDpx ? OIIO::TypeDesc::UINT16 : OIIO::TypeDesc::UINT8;
         case 16:
-            return OIIO::TypeDesc::HALF;
+            return isDpx ? OIIO::TypeDesc::UINT16
+                         : (isExrOrTiff ? OIIO::TypeDesc::HALF
+                                        : OIIO::TypeDesc::UINT8);
         case 32:
-            return OIIO::TypeDesc::FLOAT;
+            return (isDpx || isExrOrTiff) ? OIIO::TypeDesc::FLOAT
+                                          : OIIO::TypeDesc::UINT8;
         case 8:
         default:
             return OIIO::TypeDesc::UINT8;
@@ -2256,8 +2402,9 @@ namespace Artifact
 
         void setJobBitDepth(int index, int bitDepth) {
             if (index < 0 || index >= jobs.size()) return;
-            // Only the three depths the writer can honour are accepted.
-            const int clamped = bitDepth == 16 ? 16 : (bitDepth == 32 ? 32 : 8);
+            // Only depths exposed by the output dialog are accepted.
+            const int clamped = bitDepth == 10 || bitDepth == 12 ||
+                bitDepth == 16 || bitDepth == 32 ? bitDepth : 8;
             jobs[index].bitDepth = clamped;
             if (jobUpdated) jobUpdated(index);
         }
@@ -7878,9 +8025,19 @@ namespace Artifact
         // so the user is not surprised by an 8-bit file after asking for 32-bit.
         if (job.bitDepth != 8) {
             const QString ext = QFileInfo(outputSequenceExtension(job)).suffix().toLower();
-            const bool supportsDepth = ext == QStringLiteral("exr") ||
-                ext == QStringLiteral("tiff") || ext == QStringLiteral("tif");
+            const bool dpxDepth = ext == QStringLiteral("dpx") &&
+                (job.bitDepth == 10 || job.bitDepth == 12 ||
+                 job.bitDepth == 16 || job.bitDepth == 32);
+            const bool floatOrHalfDepth =
+                (job.bitDepth == 16 || job.bitDepth == 32) &&
+                (ext == QStringLiteral("exr") || ext == QStringLiteral("tiff") ||
+                 ext == QStringLiteral("tif"));
+            const bool supportsDepth = dpxDepth || floatOrHalfDepth;
             if (!supportsDepth) {
+                const QString depthAction =
+                    job.bitDepth == 10 || job.bitDepth == 12
+                        ? QStringLiteral("Use DPX for 10/12-bit output")
+                        : QStringLiteral("Use DPX, EXR, or TIFF for high bit-depth output");
                 result.addDiagnostic(makePreflightDiagnostic(
                     ArtifactCore::DiagnosticSeverity::Warning,
                     ArtifactCore::DiagnosticCategory::Configuration,
@@ -7888,7 +8045,7 @@ namespace Artifact
                     QStringLiteral("The '%1' format cannot store %2-bit samples; the file will be written at 8-bit.")
                         .arg(ext.isEmpty() ? QStringLiteral("selected") : ext)
                         .arg(job.bitDepth),
-                    QStringLiteral("Use EXR or TIFF for 16-bit / 32-bit output"),
+                    depthAction,
                     compId));
             } else if (!job.multiChannelExportEnabled && !job.deepExportEnabled) {
                 // The container can store the depth, but the single-channel render
@@ -11102,6 +11259,13 @@ namespace Artifact
                     ? makeMultiChannelPreview(frameOutput.channels, QSize(320, 180))
                     : qimg.scaled(320, 180, Qt::KeepAspectRatio,
                                   Qt::SmoothTransformation);
+                if (!job.multiChannelExportEnabled &&
+                    previewImage.size() == qimg.size() &&
+                    previewImage.constBits() == qimg.constBits()) {
+                    // Keep the preview's sRGB pixels independent so the
+                    // encoder can rewrite the source frame in place below.
+                    previewImage = previewImage.copy();
+                }
 
                 {
                     ArtifactCore::TraceLockScope traceLock(QStringLiteral("ArtifactRenderQueueService::previewMutex_"));
@@ -11122,6 +11286,14 @@ namespace Artifact
                 }, Qt::QueuedConnection);
             }
 
+            if (isVideo && Artifact::videoOutputUsesYuv(job)) {
+                if (!convertSrgbFrameToBt709InPlace(qimg)) {
+                    success.store(false, std::memory_order_relaxed);
+                    failureReason = QStringLiteral(
+                        "Failed to convert the rendered sRGB frame to BT.709 YUV input");
+                    break;
+                }
+            }
             if (isVideo) {
                 const QSize encodeSize = qimg.size();
                 const int encodeFormat = static_cast<int>(qimg.format());
@@ -11246,10 +11418,13 @@ namespace Artifact
                 ArtifactCore::ImageExporter exporter;
                 ArtifactCore::ImageExportOptions imgOpts;
                 imgOpts.format = frameExt;
-                // Honour the job's requested bit depth. EXR promotes 8-bit to float
-                // inside the writer; 16-bit stays half so a 16-bit EXR is a real
-                // 16-bit EXR rather than a 32-bit file with a 16-bit label.
-                imgOpts.dataType = bitDepthToTypeDesc(job.bitDepth);
+                // Honour the job's requested bit depth. DPX uses integer UINT16
+                // samples for 10/12/16-bit output; EXR/TIFF use HALF/FLOAT.
+                imgOpts.dataType = bitDepthToTypeDesc(job.bitDepth, frameExt);
+                if (frameExt.compare(QStringLiteral("dpx"), Qt::CaseInsensitive) == 0 &&
+                    (job.bitDepth == 10 || job.bitDepth == 12 || job.bitDepth == 16)) {
+                    imgOpts.bitsPerSample = job.bitDepth;
+                }
                 if (job.multiChannelExportEnabled) {
                     imgOpts.colorSpace = QStringLiteral("Linear");
                     imgOpts.compression = job.exrCompression.trimmed().isEmpty()
@@ -11906,9 +12081,15 @@ namespace Artifact
                 const bool hasCompositionAudio = (*compositionForRender) && (*compositionForRender)->hasAudio();
                 const bool hasExternalAudioSource = QFileInfo(job.audioSourcePath.trimmed()).isFile();
                 const bool wantsIntegratedRender = job.integratedRenderEnabled && (hasCompositionAudio || hasExternalAudioSource);
-                const QString videoRenderPath = wantsIntegratedRender
+                const QString videoTargetPath = wantsIntegratedRender
                     ? deriveIntegratedVideoTempPath(outputPath)
                     : outputPath;
+                const QString videoRenderPath = isVideo
+                    ? deriveStagedVideoOutputPath(videoTargetPath)
+                    : videoTargetPath;
+                const QString muxOutputPath = wantsIntegratedRender
+                    ? deriveStagedVideoOutputPath(outputPath)
+                    : QString();
                 const QString audioTempPath = hasCompositionAudio
                     ? deriveIntegratedAudioTempPath(outputPath)
                     : QString();
@@ -12080,21 +12261,6 @@ namespace Artifact
                     }
                 }
 
-                // 失敗時、エンコーダがファイルを作成（truncate）したまま
-                // フレームを書けずに終わると 0 バイトの壊れた出力が残る。
-                // 成功していない場合のみサイズ 0 の出力を掃除する。
-                if (!success.load(std::memory_order_relaxed) && isVideo) {
-                    const QStringList failedArtifacts{videoRenderPath, outputPath};
-                    for (const QString& artifact : failedArtifacts) {
-                        if (artifact.trimmed().isEmpty()) continue;
-                        const QFileInfo artifactInfo(artifact);
-                        if (artifactInfo.exists() && artifactInfo.isFile() &&
-                            artifactInfo.size() == 0) {
-                            QFile::remove(artifact);
-                        }
-                    }
-                }
-
                 if (success.load(std::memory_order_relaxed) && isHtmlPlayer) {
                     const double htmlDuration =
                         std::max(1.0, static_cast<double>(htmlFrameFiles.size()) /
@@ -12131,7 +12297,7 @@ namespace Artifact
                     if (!ArtifactCore::FFmpegAudioEncoder::muxAudioWithVideo(
                             videoRenderPath,
                             audioSourcePathForMux,
-                            outputPath,
+                            muxOutputPath,
                             audioCodec,
                             audioBitrate,
                             outputAudioChannels,
@@ -12151,7 +12317,47 @@ namespace Artifact
                                    << "sampleRate=" << job.audioSampleRate
                                    << "reason=" << failureReason;
                     } else {
-                        QFile::remove(videoRenderPath);
+                        QString promotionError;
+                        if (!promoteStagedVideoOutput(
+                                muxOutputPath,
+                                outputPath,
+                                job.autoVersionOutput,
+                                &promotionError)) {
+                            success.store(false, std::memory_order_relaxed);
+                            failureReason = promotionError;
+                            qWarning() << "[EncodeSession][AudioMux] could not promote completed output"
+                                       << "staged=" << muxOutputPath
+                                       << "output=" << outputPath
+                                       << "reason=" << failureReason;
+                        } else {
+                            removeStagedVideoOutput(videoRenderPath, "after-mux-promotion");
+                        }
+                    }
+                }
+
+                if (success.load(std::memory_order_relaxed) && isVideo &&
+                    !(wantsIntegratedRender && !audioSourcePathForMux.isEmpty())) {
+                    QString promotionError;
+                    if (!promoteStagedVideoOutput(
+                            videoRenderPath,
+                            outputPath,
+                            job.autoVersionOutput,
+                            &promotionError)) {
+                        success.store(false, std::memory_order_relaxed);
+                        failureReason = promotionError;
+                        qWarning() << "[RenderQueue] could not promote completed video"
+                                   << "staged=" << videoRenderPath
+                                   << "output=" << outputPath
+                                   << "reason=" << failureReason;
+                    }
+                }
+
+                if (!success.load(std::memory_order_relaxed)) {
+                    if (isVideo) {
+                        removeStagedVideoOutput(videoRenderPath, "failed-job-cleanup");
+                    }
+                    if (!muxOutputPath.isEmpty()) {
+                        removeStagedVideoOutput(muxOutputPath, "failed-mux-cleanup");
                     }
                 }
 

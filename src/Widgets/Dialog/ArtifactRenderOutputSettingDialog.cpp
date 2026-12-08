@@ -1040,6 +1040,7 @@ bool resolveRenderMatrixComposition(
   QComboBox* presetCombo = nullptr;  // フォーマットプリセット選択
   QComboBox* formatCombo = nullptr;
     QComboBox* codecCombo = nullptr;
+    QComboBox* hevcProfileCombo = nullptr;
     QString codecProfile;
   QComboBox* backendCombo = nullptr;
   QLabel* backendInfoLabel = nullptr;
@@ -1054,7 +1055,7 @@ bool resolveRenderMatrixComposition(
   // the actual start Timecode and the drop-frame flag into the render job.
   QTimeEdit* advancedTimecodeEdit = nullptr;
   QCheckBox* advancedDropFrameCheck = nullptr;
-  // Bit depth written to image-sequence outputs (8 / 16 / 32).
+  // Bit depth written to image-sequence outputs (8 / 10 / 12 / 16 / 32).
   QComboBox* bitDepthCombo = nullptr;
   // EXR compression method (none / zip / zips / piz / pxr24).
   QComboBox* exrCompressionCombo = nullptr;
@@ -1130,6 +1131,7 @@ bool resolveRenderMatrixComposition(
   bool hasIncompatibleTransparency(const QString& outputPath = {}) const;
   void updateOutputPackageGuide();
   void updateContainerCompatibility();
+  void updateHevcProfileControl();
   QStringList selectedMultiChannelChannels() const;
   void setSelectedMultiChannelChannels(const QStringList& channels);
  static QString normalizeBackend(const QString& backend);
@@ -1577,6 +1579,12 @@ bool resolveRenderMatrixComposition(
      return;
    }
 
+   const QString previousCodec = codecCombo->currentText().trimmed().toLower();
+   if ((previousCodec == QStringLiteral("h.265") || previousCodec == QStringLiteral("h265")) &&
+       hevcProfileCombo) {
+     codecProfile = hevcProfileCombo->currentData().toString();
+   }
+
    const QString format = formatCombo->currentText();
    QStringList videoCodecs;
    QStringList audioCodecs;
@@ -1661,11 +1669,22 @@ bool resolveRenderMatrixComposition(
        audioCodecCombo->setCurrentText(preferredAudio);
      }
    }
-   if (codecCombo->currentText() == QStringLiteral("ProRes") && codecProfile.isEmpty()) {
-     codecProfile = QStringLiteral("hq");
-   } else if (codecCombo->currentText() != QStringLiteral("ProRes")) {
+   const QString selectedCodec = codecCombo->currentText().trimmed().toLower();
+   if (selectedCodec == QStringLiteral("prores")) {
+     const QString profile = codecProfile.trimmed().toLower();
+     if (profile.isEmpty() || profile == QStringLiteral("main") ||
+         profile == QStringLiteral("main10")) {
+       codecProfile = QStringLiteral("hq");
+     }
+   } else if (selectedCodec == QStringLiteral("h.265") ||
+              selectedCodec == QStringLiteral("h265")) {
+     const QString profile = codecProfile.trimmed().toLower();
+     codecProfile = profile == QStringLiteral("main10")
+         ? QStringLiteral("main10") : QStringLiteral("main");
+   } else {
      codecProfile.clear();
    }
+   updateHevcProfileControl();
    if (audioChannelCombo) {
      audioChannelCombo->setCurrentIndex(
          audioChannelCombo->findData(format == QStringLiteral("MOV")
@@ -1676,6 +1695,25 @@ bool resolveRenderMatrixComposition(
      audioSampleRateCombo->setCurrentIndex(audioSampleRateCombo->findData(48000));
    }
    updateOutputPackageGuide();
+ }
+
+ void ArtifactRenderOutputSettingDialog::Impl::updateHevcProfileControl()
+ {
+   if (!hevcProfileCombo || !codecCombo) {
+     return;
+   }
+   const QString codec = codecCombo->currentText().trimmed().toLower();
+   const bool isHevc = codec == QStringLiteral("h.265") || codec == QStringLiteral("h265");
+   if (isHevc) {
+     const QString profile = codecProfile.trimmed().toLower() == QStringLiteral("main10")
+         ? QStringLiteral("main10") : QStringLiteral("main");
+     codecProfile = profile;
+     const int index = hevcProfileCombo->findData(profile);
+     if (index >= 0 && hevcProfileCombo->currentIndex() != index) {
+       hevcProfileCombo->setCurrentIndex(index);
+     }
+   }
+   hevcProfileCombo->setEnabled(isHevc);
  }
 
  void ArtifactRenderOutputSettingDialog::Impl::updateAdvancedSummary()
@@ -2017,6 +2055,7 @@ void ArtifactRenderOutputSettingDialog::Impl::setSelectedMultiChannelChannels(co
      codecCombo->addItem(codecText);
      codecCombo->setCurrentText(codecText);
     }
+    updateHevcProfileControl();
 
    // 拡張子を自動更新
    if (outputPathEdit) {
@@ -2302,6 +2341,27 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     });
     formLayout->addRow("Codec:", impl_->codecCombo);
 
+    impl_->hevcProfileCombo = new QComboBox();
+    impl_->hevcProfileCombo->addItem(
+        TranslationManager::instance().tr(
+            QStringLiteral("dialog.render_output.hevc_main"), QStringLiteral("Main (8-bit)")),
+        QStringLiteral("main"));
+    impl_->hevcProfileCombo->addItem(
+        TranslationManager::instance().tr(
+            QStringLiteral("dialog.render_output.hevc_main10"),
+            QStringLiteral("Main 10 (10-bit HEVC; software encode)")),
+        QStringLiteral("main10"));
+    impl_->hevcProfileCombo->setToolTip(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.hevc_profile_tip"),
+        QStringLiteral("Main10 writes a 10-bit HEVC stream. Render Queue currently supplies 8-bit SDR frames, so this does not add source precision or enable HDR.")));
+    impl_->hevcProfileCombo->setAccessibleName(TranslationManager::instance().tr(
+        QStringLiteral("dialog.render_output.hevc_profile"), QStringLiteral("HEVC profile")));
+    impl_->hevcProfileCombo->setAccessibleDescription(impl_->hevcProfileCombo->toolTip());
+    formLayout->addRow(
+        TranslationManager::instance().tr(
+            QStringLiteral("dialog.render_output.hevc_profile"), QStringLiteral("HEVC profile:")),
+        impl_->hevcProfileCombo);
+
     impl_->backendCombo = new QComboBox();
     impl_->backendCombo->addItems(QStringList{
       "auto", "pipe", "pipe-hw (NVENC)", "pipe-vulkan", "native", "gpu"
@@ -2530,10 +2590,12 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
 
     impl_->bitDepthCombo = new QComboBox();
     impl_->bitDepthCombo->addItem(QStringLiteral("8-bit"), 8);
+    impl_->bitDepthCombo->addItem(QStringLiteral("10-bit"), 10);
+    impl_->bitDepthCombo->addItem(QStringLiteral("12-bit"), 12);
     impl_->bitDepthCombo->addItem(QStringLiteral("16-bit"), 16);
     impl_->bitDepthCombo->addItem(QStringLiteral("32-bit float"), 32);
     impl_->bitDepthCombo->setCurrentIndex(0);
-    impl_->bitDepthCombo->setToolTip(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.bit_depth_tip"), QStringLiteral("Output bit depth. EXR/TIFF can use 16-bit half or 32-bit float.")));
+    impl_->bitDepthCombo->setToolTip(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.bit_depth_tip"), QStringLiteral("Output bit depth. DPX supports 10/12/16-bit integer and 32-bit float; EXR/TIFF support 16-bit half and 32-bit float.")));
     impl_->bitDepthCombo->setAccessibleName(QStringLiteral("Bit depth"));
     impl_->bitDepthCombo->setAccessibleDescription(QStringLiteral("Choose the bit depth written to image sequence outputs"));
     formLayout->addRow(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.bit_depth"), QStringLiteral("Bit depth:")), impl_->bitDepthCombo);
@@ -2760,12 +2822,20 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
         impl_->updateAdvancedSummary();
         const QString normalizedCodec = codec.trimmed().toLower();
         if (normalizedCodec == QStringLiteral("prores")) {
-            if (impl_->codecProfile.trimmed().isEmpty()) {
+            const QString profile = impl_->codecProfile.trimmed().toLower();
+            if (profile.isEmpty() || profile == QStringLiteral("main") ||
+                profile == QStringLiteral("main10")) {
                 impl_->codecProfile = QStringLiteral("hq");
             }
+        } else if (normalizedCodec == QStringLiteral("h.265") ||
+                   normalizedCodec == QStringLiteral("h265")) {
+            const QString profile = impl_->codecProfile.trimmed().toLower();
+            impl_->codecProfile = profile == QStringLiteral("main10")
+                ? QStringLiteral("main10") : QStringLiteral("main");
         } else {
             impl_->codecProfile.clear();
         }
+        impl_->updateHevcProfileControl();
         if (!impl_->outputPathEdit) return;
         QString path = impl_->outputPathEdit->text().trimmed();
         if (path.isEmpty()) return;
@@ -2888,6 +2958,7 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
    if (lower == QStringLiteral("prores") && impl_->codecProfile.trimmed().isEmpty()) {
     impl_->codecProfile = QStringLiteral("hq");
    }
+   impl_->updateHevcProfileControl();
  }
 
  QString ArtifactRenderOutputSettingDialog::codec() const
@@ -2898,14 +2969,24 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
  void ArtifactRenderOutputSettingDialog::setCodecProfile(const QString& profile)
  {
    if (impl_) {
-    impl_->codecProfile = profile.trimmed();
+    impl_->codecProfile = profile.trimmed().toLower();
+    impl_->updateHevcProfileControl();
     impl_->updateBeginnerGuide();
    }
  }
 
  QString ArtifactRenderOutputSettingDialog::codecProfile() const
  {
-   return impl_ ? impl_->codecProfile : QString();
+   if (!impl_) {
+     return {};
+   }
+   const QString codec = impl_->codecCombo
+       ? impl_->codecCombo->currentText().trimmed().toLower() : QString();
+   if ((codec == QStringLiteral("h.265") || codec == QStringLiteral("h265")) &&
+       impl_->hevcProfileCombo) {
+     return impl_->hevcProfileCombo->currentData().toString();
+   }
+   return impl_->codecProfile;
  }
 
 void ArtifactRenderOutputSettingDialog::setEncoderBackend(const QString& backend)

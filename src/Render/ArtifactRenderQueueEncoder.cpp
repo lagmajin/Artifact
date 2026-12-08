@@ -662,6 +662,10 @@ namespace Artifact {
             }
             return QStringLiteral("yuv422p10le");
         }
+        if (value == QStringLiteral("h265") &&
+            codecProfile.trimmed().compare(QStringLiteral("main10"), Qt::CaseInsensitive) == 0) {
+            return QStringLiteral("yuv420p10le");
+        }
         if (value == QStringLiteral("mjpeg")) return QStringLiteral("yuvj420p");
         if (value == QStringLiteral("png")) return QStringLiteral("rgba");
         if (value == QStringLiteral("gif")) return QStringLiteral("pal8");
@@ -800,6 +804,13 @@ namespace Artifact {
         return legacy;
     }
 
+    bool videoOutputUsesYuv(const ArtifactRenderJob& job)
+    {
+        const QString pixelFormat = ffmpegPixelFormatForJob(job).trimmed().toLower();
+        return pixelFormat.startsWith(QStringLiteral("yuv")) ||
+               pixelFormat.startsWith(QStringLiteral("yuva"));
+    }
+
     static QStringList ffmpegPipeQualityArgs(const ArtifactRenderJob& job, bool preferHardware = false)
     {
         const QString value = normalizeCodecName(job.codec);
@@ -822,7 +833,12 @@ namespace Artifact {
             } else {
                 args << QStringLiteral("-crf") << QString::number(std::clamp(job.crf, 0, 51));
             }
-            args << QStringLiteral("-profile:v") << (value == QStringLiteral("h265") ? QStringLiteral("main") : QStringLiteral("high"));
+            const QString profile = value == QStringLiteral("h265")
+                ? (job.codecProfile.trimmed().compare(QStringLiteral("main10"), Qt::CaseInsensitive) == 0
+                       ? QStringLiteral("main10")
+                       : QStringLiteral("main"))
+                : QStringLiteral("high");
+            args << QStringLiteral("-profile:v") << profile;
             return args;
         }
         if (value == QStringLiteral("vp9")) {
@@ -938,7 +954,10 @@ namespace Artifact {
             settings.preset = QStringLiteral("slow");
             settings.crf = jobCrf;
             settings.gopSize = std::max(1, static_cast<int>(std::round(settings.fps * 2.0)));
-            settings.profile = QStringLiteral("main");
+            settings.profile = job.codecProfile.trimmed().compare(
+                QStringLiteral("main10"), Qt::CaseInsensitive) == 0
+                    ? QStringLiteral("main10")
+                    : QStringLiteral("main");
             settings.zerolatency = false;
         } else if (codec == QStringLiteral("prores")) {
             settings.videoCodec = QStringLiteral("prores");
@@ -987,9 +1006,15 @@ namespace Artifact {
         settings.container = Artifact::deriveContainerFromJob(job);
         // Any explicit state overrides the codec default; Auto keeps the
         // previous behaviour of the native backend.
-        if (job.alphaState != ArtifactRenderJob::AlphaState::Auto) {
+        if (codec == QStringLiteral("h265") && settings.profile == QStringLiteral("main10") &&
+            !alphaStateCarriesAlpha(effectiveAlphaStateForJob(job))) {
+            settings.pixelFormat = QStringLiteral("yuv420p10le");
+        } else if (job.alphaState != ArtifactRenderJob::AlphaState::Auto) {
             settings.pixelFormat = ffmpegPixelFormatForJob(job);
         }
+        settings.hdrColorSpace = videoOutputUsesYuv(job)
+            ? ArtifactCore::HDRColorSpace::SDR_BT709
+            : ArtifactCore::HDRColorSpace::SDR_SRGB;
         return settings;
     }
 
@@ -1102,15 +1127,18 @@ namespace Artifact {
             }
             return false;
         }
+        if (codec == QStringLiteral("h265") && profile == QStringLiteral("main10") &&
+            alphaStateCarriesAlpha(effectiveAlphaStateForJob(job))) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral(
+                    "HEVC Main10 output does not support the requested alpha state.");
+            }
+            return false;
+        }
 
         SequenceVideoOutputOptions resolved;
         resolved.encoderName = encoderName;
         resolved.pixelFormat = ffmpegPixelFormatForJob(normalizedJob);
-        if (codec == QStringLiteral("h265") &&
-            profile == QStringLiteral("main10") &&
-            !alphaStateCarriesAlpha(effectiveAlphaStateForJob(normalizedJob))) {
-            resolved.pixelFormat = QStringLiteral("yuv420p10le");
-        }
         resolved.profile = profile;
         resolved.preset = settings.preset;
         resolved.bitrateKbps = std::max(1, settings.bitrateKbps);
@@ -1247,6 +1275,7 @@ namespace Artifact {
             const int height = std::max(1, job.resolutionHeight);
             const double fps = job.frameRate > 0.0 ? job.frameRate : 30.0;
             const QString codec = normalizeCodecName(job.codec);
+            const bool yuvOutput = Artifact::videoOutputUsesYuv(job);
             if ((preferHardware_ || preferVulkan_) && codec != QStringLiteral("h264") && codec != QStringLiteral("h265")) {
                 if (errorMessage) {
                     *errorMessage = QStringLiteral("Hardware pipe encoding is only supported for H.264/H.265 jobs");
@@ -1270,26 +1299,37 @@ namespace Artifact {
                  << QStringLiteral("-c:v") << (preferVulkan_ ? ffmpegPipeVulkanEncoderName(codec)
                                                               : ffmpegPipeEncoderName(codec, preferHardware_));
 
-            // Embed a tmcd track so the output carries a real Timecode. ffmpeg needs
-            // -timecode as an output option, i.e. after the input and alongside -c:v.
-            // Only ProRes is wired for now; other containers ignore the option.
-            if (job.startTimeCodeFrame >= 0 && codec == QStringLiteral("prores")) {
+            // -timecode is an output option. MOV/MP4 write a tmcd track by
+            // default when this metadata is present; AVI stores timecode in
+            // container metadata. Keep the legacy ProRes path for other muxers.
+            const QString container = deriveContainerFromJob(job).trimmed().toLower();
+            const bool containerStoresTimecode =
+                container == QStringLiteral("mov") ||
+                container == QStringLiteral("mp4") ||
+                container == QStringLiteral("avi");
+            if (job.startTimeCodeFrame >= 0 &&
+                (containerStoresTimecode || codec == QStringLiteral("prores"))) {
                 ArtifactCore::TimeCode startTimeCode(
                     static_cast<int>(std::min<long long>(
                         job.startTimeCodeFrame,
                         static_cast<long long>(std::numeric_limits<int>::max()))),
                     fps);
                 startTimeCode.setDropFrame(job.dropFrame);
-                QString timecode = startTimeCode.toString();
-                if (job.dropFrame && timecode.size() > 8) {
-                    timecode[8] = QChar(';');
-                }
-                args << QStringLiteral("-timecode") << timecode;
+                args << QStringLiteral("-timecode") << startTimeCode.toString();
             }
 
             const QStringList qualityArgs = ffmpegPipeQualityArgs(job, preferHardware_);
             for (const QString& arg : qualityArgs) {
                 args << arg;
+            }
+            const QString pixelFormat = (preferHardware_ || preferVulkan_)
+                ? ffmpegPipePixelFormat(codec, job.codecProfile)
+                : ffmpegPixelFormatForJob(job);
+            if (yuvOutput && !preferVulkan_) {
+                const bool fullRange = pixelFormat.startsWith(QStringLiteral("yuvj"));
+                args << QStringLiteral("-vf")
+                     << QStringLiteral("scale=in_range=pc:out_range=%1:out_color_matrix=bt709")
+                            .arg(fullRange ? QStringLiteral("pc") : QStringLiteral("tv"));
             }
             if (preferVulkan_) {
                 args << QStringLiteral("-vf") << QStringLiteral("format=rgba,hwupload")
@@ -1297,10 +1337,21 @@ namespace Artifact {
             } else {
                 // Hardware encoders (NVENC/Vulkan) only accept their fixed
                 // pixel formats; the alpha-aware choices are software-only.
-                const QString pixelFormat = (preferHardware_ || preferVulkan_)
-                    ? ffmpegPipePixelFormat(codec, job.codecProfile)
-                    : ffmpegPixelFormatForJob(job);
                 args << QStringLiteral("-pix_fmt") << pixelFormat;
+            }
+            if (yuvOutput) {
+                const bool fullRange = pixelFormat.startsWith(QStringLiteral("yuvj"));
+                args << QStringLiteral("-color_primaries") << QStringLiteral("bt709")
+                     << QStringLiteral("-color_trc") << QStringLiteral("bt709")
+                     << QStringLiteral("-colorspace") << QStringLiteral("bt709")
+                     << QStringLiteral("-color_range")
+                     << (fullRange ? QStringLiteral("pc") : QStringLiteral("tv"));
+            } else {
+                // RGB and palette codecs keep the rendered sRGB code values.
+                args << QStringLiteral("-color_primaries") << QStringLiteral("bt709")
+                     << QStringLiteral("-color_trc") << QStringLiteral("iec61966-2-1")
+                     << QStringLiteral("-colorspace") << QStringLiteral("rgb")
+                     << QStringLiteral("-color_range") << QStringLiteral("pc");
             }
             const int threadCount = xpuEncoderThreadCount();
             if (threadCount > 0) {
@@ -1611,6 +1662,16 @@ namespace Artifact {
                                                                           QString* errorMessage)
     {
         const VideoEncodeBackendKind requested = parseVideoEncodeBackend(job.encoderBackend);
+        const QString codec = normalizeCodecName(job.codec);
+        const QString codecProfile = job.codecProfile.trimmed().toLower();
+        if (codec == QStringLiteral("h265") && !codecProfile.isEmpty() &&
+            codecProfile != QStringLiteral("main") &&
+            codecProfile != QStringLiteral("main10")) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral("Unsupported H.265 profile '%1'.").arg(codecProfile);
+            }
+            return nullptr;
+        }
         const auto tryGpu = [&]() -> std::unique_ptr<IVideoEncodeBackend> {
             QString localError;
             auto backend = std::make_unique<NativeFFmpegBackend>(true);
@@ -1691,6 +1752,52 @@ namespace Artifact {
             if (errorMessage) *errorMessage = localError;
             return nullptr;
         };
+
+        const bool hevcMain10 = codec == QStringLiteral("h265") &&
+            codecProfile == QStringLiteral("main10");
+        if (hevcMain10) {
+            if (alphaStateCarriesAlpha(effectiveAlphaStateForJob(job))) {
+                if (errorMessage) {
+                    *errorMessage = QStringLiteral(
+                        "HEVC Main10 output does not support the requested alpha state.");
+                }
+                return nullptr;
+            }
+            if (requested == VideoEncodeBackendKind::Pipe) {
+                return tryPipe();
+            }
+            if (requested == VideoEncodeBackendKind::Native) {
+                if (auto nativeBackend = tryNative()) {
+                    return nativeBackend;
+                }
+                qInfo() << "[RenderQueue] HEVC Main10 native encoder failed; falling back to software pipe"
+                        << "jobId=" << job.compositionId.toString();
+                if (auto pipeBackend = tryPipe()) {
+                    if (backendName) *backendName = QStringLiteral("pipe-main10-fallback");
+                    return pipeBackend;
+                }
+                return nullptr;
+            }
+
+            if (requested != VideoEncodeBackendKind::Auto) {
+                qInfo() << "[RenderQueue] HEVC Main10 uses a software encoder to preserve 10-bit output"
+                        << "jobId=" << job.compositionId.toString()
+                        << "requestedBackend=" << normalizeVideoEncodeBackendName(job.encoderBackend);
+            }
+            if (auto nativeBackend = tryNative()) {
+                if (requested != VideoEncodeBackendKind::Auto && backendName) {
+                    *backendName = QStringLiteral("native-main10-fallback");
+                }
+                return nativeBackend;
+            }
+            if (auto pipeBackend = tryPipe()) {
+                if (requested != VideoEncodeBackendKind::Auto && backendName) {
+                    *backendName = QStringLiteral("pipe-main10-fallback");
+                }
+                return pipeBackend;
+            }
+            return nullptr;
+        }
 
         // Hardware FFmpeg backends pick their pixel format internally and
         // would silently drop alpha. Native now accepts an explicit pixel
