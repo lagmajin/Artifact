@@ -3528,7 +3528,11 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
             static_cast<float>((center.y() - previousCenter.y()) * fps)));
         body->setAngularVelocity(std::remainder(
             angle - previousAngle, twoPi) * fps);
+      } else {
+        body->setLinearVelocity({0.0f, 0.0f});
+        body->setAngularVelocity(0.0f);
       }
+      body->setAwake(true);
     }
   }
 
