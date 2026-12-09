@@ -72,7 +72,7 @@ static bool compositionRigidSimulationIsCurrentAt(
   if (!required) return true;
   if (!layer) return false;
   auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
-      layer->composition());
+      layer->compositionObject());
   if (!composition) return true;
   return frame == composition->framePosition().framePosition() &&
          frame >= composition->physics2DSimulationStartFrame();
@@ -104,8 +104,8 @@ QPointF parentAutoLayoutOffset(const ArtifactAbstractLayer* layer,
   const auto participation = layer->getProperty(
       QStringLiteral("component.layout.mode"));
   if (participation && participation->getValue().toInt() == 2) return {};
-  auto* composition = static_cast<ArtifactAbstractComposition*>(
-      parent->composition());
+  auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+      parent->compositionObject());
   if (!composition) return {};
   const auto direction = parent->getProperty(
       QStringLiteral("component.layout.stackDirection"));
@@ -462,20 +462,31 @@ QTransform ArtifactAbstractLayer::getLocalTransform() const {
       world = LayerPhysics::compositionRigidWorld(composition->id());
     }
     if (world) {
-      for (const auto& candidate : world->getBodies()) {
+      const auto bodies = world->getBodies();
+      const auto& physicsSettings = impl_->physicsComponent_.settings();
+      const bool applyWindThisFrame = physicsSettings.windEnabled &&
+          impl_->lastRigidWindForceFrame_ != curFrame;
+      QTransform rigidBodyTransform;
+      bool hasRigidBodyTransform = false;
+      for (const auto& candidate : bodies) {
         if (!candidate || candidate->cloneIndex < -1 ||
             candidate->ownerLayerId != id()) {
           continue;
         }
         const QVector2D bodyPos = candidate->position();
-        const auto& physicsSettings = impl_->physicsComponent_.settings();
-        if (physicsSettings.windEnabled &&
-            impl_->lastRigidWindForceFrame_ != curFrame) {
+        if (!hasRigidBodyTransform) {
+          rigidBodyTransform = impl_->rigidBodyLocalTransform(this, candidate);
+          hasRigidBodyTransform = true;
+        }
+        if (applyWindThisFrame &&
+            candidate->type() == ArtifactCore::RigidBody2D::Type::Dynamic) {
           float fieldWeight = 1.0f;
           const auto fieldChannels =
               compositionFieldChannelsAtCanvasPoint(QPointF(bodyPos.x(), bodyPos.y()));
           if (fieldChannels.affected) {
-            fieldWeight = fieldChannels.weight;
+            fieldWeight = std::isfinite(fieldChannels.weight)
+                ? std::clamp(fieldChannels.weight, 0.0f, 1.0f)
+                : 0.0f;
           }
           QVector2D windDirection(physicsSettings.windX, physicsSettings.windY);
           if (windDirection.lengthSquared() > 0.000001f) {
@@ -488,9 +499,14 @@ QTransform ArtifactAbstractLayer::getLocalTransform() const {
           candidate->applyForce(windForce, bodyPos);
           candidate->applyTorque(
               physicsSettings.windTorque * physicsSettings.windStrength * fieldWeight);
+        }
+        if (!applyWindThisFrame) break;
+      }
+      if (hasRigidBodyTransform) {
+        if (applyWindThisFrame) {
           impl_->lastRigidWindForceFrame_ = curFrame;
         }
-        return impl_->rigidBodyLocalTransform(this, candidate);
+        return rigidBodyTransform;
       }
     }
   }

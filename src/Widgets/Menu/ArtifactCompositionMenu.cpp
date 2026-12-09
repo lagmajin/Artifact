@@ -727,6 +727,7 @@ void ArtifactCompositionMenu::Impl::showSettings()
  }
 
  ArtifactCompositionDialogShell dialog(mainWindow_ ? mainWindow_ : menu_);
+ dialog.setObjectName(QStringLiteral("compositionSettingsDialog"));
 
  const auto& dialogTheme = ArtifactCore::currentDCCTheme();
  dialog.setAutoFillBackground(true);
@@ -749,6 +750,8 @@ void ArtifactCompositionMenu::Impl::showSettings()
  const FrameRange initialFrameRange = current->frameRange();
  const std::int64_t initialPhysics2DSimulationStartFrame =
      current->physics2DSimulationStartFrame();
+ const float initialPhysics2DGravityX = current->physics2DGravityX();
+ const float initialPhysics2DGravityY = current->physics2DGravityY();
  const FloatColor initialBackground = current->backgroundColor();
  auto* sizeLabel = new QLabel(QStringLiteral("Size"), &dialog);
  contentLayout->addWidget(sizeLabel);
@@ -916,6 +919,32 @@ void ArtifactCompositionMenu::Impl::showSettings()
   "Frames before this point use authored transforms; 2D rigid-body simulation starts here. Moving the start behind the playhead resets the preview to this frame."));
  contentLayout->addWidget(physicsStartLabel);
  contentLayout->addWidget(physicsStartSpin);
+
+ auto* physicsGravityLabel = new QLabel(
+  QStringLiteral("2D Physics Gravity (px/s²)"), &dialog);
+ auto* physicsGravityLayout = new QHBoxLayout();
+ auto* physicsGravityXSpin = new QDoubleSpinBox(&dialog);
+ physicsGravityXSpin->setObjectName(QStringLiteral("physics2DGravityXSpin"));
+ physicsGravityXSpin->setRange(-5000.0, 5000.0);
+ physicsGravityXSpin->setDecimals(2);
+ physicsGravityXSpin->setSingleStep(10.0);
+ physicsGravityXSpin->setValue(current->physics2DGravityX());
+ physicsGravityXSpin->setToolTip(QStringLiteral(
+  "Horizontal acceleration applied to 2D rigid bodies in pixels per second squared."));
+ auto* physicsGravityYSpin = new QDoubleSpinBox(&dialog);
+ physicsGravityYSpin->setObjectName(QStringLiteral("physics2DGravityYSpin"));
+ physicsGravityYSpin->setRange(-5000.0, 5000.0);
+ physicsGravityYSpin->setDecimals(2);
+ physicsGravityYSpin->setSingleStep(10.0);
+ physicsGravityYSpin->setValue(current->physics2DGravityY());
+ physicsGravityYSpin->setToolTip(QStringLiteral(
+  "Vertical acceleration applied to 2D rigid bodies in pixels per second squared. Positive Y points down."));
+ physicsGravityLayout->addWidget(new QLabel(QStringLiteral("X"), &dialog));
+ physicsGravityLayout->addWidget(physicsGravityXSpin);
+ physicsGravityLayout->addWidget(new QLabel(QStringLiteral("Y"), &dialog));
+ physicsGravityLayout->addWidget(physicsGravityYSpin);
+ contentLayout->addWidget(physicsGravityLabel);
+ contentLayout->addLayout(physicsGravityLayout);
 
  const QColor originalBackgroundColor = QColor::fromRgbF(current->backgroundColor().r(),
                                                          current->backgroundColor().g(),
@@ -1314,17 +1343,20 @@ void ArtifactCompositionMenu::Impl::showSettings()
 	  }
 	  // --- end remap wizard ---
 
-	  const FrameRange requestedFrameRange(
-	      FramePosition(startFrame), FramePosition(endFrame));
+	  const FrameRange requestedFrameRange{
+	      FramePosition(startFrame), FramePosition(endFrame)};
 	  const FrameRange normalizedRequestedFrameRange =
 	      requestedFrameRange.normalized();
 	  const std::int64_t requestedPhysicsStartFrame = std::clamp(
 	      static_cast<std::int64_t>(physicsStartSpin->value()),
-	      normalizedRequestedFrameRange.start().framePosition(),
-	      normalizedRequestedFrameRange.end().framePosition());
+	      normalizedRequestedFrameRange.start(),
+	      normalizedRequestedFrameRange.end());
 	  current->setFrameRate(FrameRate(static_cast<float>(fpsSpin->value())));
   current->setFrameRange(FrameRange(FramePosition(startFrame), FramePosition(endFrame)));
   current->setPhysics2DSimulationStartFrame(requestedPhysicsStartFrame);
+  current->setPhysics2DGravity(
+      static_cast<float>(physicsGravityXSpin->value()),
+      static_cast<float>(physicsGravityYSpin->value()));
   current->setBackGroundColor(FloatColor(backgroundColor.redF(),
                                          backgroundColor.greenF(),
                                          backgroundColor.blueF(),
@@ -1340,17 +1372,26 @@ void ArtifactCompositionMenu::Impl::showSettings()
           std::abs(lhs.b() - rhs.b()) <= epsilon &&
           std::abs(lhs.a() - rhs.a()) <= epsilon;
   };
+  const auto samePhysicsGravity = [](float lhs, double rhs) {
+   return std::abs(static_cast<double>(lhs) - rhs) <= 0.001;
+  };
   if (current->frameRate() != FrameRate(static_cast<float>(fpsSpin->value())) ||
       current->frameRange() != FrameRange(FramePosition(startFrame),
                                           FramePosition(endFrame)) ||
       current->physics2DSimulationStartFrame() !=
           requestedPhysicsStartFrame ||
+      !samePhysicsGravity(current->physics2DGravityX(),
+                          physicsGravityXSpin->value()) ||
+      !samePhysicsGravity(current->physics2DGravityY(),
+                          physicsGravityYSpin->value()) ||
       !sameBackground(appliedBackground, requestedBackground)) {
    current->setResponsiveLayout(initialResponsiveLayout);
    current->setFrameRate(initialFrameRate);
    current->setFrameRange(initialFrameRange);
    current->setPhysics2DSimulationStartFrame(
        initialPhysics2DSimulationStartFrame);
+   current->setPhysics2DGravity(
+       initialPhysics2DGravityX, initialPhysics2DGravityY);
    current->setBackGroundColor(initialBackground);
    QMessageBox::warning(
     &dialog, QStringLiteral("Composition Settings"),

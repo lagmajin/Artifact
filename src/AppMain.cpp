@@ -27,6 +27,7 @@ module;
 #include <cstdlib>
 #include <iostream>
 #include <windows.h>
+#include <box2d/box2d.h>
 
 // #include <pybind11/pybind11.h>
 #include <QAbstractButton>
@@ -76,6 +77,7 @@ module;
 #include <QMessageBox>
 #include <QMainWindow>
 #include <QMatrix4x4>
+#include <QTransform>
 #include <QMenu>
 #include <QMetaType>
 #include <QPair>
@@ -167,6 +169,8 @@ import Artifact.AI.WorkspaceAutomation;
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
 import Artifact.Widgets.PointTrackerGizmo;
+import Artifact.Service.Playback;
+import Physics.System;
 
 
 namespace {
@@ -784,6 +788,12 @@ private:
 // connections to the application.
 class ArtifactUiControlMcpServer final : public QObject {
 public:
+  struct CompositionCaptureState {
+    QImage image;
+    quint64 frameSerial = 0;
+    std::atomic_bool completed = false;
+  };
+
   ArtifactUiControlMcpServer(QWidget* root, quint16 port, bool headlessUi)
       : root_(root), virtualInput_(root), headlessUi_(headlessUi) {
     if (!root_ || !server_.listen(QHostAddress::LocalHost, port)) {
@@ -1397,15 +1407,52 @@ private:
       auto* editor = root_ ? root_->findChild<Artifact::ArtifactCompositionEditor*>()
                            : nullptr;
       auto* controller = editor ? editor->renderController() : nullptr;
-      // This endpoint is an explicit diagnostic action, outside the render
-      // loop. The synchronous readback must never be called per frame.
-      const QImage image = controller
-                               ? controller->readbackPresentedFrameImage()
-                               : QImage();
+      if (!controller) {
+        error = QStringLiteral("Composition Viewer is unavailable");
+      }
+      if (!compositionCaptureState_ && error.isEmpty()) {
+        compositionCaptureState_ =
+            ArtifactCore::makeShared<CompositionCaptureState>();
+        const auto captureState = compositionCaptureState_;
+        const bool accepted = controller->requestCurrentFrameImageAsync(
+            [captureState](QImage image, quint64 frameSerial) {
+              captureState->image = std::move(image);
+              captureState->frameSerial = frameSerial;
+              captureState->completed.store(true, std::memory_order_release);
+            },
+            true);
+        if (!accepted) {
+          captureState->completed.store(true, std::memory_order_release);
+        }
+      }
+
+      QImage image;
+      quint64 frameSerial = 0;
+      bool captureCompleted = false;
+      if (error.isEmpty() && compositionCaptureState_) {
+        captureCompleted = compositionCaptureState_->completed.load(
+            std::memory_order_acquire);
+        if (captureCompleted) {
+          image = compositionCaptureState_->image;
+          frameSerial = compositionCaptureState_->frameSerial;
+        }
+      }
+
+      if (error.isEmpty() && !captureCompleted) {
+        result = QJsonObject{{QStringLiteral("pending"), true}};
+        textOverride = QStringLiteral("composition frame capture pending");
+      } else if (error.isEmpty() && captureCompleted && image.isNull()) {
+        compositionCaptureState_.reset();
+        error = QStringLiteral("GPU Composition Viewer readback failed");
+      }
+
       if (image.isNull()) {
-        error = QStringLiteral(
-            "No completed GPU Composition Viewer frame is available");
-      } else {
+        if (error.isEmpty() && captureCompleted) {
+          error = QStringLiteral(
+              "No completed GPU Composition Viewer frame is available");
+        }
+      } else if (error.isEmpty()) {
+        compositionCaptureState_.reset();
         QByteArray png;
         QBuffer buffer(&png);
         if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG")) {
@@ -1418,6 +1465,8 @@ private:
                QStringLiteral("compositionRendererOutput")},
               {QStringLiteral("width"), image.width()},
               {QStringLiteral("height"), image.height()},
+              {QStringLiteral("frameSerial"),
+               static_cast<qint64>(frameSerial)},
               {QStringLiteral("devicePixelRatio"), image.devicePixelRatio()},
               {QStringLiteral("byteCount"), static_cast<qint64>(png.size())},
               {QStringLiteral("format"), QStringLiteral("png")},
@@ -1599,6 +1648,97 @@ private:
                    ? QString::number(
                          controller->lastFrameExecutionThreadId(), 16)
                    : QString()}});
+    }
+    Artifact::ArtifactCompositionPtr diagnosticComposition;
+    if (auto* playback = Artifact::ArtifactPlaybackService::instance()) {
+      diagnosticComposition = playback->currentComposition();
+    }
+    if (!diagnosticComposition) {
+      if (auto* projectService = Artifact::ArtifactProjectService::instance()) {
+        diagnosticComposition = projectService->currentComposition().lock();
+      }
+    }
+    if (diagnosticComposition) {
+      QJsonArray physicsLayers;
+      for (const auto& layer : diagnosticComposition->allLayerRef()) {
+        if (!layer) continue;
+        const QTransform transform = layer->getGlobalTransform();
+        const QVariant collisionEnabled = layer->componentPropertyValue(
+            QStringLiteral("component.collision.enabled"));
+        const QVariant collisionBodyType = layer->componentPropertyValue(
+            QStringLiteral("component.collision.bodyType"));
+        const QVariant gravityScale = layer->componentPropertyValue(
+            QStringLiteral("physics.gravityScale"));
+        physicsLayers.append(QJsonObject{
+            {QStringLiteral("name"), layer->layerName()},
+            {QStringLiteral("rigidBody"), layer->hasRigidBodyPhysics()},
+            {QStringLiteral("collisionEnabled"), collisionEnabled.isValid()
+                 && collisionEnabled.toBool()},
+            {QStringLiteral("collisionBodyType"), collisionBodyType.isValid()
+                 ? collisionBodyType.toInt() : -1},
+            {QStringLiteral("gravityScale"), gravityScale.isValid()
+                 ? gravityScale.toDouble() : -1.0},
+            {QStringLiteral("x"), transform.dx()},
+            {QStringLiteral("y"), transform.dy()},
+            {QStringLiteral("rotationRadians"),
+             std::atan2(transform.m12(), transform.m11())}});
+      }
+      result.insert(
+          QStringLiteral("compositionPhysics"),
+          QJsonObject{
+              {QStringLiteral("id"), diagnosticComposition->id().toString()},
+              {QStringLiteral("frame"), static_cast<qint64>(
+                   diagnosticComposition->framePosition().framePosition())},
+              {QStringLiteral("layers"), physicsLayers}});
+      QJsonArray rigidBodies;
+      if (const auto world = ArtifactCore::PhysicsSystem::instance()
+                                 .getCompositionRigidWorld(
+                                     diagnosticComposition->id())) {
+        const auto snapshot = world->snapshot();
+        const auto lod = ArtifactCore::PhysicsSystem::instance()
+                             .physicsLODSettings();
+        result.insert(
+            QStringLiteral("physicsWorld"),
+            QJsonObject{
+                {QStringLiteral("gravityX"), snapshot.gravity.x()},
+                {QStringLiteral("gravityY"), snapshot.gravity.y()},
+                {QStringLiteral("lodLevel"), static_cast<int>(lod.level)},
+                {QStringLiteral("targetHz"), lod.targetHz},
+              {QStringLiteral("subSteps"), lod.rigidBodySubSteps},
+              {QStringLiteral("bodyCount"),
+               static_cast<qint64>(world->getBodies().size())}});
+        for (const auto& body : world->getBodies()) {
+          if (!body) continue;
+          const auto position = body->position();
+          const auto velocity = body->linearVelocity();
+          rigidBodies.append(QJsonObject{
+              {QStringLiteral("layerId"), body->ownerLayerId.toString()},
+              {QStringLiteral("type"), static_cast<int>(body->type())},
+              {QStringLiteral("awake"), b2Body_IsAwake(body->bodyId)},
+              {QStringLiteral("enabled"), b2Body_IsEnabled(body->bodyId)},
+              {QStringLiteral("gravityScale"),
+               b2Body_GetGravityScale(body->bodyId)},
+              {QStringLiteral("mass"), body->mass()},
+              {QStringLiteral("x"), position.x()},
+              {QStringLiteral("y"), position.y()},
+              {QStringLiteral("angle"), body->angle()},
+              {QStringLiteral("vx"), velocity.x()},
+              {QStringLiteral("vy"), velocity.y()},
+              {QStringLiteral("angularVelocity"), body->angularVelocity()}});
+        }
+      }
+      result.insert(QStringLiteral("physicsBodies"), rigidBodies);
+    }
+    if (auto* playback = Artifact::ArtifactPlaybackService::instance()) {
+      const auto playbackComposition = playback->currentComposition();
+      result.insert(
+          QStringLiteral("playbackFrame"),
+          static_cast<qint64>(playback->currentFrame().framePosition()));
+      result.insert(QStringLiteral("playbackRunning"), playback->isPlaying());
+      result.insert(
+          QStringLiteral("playbackCompositionId"),
+          playbackComposition ? playbackComposition->id().toString()
+                              : QString());
     }
     return result;
   }
@@ -2047,6 +2187,7 @@ private:
   };
   InputOutcome lastInput_;
   QList<std::function<void()>> pendingInputs_;
+  ArtifactCore::SharedPtr<CompositionCaptureState> compositionCaptureState_;
   bool inputDispatchScheduled_ = false;
   QTcpServer server_;
   QTcpSocket* client_ = nullptr;
@@ -2071,7 +2212,6 @@ import Artifact.Application.InteractiveShell;
 import Diagnostics.CrashHandler;
 import Translation.Manager;
 import Artifact.Layers.Selection.Manager;
-import Artifact.Service.Playback;
 import Artifact.Service.PlaybackShortcuts;
 import Artifact.Service.Project;
 import Artifact.Effect.Abstract;
@@ -5452,7 +5592,11 @@ int Artifact::runApplication(int argc, char *argv[]) {
   if (commandLine.type == Artifact::CommandType::CommandIR) {
     return runCommandIRCli(argc, argv, commandLine);
   }
-  const QStringList launchProjectPaths = commandLine.gui.projectPaths;
+  // The generic command-line parser does not own GUI project path discovery;
+  // use the same validated positional paths that the launch-open filter
+  // already accepts, including files following UI options such as --lang.
+  const QStringList launchProjectPaths =
+      collectLaunchProjectPaths(commandLineArgs);
 
   if (commandLine.type == Artifact::CommandType::Interactive) {
     const Artifact::InteractiveShellResult result = Artifact::runInteractiveShell(

@@ -769,6 +769,26 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(i.collisionBodyType_);
         }}},
+      {QStringLiteral("component.collision.mass"),
+       {PropertyType::Float, 0,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.collisionMass_));
+        }}},
+      {QStringLiteral("component.collision.inertiaScale"),
+       {PropertyType::Float, 1,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.collisionInertiaScale_));
+        }}},
+      {QStringLiteral("component.collision.friction"),
+       {PropertyType::Float, 2,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.collisionFriction_));
+        }}},
+      {QStringLiteral("component.collision.fixedRotation"),
+       {PropertyType::Boolean, 3,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.collisionFixedRotation_);
+        }}},
       {QStringLiteral("component.collision.displayColor"),
        {PropertyType::Color, -88,
         [](const ArtifactAbstractLayerImpl& i) {

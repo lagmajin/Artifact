@@ -1429,6 +1429,45 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
   }
   groups.push_back(std::move(componentGroup));
 
+  if (!is3D()) {
+    PropertyGroup rigidBody2DGroup(QStringLiteral("Rigid Body 2D"));
+    auto collisionMass = makeProp(
+        QStringLiteral("component.collision.mass"), PropertyType::Float,
+        static_cast<double>(impl_->collisionMass_), 0);
+    collisionMass->setDisplayLabel(QStringLiteral("Mass"));
+    collisionMass->setTooltip(QStringLiteral(
+        "Dynamic rigid body mass. Static and kinematic bodies ignore mass."));
+    collisionMass->setHardRange(0.001, 1000000.0);
+    collisionMass->setSoftRange(0.01, 100.0);
+    collisionMass->setStep(0.1);
+    rigidBody2DGroup.addProperty(collisionMass);
+    auto collisionInertia = makeProp(
+        QStringLiteral("component.collision.inertiaScale"),
+        PropertyType::Float,
+        static_cast<double>(impl_->collisionInertiaScale_), 1);
+    collisionInertia->setDisplayLabel(QStringLiteral("Rotational Inertia"));
+    collisionInertia->setTooltip(QStringLiteral(
+        "Scale the shape-derived rotational inertia. Lower values rotate more easily."));
+    collisionInertia->setHardRange(0.01, 10.0);
+    collisionInertia->setSoftRange(0.1, 2.0);
+    collisionInertia->setStep(0.01);
+    rigidBody2DGroup.addProperty(collisionInertia);
+    auto collisionFriction = makeProp(
+        QStringLiteral("component.collision.friction"), PropertyType::Float,
+        static_cast<double>(impl_->collisionFriction_), 2);
+    collisionFriction->setDisplayLabel(QStringLiteral("Surface Friction"));
+    collisionFriction->setTooltip(QStringLiteral(
+        "Surface friction coefficient: 0 slides freely, 1 strongly resists sliding."));
+    collisionFriction->setHardRange(0.0, 1.0);
+    collisionFriction->setSoftRange(0.0, 1.0);
+    collisionFriction->setStep(0.01);
+    rigidBody2DGroup.addProperty(collisionFriction);
+    rigidBody2DGroup.addProperty(makeProp(
+        QStringLiteral("component.collision.fixedRotation"),
+        PropertyType::Boolean, impl_->collisionFixedRotation_, 3));
+    groups.push_back(std::move(rigidBody2DGroup));
+  }
+
   PropertyGroup fluidGroup(QStringLiteral("Fluid"));
   auto fluidMode = makeProp(QStringLiteral("component.fluid.mode"),
                             PropertyType::Integer, impl_->fluidMode_, 0);

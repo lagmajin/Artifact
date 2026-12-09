@@ -314,6 +314,14 @@ void ArtifactAbstractLayerImpl::syncBuiltinComponentDescriptors() {
       makeCollisionComponentDescriptor(collisionComponentEnabled_);
   collision.settings[QStringLiteral("shape")] = collisionShape_;
   collision.settings[QStringLiteral("bodyType")] = collisionBodyType_;
+  collision.settings[QStringLiteral("mass")] =
+      static_cast<double>(collisionMass_);
+  collision.settings[QStringLiteral("friction")] =
+      static_cast<double>(collisionFriction_);
+  collision.settings[QStringLiteral("inertiaScale")] =
+      static_cast<double>(collisionInertiaScale_);
+  collision.settings[QStringLiteral("fixedRotation")] =
+      collisionFixedRotation_;
   collision.settings[QStringLiteral("width")] =
       static_cast<double>(collisionWidth_);
   collision.settings[QStringLiteral("height")] =
@@ -1993,11 +2001,15 @@ void ArtifactAbstractLayer::syncRigidBodyPhysicsToBounds() {
   impl_->rigidBodyRestCenter_ = center;
   impl_->rigidBodyRestAngle_ = angle;
   impl_->lastRigidWindForceFrame_ = std::numeric_limits<int64_t>::min();
-  const auto shapeProperty = getProperty(
-      QStringLiteral("component.collision.shape"));
-  const int shape = shapeProperty ? std::clamp(shapeProperty->getValue().toInt(), 0, 3) : 0;
+  const int shape = std::clamp(impl_->collisionShape_, 0, 3);
   const float restitution = std::clamp(
       impl_->physicsComponent_.settings().restitution, 0.0f, 1.0f);
+  const float friction = std::clamp(impl_->collisionFriction_, 0.0f, 1.0f);
+  const float targetMass = std::clamp(impl_->collisionMass_, 0.001f, 1000000.0f);
+  const double boxArea = std::max(
+      static_cast<double>(w) * static_cast<double>(h), 0.001);
+  const float boxDensity = static_cast<float>(
+      static_cast<double>(targetMass) / boxArea);
   float floorY = 0.0f;
   float floorWidth = std::max(4096.0f, w * 8.0f);
   if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
@@ -2029,8 +2041,12 @@ void ArtifactAbstractLayer::syncRigidBodyPhysicsToBounds() {
   }
   if (!body) {
     if (shape == 2) {
+      const float radius = std::max(w, h) * 0.5f;
+      constexpr float kPi = 3.14159265358979323846f;
+      const float density = targetMass /
+          std::max(kPi * radius * radius, 0.001f);
       body = world->addDynamicCircle(
-          cx, cy, std::max(w, h) * 0.5f, 1.0f, 0.3f,
+          cx, cy, radius, density, friction,
           restitution);
     } else if (shape == 3) {
       const NamedVector<QPointF> polygon =
@@ -2067,16 +2083,16 @@ void ArtifactAbstractLayer::syncRigidBodyPhysicsToBounds() {
               static_cast<float>(local.x()), static_cast<float>(local.y()));
         }
         body = world->addPolygonBody(
-            cx, cy, vertices, true, 1.0f, 0.3f, restitution);
+            cx, cy, vertices, true, boxDensity, friction, restitution);
       }
       if (!body) {
         body = world->addDynamicBox(
-            cx, cy, w, h, 1.0f, 0.3f,
+            cx, cy, w, h, boxDensity, friction,
             restitution);
       }
     } else {
       body = world->addDynamicBox(
-          cx, cy, w, h, 1.0f, 0.3f,
+          cx, cy, w, h, boxDensity, friction,
           restitution);
     }
   }
@@ -2086,12 +2102,13 @@ void ArtifactAbstractLayer::syncRigidBodyPhysicsToBounds() {
     impl_->rigidBodyColliderShape_ = shape;
     impl_->rigidBodyColliderRestitution_ = restitution;
     applyRigidBodyPhysicsSettings();
-    body->setFixedRotation(false);
     body->setType(impl_->collisionBodyType_ == 1
         ? ArtifactCore::RigidBody2D::Type::Static
         : (impl_->collisionBodyType_ == 2
             ? ArtifactCore::RigidBody2D::Type::Kinematic
             : ArtifactCore::RigidBody2D::Type::Dynamic));
+    body->setMassAndInertia(targetMass, impl_->collisionInertiaScale_);
+    body->setFixedRotation(impl_->collisionFixedRotation_);
   }
 }
 
@@ -2305,6 +2322,103 @@ bool ArtifactAbstractLayer::setCollision2DEditState(
   if (hasRigidBodyPhysics()) syncRigidBodyPhysicsToBounds();
   notifyLayerMutation(this, LayerDirtyFlag::Effect, LayerDirtyReason::PropertyChanged);
   return true;
+}
+
+QVariant ArtifactAbstractLayer::componentPropertyValue(
+    const QString& propertyPath) const {
+  if (!impl_) return {};
+  const auto& physicsSettings = impl_->physicsComponent_.settings();
+  if (propertyPath == QStringLiteral("component.collision.enabled"))
+    return impl_->collisionComponentEnabled_;
+  if (propertyPath == QStringLiteral("component.collision.bodyType"))
+    return impl_->collisionBodyType_;
+  if (propertyPath == QStringLiteral("component.collision.shape"))
+    return impl_->collisionShape_;
+  if (propertyPath == QStringLiteral("component.collision.mass"))
+    return static_cast<double>(impl_->collisionMass_);
+  if (propertyPath == QStringLiteral("component.collision.friction"))
+    return static_cast<double>(impl_->collisionFriction_);
+  if (propertyPath == QStringLiteral("component.collision.inertiaScale"))
+    return static_cast<double>(impl_->collisionInertiaScale_);
+  if (propertyPath == QStringLiteral("component.collision.fixedRotation"))
+    return impl_->collisionFixedRotation_;
+  if (propertyPath == QStringLiteral("component.collision.width"))
+    return static_cast<double>(impl_->collisionWidth_);
+  if (propertyPath == QStringLiteral("component.collision.height"))
+    return static_cast<double>(impl_->collisionHeight_);
+  if (propertyPath == QStringLiteral("component.collision.radius"))
+    return static_cast<double>(impl_->collisionRadius_);
+  if (propertyPath == QStringLiteral("component.collision.offsetX"))
+    return static_cast<double>(impl_->collisionOffsetX_);
+  if (propertyPath == QStringLiteral("component.collision.offsetY"))
+    return static_cast<double>(impl_->collisionOffsetY_);
+  if (propertyPath == QStringLiteral("component.joint.enabled"))
+    return impl_->jointComponentEnabled_;
+  if (propertyPath == QStringLiteral("component.joint.type"))
+    return impl_->jointType_;
+  if (propertyPath == QStringLiteral("component.joint.targetLayer"))
+    return impl_->jointTargetLayerName_;
+  if (propertyPath == QStringLiteral("component.joint.ownerAnchorX"))
+    return static_cast<double>(impl_->jointOwnerAnchorX_);
+  if (propertyPath == QStringLiteral("component.joint.ownerAnchorY"))
+    return static_cast<double>(impl_->jointOwnerAnchorY_);
+  if (propertyPath == QStringLiteral("component.joint.targetAnchorX"))
+    return static_cast<double>(impl_->jointTargetAnchorX_);
+  if (propertyPath == QStringLiteral("component.joint.targetAnchorY"))
+    return static_cast<double>(impl_->jointTargetAnchorY_);
+  if (propertyPath == QStringLiteral("component.joint.length"))
+    return static_cast<double>(impl_->jointLength_);
+  if (propertyPath == QStringLiteral("component.joint.stiffness"))
+    return static_cast<double>(impl_->jointStiffness_);
+  if (propertyPath == QStringLiteral("component.joint.damping"))
+    return static_cast<double>(impl_->jointDamping_);
+  if (propertyPath == QStringLiteral("component.joint.springEnabled"))
+    return impl_->jointSpringEnabled_;
+  if (propertyPath == QStringLiteral("component.joint.springTargetAngle"))
+    return static_cast<double>(impl_->jointSpringTargetAngle_);
+  if (propertyPath == QStringLiteral("component.joint.angleLimitEnabled"))
+    return impl_->jointAngleLimitEnabled_;
+  if (propertyPath == QStringLiteral("component.joint.lowerAngle"))
+    return static_cast<double>(impl_->jointLowerAngle_);
+  if (propertyPath == QStringLiteral("component.joint.upperAngle"))
+    return static_cast<double>(impl_->jointUpperAngle_);
+  if (propertyPath == QStringLiteral("component.joint.axisX"))
+    return static_cast<double>(impl_->jointAxisX_);
+  if (propertyPath == QStringLiteral("component.joint.axisY"))
+    return static_cast<double>(impl_->jointAxisY_);
+  if (propertyPath == QStringLiteral("component.joint.linearLimitEnabled"))
+    return impl_->jointLinearLimitEnabled_;
+  if (propertyPath == QStringLiteral("component.joint.lowerLimit"))
+    return static_cast<double>(impl_->jointLowerLimit_);
+  if (propertyPath == QStringLiteral("component.joint.upperLimit"))
+    return static_cast<double>(impl_->jointUpperLimit_);
+  if (propertyPath == QStringLiteral("component.joint.motorEnabled"))
+    return impl_->jointMotorEnabled_;
+  if (propertyPath == QStringLiteral("component.joint.motorSpeed"))
+    return static_cast<double>(impl_->jointMotorSpeed_);
+  if (propertyPath == QStringLiteral("component.joint.motorForce"))
+    return static_cast<double>(impl_->jointMotorForce_);
+  if (propertyPath == QStringLiteral("component.joint.breakForce"))
+    return static_cast<double>(impl_->jointBreakForce_);
+  if (propertyPath == QStringLiteral("component.joint.breakTorque"))
+    return static_cast<double>(impl_->jointBreakTorque_);
+  if (propertyPath == QStringLiteral("component.joint.collideConnected"))
+    return impl_->jointCollideConnected_;
+  if (propertyPath == QStringLiteral("physics.enabled"))
+    return impl_->physicsComponent_.enabled();
+  if (propertyPath == QStringLiteral("physics.material.enabled"))
+    return impl_->materialPhysicsEnabled_;
+  if (propertyPath == QStringLiteral("physics.gravityY"))
+    return static_cast<double>(physicsSettings.gravityY);
+  if (propertyPath == QStringLiteral("physics.gravityScale"))
+    return static_cast<double>(physicsSettings.gravityScale);
+  if (propertyPath == QStringLiteral("physics.linearDamping"))
+    return static_cast<double>(physicsSettings.linearDamping);
+  if (propertyPath == QStringLiteral("physics.angularDamping"))
+    return static_cast<double>(physicsSettings.angularDamping);
+  if (propertyPath == QStringLiteral("physics.restitution"))
+    return static_cast<double>(physicsSettings.restitution);
+  return {};
 }
 
 bool ArtifactAbstractLayer::jointComponentEnabled() const {

@@ -681,7 +681,7 @@ bool bakeRigidBody2DSimulation(QWidget* root)
  bool accepted = false;
  const FrameRange workArea = composition->workAreaRange().normalized();
  const int defaultBakeStart = static_cast<int>(std::max<std::int64_t>(
-     workArea.start().framePosition(),
+     workArea.start(),
      composition->physics2DSimulationStartFrame()));
  const int firstFrame = QInputDialog::getInt(
      root, QStringLiteral("2D Physics Bake"), QStringLiteral("Start frame"),

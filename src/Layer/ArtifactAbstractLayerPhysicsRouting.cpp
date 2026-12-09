@@ -337,6 +337,49 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       syncRoutedPropertyCache(QStringLiteral("component.collision.enabled"));
       return true;
     }
+    if (propertyPath == QStringLiteral("component.collision.mass")) {
+      impl_->collisionMass_ = finiteClampedValue(
+          value.toDouble(), impl_->collisionMass_, 0.001, 1000000.0);
+      impl_->lastCollisionImpactFrame_ =
+          std::numeric_limits<int64_t>::min();
+      impl_->syncBuiltinComponentDescriptors();
+      resyncActiveCollisionPhysics();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      return true;
+    }
+    if (propertyPath == QStringLiteral("component.collision.friction")) {
+      impl_->collisionFriction_ = finiteClampedValue(
+          value.toDouble(), impl_->collisionFriction_, 0.0, 1.0);
+      impl_->lastCollisionImpactFrame_ =
+          std::numeric_limits<int64_t>::min();
+      impl_->syncBuiltinComponentDescriptors();
+      resyncActiveCollisionPhysics();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      return true;
+    }
+    if (propertyPath == QStringLiteral("component.collision.inertiaScale")) {
+      impl_->collisionInertiaScale_ = finiteClampedValue(
+          value.toDouble(), impl_->collisionInertiaScale_, 0.01, 10.0);
+      impl_->lastCollisionImpactFrame_ =
+          std::numeric_limits<int64_t>::min();
+      impl_->syncBuiltinComponentDescriptors();
+      resyncActiveCollisionPhysics();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      return true;
+    }
+    if (propertyPath == QStringLiteral("component.collision.fixedRotation")) {
+      impl_->collisionFixedRotation_ = value.toBool();
+      impl_->lastCollisionImpactFrame_ =
+          std::numeric_limits<int64_t>::min();
+      impl_->syncBuiltinComponentDescriptors();
+      resyncActiveCollisionPhysics();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      return true;
+    }
     if (propertyPath == QStringLiteral("component.collision.displayColor")) {
       const QColor color = value.value<QColor>();
       if (!color.isValid()) {

@@ -228,6 +228,10 @@ public:
     int collisionBodyType_ = 0; // 0=Dynamic, 1=Static, 2=Kinematic
     bool collisionOwnsPhysicsEnable_ = false;
     int collisionShape_ = 0;
+    float collisionMass_ = 1.0f;
+    float collisionFriction_ = 0.3f;
+    float collisionInertiaScale_ = 1.0f;
+    bool collisionFixedRotation_ = false;
     float collisionWidth_ = 0.0f;
     float collisionHeight_ = 0.0f;
     float collisionRadius_ = 0.0f;

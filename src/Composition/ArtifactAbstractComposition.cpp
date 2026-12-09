@@ -593,37 +593,38 @@ QString uniqueEffectIdForComposition(
   return uniqueId;
 }
 
+QVariant layerPropertyCurrentValue(const ArtifactAbstractLayerPtr& layer,
+                                   const QString& propertyPath)
+{
+  if (!layer) return {};
+  const QVariant componentValue = layer->componentPropertyValue(propertyPath);
+  if (componentValue.isValid()) return componentValue;
+  const auto property = layer->getProperty(propertyPath);
+  return property ? property->getValue() : QVariant();
+}
+
 bool layerBooleanProperty(const ArtifactAbstractLayerPtr& layer,
                           const QString& propertyPath,
                           bool fallback = false)
 {
-  if (!layer) {
-    return fallback;
-  }
-  const auto property = layer->getProperty(propertyPath);
-  return property ? property->getValue().toBool() : fallback;
+  const QVariant value = layerPropertyCurrentValue(layer, propertyPath);
+  return value.isValid() ? value.toBool() : fallback;
 }
 
 int layerIntProperty(const ArtifactAbstractLayerPtr& layer,
                      const QString& propertyPath,
                      int fallback = 0)
 {
-  if (!layer) {
-    return fallback;
-  }
-  const auto property = layer->getProperty(propertyPath);
-  return property ? property->getValue().toInt() : fallback;
+  const QVariant value = layerPropertyCurrentValue(layer, propertyPath);
+  return value.isValid() ? value.toInt() : fallback;
 }
 
 float layerFloatProperty(const ArtifactAbstractLayerPtr& layer,
                          const QString& propertyPath,
                          float fallback = 0.0f)
 {
-  if (!layer) {
-    return fallback;
-  }
-  const auto property = layer->getProperty(propertyPath);
-  return property ? property->getValue().toFloat() : fallback;
+  const QVariant value = layerPropertyCurrentValue(layer, propertyPath);
+  return value.isValid() ? value.toFloat() : fallback;
 }
 
 float layerAnimatedFloatPropertyAtFrame(
@@ -632,6 +633,17 @@ float layerAnimatedFloatPropertyAtFrame(
 {
   if (!layer) return fallback;
   const auto property = layer->getProperty(propertyPath);
+  const bool hasAnimatedValue = property &&
+      (property->hasExpression() || property->hasEnvelopes() ||
+       property->hasExternalOverride() || property->hasKeyFrames());
+  if (!hasAnimatedValue) {
+    const QVariant componentValue = layer->componentPropertyValue(propertyPath);
+    if (componentValue.isValid()) {
+      bool ok = false;
+      const float value = componentValue.toFloat(&ok);
+      return ok && std::isfinite(value) ? value : fallback;
+    }
+  }
   if (!property) return fallback;
   const ArtifactCore::RationalTime time(
       frame, layer->compositionFrameRate());
@@ -706,6 +718,13 @@ bool layerAnimatedBooleanPropertyAtFrame(
 {
   if (!layer) return fallback;
   const auto property = layer->getProperty(propertyPath);
+  const bool hasAnimatedValue = property &&
+      (property->hasExpression() || property->hasEnvelopes() ||
+       property->hasExternalOverride() || property->hasKeyFrames());
+  if (!hasAnimatedValue) {
+    const QVariant componentValue = layer->componentPropertyValue(propertyPath);
+    if (componentValue.isValid()) return componentValue.toBool();
+  }
   if (!property) return fallback;
   const ArtifactCore::RationalTime time(
       frame, layer->compositionFrameRate());
@@ -733,6 +752,17 @@ int layerAnimatedIntegerPropertyAtFrame(
 {
   if (!layer) return fallback;
   const auto property = layer->getProperty(propertyPath);
+  const bool hasAnimatedValue = property &&
+      (property->hasExpression() || property->hasEnvelopes() ||
+       property->hasExternalOverride() || property->hasKeyFrames());
+  if (!hasAnimatedValue) {
+    const QVariant componentValue = layer->componentPropertyValue(propertyPath);
+    if (componentValue.isValid()) {
+      bool ok = false;
+      const int value = componentValue.toInt(&ok);
+      return ok ? std::clamp(value, 0, 2) : fallback;
+    }
+  }
   if (!property) return fallback;
   const ArtifactCore::RationalTime time(
       frame, layer->compositionFrameRate());
@@ -761,11 +791,8 @@ QString layerStringProperty(const ArtifactAbstractLayerPtr& layer,
                             const QString& propertyPath,
                             const QString& fallback = {})
 {
-  if (!layer) {
-    return fallback;
-  }
-  const auto property = layer->getProperty(propertyPath);
-  return property ? property->getValue().toString() : fallback;
+  const QVariant value = layerPropertyCurrentValue(layer, propertyPath);
+  return value.isValid() ? value.toString() : fallback;
 }
 
 // ─── ArtifactScript host API ───
@@ -2477,6 +2504,8 @@ class ArtifactAbstractComposition::Impl {
   FrameRange frameRange_ = FrameRange(0, 300);
   FrameRange workAreaRange_ = FrameRange(0, 300);
   int64_t physics2DSimulationStartFrame_ = 0;
+  float physics2DGravityX_ = 0.0f;
+  float physics2DGravityY_ = 980.0f;
   FrameRate frameRate_;
   TimeCode startTimeCode_;
   ResponsiveLayoutSet responsiveLayout_;
@@ -3792,6 +3821,7 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
     jointTopologySignatures_.clear();
     return;
   }
+  world->setGravity(physics2DGravityX_, physics2DGravityY_);
   auto bodies = world->getBodies();
   for (const auto& layer : layers) {
     if (!layer || layer->is3D()) continue;
@@ -3817,7 +3847,7 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
         : (bodyType == 2 ? ArtifactCore::RigidBody2D::Type::Kinematic
                          : ArtifactCore::RigidBody2D::Type::Dynamic);
     const float fps = static_cast<float>(std::max(
-        1.0, layer->compositionFrameRate().framerate()));
+        1.0, layer->compositionFrameRate()));
     const QTransform authored = layer->getGlobalTransformAt(frame);
     const QPointF center = authored.map(
         compositionCollisionLocalBounds(layer).center());
@@ -3953,8 +3983,10 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
         !std::isfinite(static_cast<float>(targetPoint.x())) ||
         !std::isfinite(static_cast<float>(targetPoint.y()))) {
       world->removeLayerJoint(owner->id());
+      if (proxy) world->removeBody(proxy);
       jointSignatures_.erase(ownerKey);
       jointTopologySignatures_.erase(ownerKey);
+      jointAnchorPoints_.erase(ownerKey);
       continue;
     }
     jointAnchorPoints_[ownerKey] = std::make_pair(ownerPoint, targetPoint);
@@ -3969,7 +4001,13 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
       if (!proxy) {
         proxy = world->addStaticAnchor(static_cast<float>(targetPoint.x()),
                                       static_cast<float>(targetPoint.y()));
-        if (!proxy) continue;
+        if (!proxy) {
+          world->removeLayerJoint(owner->id());
+          jointSignatures_.erase(ownerKey);
+          jointTopologySignatures_.erase(ownerKey);
+          jointAnchorPoints_.erase(ownerKey);
+          continue;
+        }
         proxy->cloneIndex = -2;
         proxy->ownerLayerId = owner->id();
       } else {
@@ -4061,6 +4099,8 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
       } else {
         jointSignatures_.erase(ownerKey);
         jointTopologySignatures_.erase(ownerKey);
+        jointAnchorPoints_.erase(ownerKey);
+        if (proxy) world->removeBody(proxy);
       }
     }
 
@@ -6340,6 +6380,10 @@ QJsonObject ArtifactAbstractComposition::exportLayerComponentSimulationBake() co
           {QStringLiteral("frameRate"), impl_->frameRate_.framerate()},
           {QStringLiteral("physics2DSimulationStartFrame"),
            impl_->physics2DSimulationStartFrame_},
+          {QStringLiteral("physics2DGravity"),
+           QJsonObject{
+               {QStringLiteral("x"), impl_->physics2DGravityX_},
+               {QStringLiteral("y"), impl_->physics2DGravityY_}}},
           {QStringLiteral("currentFrame"),
            QString::number(bakedCurrentFrame)},
           {QStringLiteral("frames"), frames},
@@ -6385,6 +6429,29 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
     // Component contacts, fracture and particle events may depend on the
     // rigid-body trajectory, so importing only their history across a changed
     // 2D simulation boundary would combine states from different evaluations.
+    return false;
+  }
+  const QJsonValue gravityValue =
+      bake.value(QStringLiteral("physics2DGravity"));
+  if (gravityValue.isObject()) {
+    const QJsonObject gravity = gravityValue.toObject();
+    const QJsonValue xValue = gravity.value(QStringLiteral("x"));
+    const QJsonValue yValue = gravity.value(QStringLiteral("y"));
+    if (!xValue.isDouble() || !yValue.isDouble() ||
+        !std::isfinite(xValue.toDouble()) ||
+        !std::isfinite(yValue.toDouble()) ||
+        std::abs(xValue.toDouble() - impl_->physics2DGravityX_) > 0.001 ||
+        std::abs(yValue.toDouble() - impl_->physics2DGravityY_) > 0.001) {
+      return false;
+    }
+  } else if (gravityValue.isUndefined()) {
+    // Sidecars written before composition gravity was persisted are valid only
+    // for the historical default settings.
+    if (std::abs(impl_->physics2DGravityX_) > 0.001f ||
+        std::abs(impl_->physics2DGravityY_ - 980.0f) > 0.001f) {
+      return false;
+    }
+  } else {
     return false;
   }
 
@@ -6477,6 +6544,10 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
               frameObject.value(QStringLiteral("state")).toObject(), state)) {
         return false;
       }
+      if (std::abs(state.gravity.x() - impl_->physics2DGravityX_) > 0.001f ||
+          std::abs(state.gravity.y() - impl_->physics2DGravityY_) > 0.001f) {
+        return false;
+      }
       for (std::size_t bodyIndex = 0; bodyIndex < state.bodies.size();
            ++bodyIndex) {
         const auto& body = state.bodies[bodyIndex];
@@ -6492,10 +6563,18 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
           frameObject.value(QStringLiteral("jointSignatures"));
       if (!signaturesValue.isObject()) return false;
       const QJsonObject signatures = signaturesValue.toObject();
+      QSet<QString> jointSignatureLayerIds;
       for (auto it = signatures.begin(); it != signatures.end(); ++it) {
-        if (!it.value().isString()) return false;
+        const QString layerId = it.key().trimmed();
+        const QString signature = it.value().toString();
+        if (layerId.isEmpty() || !it.value().isString() ||
+            signature.isEmpty() ||
+            !impl_->layerMultiIndex_.findById(LayerID(layerId))) {
+          return false;
+        }
+        jointSignatureLayerIds.insert(layerId);
         sidecar.jointSignatures.append(
-            {it.key(), it.value().toString()});
+            {layerId, signature});
       }
 
       const QJsonValue brokenValue =
@@ -6503,18 +6582,18 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
       if (!brokenValue.isArray()) return false;
       const QJsonArray brokenJoints = brokenValue.toArray();
       for (const auto& brokenLayerValue : brokenJoints) {
-        if (!brokenLayerValue.isString() ||
-            brokenLayerValue.toString().isEmpty() ||
+        const QString brokenLayerId = brokenLayerValue.toString().trimmed();
+        if (!brokenLayerValue.isString() || brokenLayerId.isEmpty() ||
+            !impl_->layerMultiIndex_.findById(LayerID(brokenLayerId)) ||
             std::find_if(sidecar.brokenJoints.begin(),
                 sidecar.brokenJoints.end(),
-                [&brokenLayerValue](const Impl::BrokenJointSnapshot& item) {
-                  return item.layerId ==
-                      LayerID(brokenLayerValue.toString());
+                [&brokenLayerId](const Impl::BrokenJointSnapshot& item) {
+                  return item.layerId == LayerID(brokenLayerId);
                 }) != sidecar.brokenJoints.end()) {
           return false;
         }
         sidecar.brokenJoints.append(
-            {LayerID(brokenLayerValue.toString())});
+            {LayerID(brokenLayerId)});
       }
 
       const QJsonValue anchorsValue =
@@ -6522,6 +6601,12 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
       if (!anchorsValue.isObject()) return false;
       const QJsonObject anchors = anchorsValue.toObject();
       for (auto it = anchors.begin(); it != anchors.end(); ++it) {
+        const QString jointLayerId = it.key().trimmed();
+        if (jointLayerId.isEmpty() ||
+            !jointSignatureLayerIds.contains(jointLayerId) ||
+            !impl_->layerMultiIndex_.findById(LayerID(jointLayerId))) {
+          return false;
+        }
         const QJsonArray points = it.value().toArray();
         if (points.size() != 4 || !points[0].isDouble() ||
             !points[1].isDouble() || !points[2].isDouble() ||
@@ -6534,7 +6619,7 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
             !std::isfinite(target.x()) || !std::isfinite(target.y())) {
           return false;
         }
-        sidecar.jointAnchors.append({it.key(), owner, target});
+        sidecar.jointAnchors.append({jointLayerId, owner, target});
       }
 
       rigidFrames.push_back(
@@ -6751,7 +6836,7 @@ void ArtifactAbstractComposition::setPhysics2DSimulationStartFrame(
 {
     const FrameRange range = impl_->frameRange_.normalized();
     const std::int64_t clampedFrame = std::clamp(
-        frame, range.start().framePosition(), range.end().framePosition());
+        frame, range.start(), range.end());
     if (impl_->physics2DSimulationStartFrame_ == clampedFrame) {
         return;
     }
@@ -6763,6 +6848,47 @@ void ArtifactAbstractComposition::setPhysics2DSimulationStartFrame(
         impl_->goToFrame(clampedFrame);
     }
     Q_EMIT changed();
+}
+
+float ArtifactAbstractComposition::physics2DGravityX() const
+{
+    return impl_->physics2DGravityX_;
+}
+
+float ArtifactAbstractComposition::physics2DGravityY() const
+{
+    return impl_->physics2DGravityY_;
+}
+
+void ArtifactAbstractComposition::setPhysics2DGravity(
+    const float x, const float y)
+{
+    if (!std::isfinite(x) || !std::isfinite(y)) return;
+    constexpr float kMaximumGravity = 5000.0f;
+    const float nextX = std::clamp(x, -kMaximumGravity, kMaximumGravity);
+    const float nextY = std::clamp(y, -kMaximumGravity, kMaximumGravity);
+    if (impl_->physics2DGravityX_ == nextX &&
+        impl_->physics2DGravityY_ == nextY) {
+        return;
+    }
+
+    const std::int64_t previousFrame =
+        impl_->position_.framePosition();
+    impl_->physics2DGravityX_ = nextX;
+    impl_->physics2DGravityY_ = nextY;
+    if (previousFrame >= impl_->physics2DSimulationStartFrame_) {
+        // Rebuild from the configured simulation boundary so changing gravity
+        // has the same result whether the playhead arrived by playback or seek.
+        impl_->position_ = FramePosition(
+            impl_->physics2DSimulationStartFrame_);
+    }
+    impl_->resetRigidBody2DSimulation();
+    if (previousFrame > impl_->physics2DSimulationStartFrame_) {
+        impl_->goToFrame(previousFrame);
+    }
+    Q_EMIT changed();
+    // The just-replayed cache is valid for the new authoring revision.
+    impl_->rigidFrameCacheRevision_ = revision();
 }
 
 FrameRate ArtifactAbstractComposition::frameRate() const
@@ -7700,7 +7826,7 @@ void ArtifactAbstractComposition::setFrameRange(const FrameRange& range)
     impl_->frameRange_ = normalized;
     const std::int64_t clampedSimulationStart = std::clamp(
         impl_->physics2DSimulationStartFrame_,
-        normalized.start().framePosition(), normalized.end().framePosition());
+        normalized.start(), normalized.end());
     const bool simulationStartChanged =
         clampedSimulationStart != impl_->physics2DSimulationStartFrame_;
     impl_->physics2DSimulationStartFrame_ = clampedSimulationStart;
@@ -9406,6 +9532,9 @@ QJsonDocument ArtifactAbstractComposition::toJson() const{
     obj["workAreaRange"] = impl_->workAreaRange_.toJson();
     obj["physics2DSimulationStartFrame"] =
         impl_->physics2DSimulationStartFrame_;
+    obj["physics2DGravity"] = QJsonObject{
+        {QStringLiteral("x"), impl_->physics2DGravityX_},
+        {QStringLiteral("y"), impl_->physics2DGravityY_}};
     obj["currentFrame"] = impl_->position_.framePosition();
     obj["frameRate"] = impl_->frameRate_.framerate();
     obj["dropFrame"] = impl_->frameRate_.hasDropframe();
@@ -9566,7 +9695,23 @@ ArtifactCompositionPtr ArtifactAbstractComposition::fromJson(const QJsonDocument
     }
     comp->setPhysics2DSimulationStartFrame(
         obj.value("physics2DSimulationStartFrame").toInteger(
-            comp->frameRange().start().framePosition()));
+            comp->frameRange().start()));
+    if (obj.contains(QStringLiteral("physics2DGravity"))) {
+        const QJsonValue gravityValue =
+            obj.value(QStringLiteral("physics2DGravity"));
+        if (!gravityValue.isObject()) return nullptr;
+        const QJsonObject gravity = gravityValue.toObject();
+        const QJsonValue xValue = gravity.value(QStringLiteral("x"));
+        const QJsonValue yValue = gravity.value(QStringLiteral("y"));
+        if (!xValue.isDouble() || !yValue.isDouble() ||
+            !std::isfinite(xValue.toDouble()) ||
+            !std::isfinite(yValue.toDouble())) {
+            return nullptr;
+        }
+        comp->setPhysics2DGravity(
+            static_cast<float>(xValue.toDouble()),
+            static_cast<float>(yValue.toDouble()));
+    }
     if (obj.contains("workAreaRange") && obj["workAreaRange"].isObject()) {
         comp->setWorkAreaRange(FrameRange::fromJson(obj["workAreaRange"].toObject()));
     }

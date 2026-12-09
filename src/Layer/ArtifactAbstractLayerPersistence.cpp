@@ -478,6 +478,14 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
   componentsObj["collisionEnabled"] = impl_->collisionComponentEnabled_;
   componentsObj["collisionBodyType"] = impl_->collisionBodyType_;
   componentsObj["collisionShape"] = impl_->collisionShape_;
+  componentsObj["collisionMass"] =
+      static_cast<double>(impl_->collisionMass_);
+  componentsObj["collisionFriction"] =
+      static_cast<double>(impl_->collisionFriction_);
+  componentsObj["collisionInertiaScale"] =
+      static_cast<double>(impl_->collisionInertiaScale_);
+  componentsObj["collisionFixedRotation"] =
+      impl_->collisionFixedRotation_;
   componentsObj["collisionWidth"] =
       static_cast<double>(impl_->collisionWidth_);
   componentsObj["collisionHeight"] =
@@ -1315,6 +1323,17 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
         impl_->collisionShape_ = std::clamp(
             componentsObj.value(QStringLiteral("collisionShape")).toInt(0), 0,
             3);
+        impl_->collisionMass_ = static_cast<float>(finiteClamped(
+            componentsObj.value(QStringLiteral("collisionMass")).toDouble(1.0),
+            1.0, 0.001, 1000000.0));
+        impl_->collisionFriction_ = static_cast<float>(finiteClamped(
+            componentsObj.value(QStringLiteral("collisionFriction")).toDouble(0.3),
+            0.3, 0.0, 1.0));
+        impl_->collisionInertiaScale_ = static_cast<float>(finiteClamped(
+            componentsObj.value(QStringLiteral("collisionInertiaScale")).toDouble(1.0),
+            1.0, 0.01, 10.0));
+        impl_->collisionFixedRotation_ = componentsObj.value(
+            QStringLiteral("collisionFixedRotation")).toBool(false);
         impl_->collisionWidth_ = static_cast<float>(finiteClamped(
             componentsObj.value(QStringLiteral("collisionWidth")).toDouble(0.0),
             0.0, 0.0, 100000.0));

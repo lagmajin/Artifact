@@ -413,6 +413,9 @@ struct CompositionTimelineTransitionDrawStep {
   void setFrameRange(const FrameRange& range);
   std::int64_t physics2DSimulationStartFrame() const;
   void setPhysics2DSimulationStartFrame(std::int64_t frame);
+  float physics2DGravityX() const;
+  float physics2DGravityY() const;
+  void setPhysics2DGravity(float x, float y);
    CompositionLocalFog localFog() const;
    void setLocalFog(const CompositionLocalFog& fog);
   FrameRange workAreaRange() const;

@@ -21,6 +21,7 @@ module;
 #include <QVector>
 #include <QString>
 #include <QTransform>
+#include <QVariant>
 #include <QMatrix4x4>
 #include <QVector3D>
 #include <TextureView.h>
@@ -568,6 +569,9 @@ public:
       ArtifactCore::NamedVector<QPointF>& output) const;
   ArtifactCore::Collider2DEditState collision2DEditState() const;
   bool setCollision2DEditState(const ArtifactCore::Collider2DEditState& state);
+  // Reads component-owned authoring values without requiring the optional
+  // property-inspector cache to have materialized them.
+  QVariant componentPropertyValue(const QString& propertyPath) const;
   // Joint component read accessors. Anchor offsets are stored on the owner
   // layer relative to localBounds().center(); writes go through
   // setLayerPropertyValue("component.joint.*") routed setters.
