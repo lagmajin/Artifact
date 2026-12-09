@@ -1522,6 +1522,8 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
                 impl_->jointMotorForce_, 21, 0.0, 1000000.0, true);
   addJointFloat(QStringLiteral("component.joint.breakForce"),
                 impl_->jointBreakForce_, 22, 0.0, 1000000.0, true);
+  addJointFloat(QStringLiteral("component.joint.breakTorque"),
+                impl_->jointBreakTorque_, 23, 0.0, 1000000.0, true);
   groups.push_back(std::move(jointGroup));
 
   // Pyro component. Unlike the fluid component, the pyro settings are exposed

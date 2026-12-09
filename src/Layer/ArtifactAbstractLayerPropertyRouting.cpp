@@ -902,6 +902,11 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(static_cast<double>(i.jointBreakForce_));
         }}},
+      {QStringLiteral("component.joint.breakTorque"),
+       {PropertyType::Float, 23,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointBreakTorque_));
+        }}},
       {QStringLiteral("component.fluid.mode"),
        {PropertyType::Integer, 0,
         [](const ArtifactAbstractLayerImpl& i) { return QVariant(i.fluidMode_); }}},

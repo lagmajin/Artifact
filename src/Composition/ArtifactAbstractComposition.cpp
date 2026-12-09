@@ -3720,12 +3720,28 @@ void ArtifactAbstractComposition::Impl::evaluateJointBreaks()
   for (const auto& layer : layerMultiIndex_.all()) {
     if (!layer || layer->isJointBroken() || !layerBooleanProperty(
             layer, QStringLiteral("component.joint.enabled"), false)) continue;
-    const float threshold = layerAnimatedFloatPropertyAtFrame(
+    const float forceThreshold = layerAnimatedFloatPropertyAtFrame(
         layer, QStringLiteral("component.joint.breakForce"),
         position_.framePosition(), 0.0f);
-    if (threshold <= 0.0f || !world->hasLayerJoint(layer->id())) continue;
-    const float force = world->layerJointForce(layer->id());
-    if (std::isfinite(force) && force >= threshold) {
+    const float torqueThreshold = layerAnimatedFloatPropertyAtFrame(
+        layer, QStringLiteral("component.joint.breakTorque"),
+        position_.framePosition(), 0.0f);
+    const bool forceThresholdEnabled = std::isfinite(forceThreshold) &&
+                                       forceThreshold > 0.0f;
+    const bool torqueThresholdEnabled = std::isfinite(torqueThreshold) &&
+                                        torqueThreshold > 0.0f;
+    if ((!forceThresholdEnabled && !torqueThresholdEnabled) ||
+        !world->hasLayerJoint(layer->id())) continue;
+    const float force = forceThresholdEnabled
+                            ? world->layerJointForce(layer->id())
+                            : 0.0f;
+    const float torque = torqueThresholdEnabled
+                             ? world->layerJointTorque(layer->id())
+                             : 0.0f;
+    if ((forceThresholdEnabled && std::isfinite(force) &&
+         force >= forceThreshold) ||
+        (torqueThresholdEnabled && std::isfinite(torque) &&
+         torque >= torqueThreshold)) {
       world->removeLayerJoint(layer->id());
       layer->setJointBroken(true);
       jointSignatures_.erase(layer->id().toString());

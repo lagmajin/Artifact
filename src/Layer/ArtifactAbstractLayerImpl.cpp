@@ -264,6 +264,7 @@ public:
     float jointMotorSpeed_ = 0.0f;
     float jointMotorForce_ = 100.0f;
     float jointBreakForce_ = 0.0f;
+    float jointBreakTorque_ = 0.0f;
     bool jointBroken_ = false;
     bool crowdComponentEnabled_ = false;
     float crowdCohesion_ = 0.5f;

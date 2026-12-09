@@ -417,7 +417,8 @@ impl_->jointAngleLimitEnabled_ = value.toBool();
         setJointFloat(QStringLiteral("component.joint.upperLimit"), impl_->jointUpperLimit_, -100000.0, 100000.0) ||
         setJointFloat(QStringLiteral("component.joint.motorSpeed"), impl_->jointMotorSpeed_, -100000.0, 100000.0) ||
         setJointFloat(QStringLiteral("component.joint.motorForce"), impl_->jointMotorForce_, 0.0, 1000000.0) ||
-        setJointFloat(QStringLiteral("component.joint.breakForce"), impl_->jointBreakForce_, 0.0, 1000000.0)) return true;
+        setJointFloat(QStringLiteral("component.joint.breakForce"), impl_->jointBreakForce_, 0.0, 1000000.0) ||
+        setJointFloat(QStringLiteral("component.joint.breakTorque"), impl_->jointBreakTorque_, 0.0, 1000000.0)) return true;
     if (propertyPath == QStringLiteral("component.joint.linearLimitEnabled") ||
         propertyPath == QStringLiteral("component.joint.motorEnabled")) {
       if (propertyPath == QStringLiteral("component.joint.linearLimitEnabled"))
