@@ -3489,19 +3489,18 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
         }
         if (nextType != ArtifactCore::RigidBody2D::Type::Dynamic) {
           body->setTransform(QVector2D(center), angle);
-          if (nextType == ArtifactCore::RigidBody2D::Type::Kinematic &&
-              frame > 0) {
-            const QTransform previous = layer->getGlobalTransformAt(frame - 1);
-            const QPointF previousCenter = previous.map(
+          if (nextType == ArtifactCore::RigidBody2D::Type::Kinematic) {
+            const QTransform next = layer->getGlobalTransformAt(frame + 1);
+            const QPointF nextCenter = next.map(
                 compositionCollisionLocalBounds(layer).center());
-            const float previousAngle = static_cast<float>(std::atan2(
-                previous.m12(), previous.m11()));
+            const float nextAngle = static_cast<float>(std::atan2(
+                next.m12(), next.m11()));
             constexpr float twoPi = 6.2831853071795864769f;
             body->setLinearVelocity(QVector2D(
-                static_cast<float>((center.x() - previousCenter.x()) * fps),
-                static_cast<float>((center.y() - previousCenter.y()) * fps)));
+                static_cast<float>((nextCenter.x() - center.x()) * fps),
+                static_cast<float>((nextCenter.y() - center.y()) * fps)));
             body->setAngularVelocity(std::remainder(
-                angle - previousAngle, twoPi) * fps);
+                nextAngle - angle, twoPi) * fps);
           } else {
             body->setLinearVelocity({0.0f, 0.0f});
             body->setAngularVelocity(0.0f);
