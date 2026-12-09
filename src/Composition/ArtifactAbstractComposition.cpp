@@ -3524,7 +3524,8 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
             lowerLimit, upperLimit, motor, motorSpeed, motorForce));
       } else if (type == 1 || type == 2) {
         world->setLayerJoint(owner->id(), world->addRevoluteJoint(
-            primary, endpoint, QVector2D(targetPoint), angleLimit, lower, upper));
+            primary, endpoint, QVector2D(targetPoint), angleLimit, lower, upper,
+            type == 2 && motor, motorSpeed, motorForce));
       } else {
         world->setLayerJoint(owner->id(), world->addDistanceJoint(
             primary, endpoint, std::max(0.0f, length), damping, stiffness,
