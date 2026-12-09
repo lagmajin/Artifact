@@ -2970,9 +2970,9 @@ void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
     position_ = position;
     auto& physics = ArtifactCore::PhysicsSystem::instance();
     const int64_t advancedFrames = nextFrame - previousFrame;
-    if (advancedFrames <= 0 || advancedFrames > 8) {
+    if (advancedFrames <= 0) {
         // Soft bodies retain their existing snapshot policy. Shared rigid
-        // bodies restart from authored values on rewind / a large seek.
+        // bodies restart from authored values on rewind.
         physics.restoreSoftBodySnapshots(nextFrame);
         if (advanceOtherPhysics) {
             const bool replaySucceeded =
@@ -2992,14 +2992,25 @@ void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
         if (advancedFrames <= 0) {
             physics.resetSoftBodiesToRestState();
         }
-        // Deterministic rigid seek: restore the cached frame when this
-        // composition previously stepped through it. A miss (never stepped,
-        // topology changed, cache evicted) falls back to restarting the
-        // rigid simulation from the authored pose at the target frame.
-        if (!physics.restoreCompositionRigidSnapshot(id_, nextFrame)) {
-            resetRigidBodySimulation();
-        } else {
-            syncRigidBody3DTransforms();
+        // Rewind to a cached frame when possible. An uncached rewind starts
+        // from the authored pose at the composition start and replays every
+        // intervening frame so the result does not depend on the seek path.
+        if (!restoreRigidFrameCache(nextFrame)) {
+            const int64_t simulationStart = frameRange_.start();
+            if (nextFrame < simulationStart) {
+                resetRigidBodySimulation();
+            } else {
+                position_ = FramePosition(simulationStart);
+                for (auto& layer : layerMultiIndex_) {
+                    if (layer) layer->goToFrame(simulationStart);
+                }
+                resetRigidBodySimulation();
+                int64_t replayFrame = simulationStart;
+                while (replayFrame < nextFrame) {
+                    ++replayFrame;
+                    setFramePosition(FramePosition(replayFrame), false);
+                }
+            }
         }
         evaluateLayerCollisionPairs();
         evaluateJointConstraints();
@@ -3007,8 +3018,10 @@ void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
     }
 
     const double fps = std::max<double>(1.0, frameRate_.framerate());
-    constexpr int64_t kMaxCatchUpSteps = 8;
-    const int64_t stepCount = std::min(advancedFrames, kMaxCatchUpSteps);
+    // Preserve every composition-frame physics step when seeking forward.
+    // Dropping the middle steps makes the result depend on how the playhead
+    // reached this frame (continuous playback versus a larger forward seek).
+    const int64_t stepCount = advancedFrames;
     const float fixedDeltaSeconds = static_cast<float>(1.0 / fps);
     if (advanceOtherPhysics) {
         if (physics.granularMaterialReplayRequired(runtimePhysicsWorldId_) &&
