@@ -764,6 +764,11 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(i.collisionComponentEnabled_);
         }}},
+      {QStringLiteral("component.collision.bodyType"),
+       {PropertyType::Integer, -88,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.collisionBodyType_);
+        }}},
       {QStringLiteral("component.collision.displayColor"),
        {PropertyType::Color, -88,
         [](const ArtifactAbstractLayerImpl& i) {

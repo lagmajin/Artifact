@@ -415,6 +415,22 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
       obj["orbit.animatedProperties"] = animated;
     }
   }
+  {
+    const QString path = QStringLiteral("component.collision.bodyType");
+    const auto channel = getProperty(path);
+    if (channel) {
+      const auto serialized =
+          ArtifactCore::PropertySerializationBridge::serializeProperty(channel);
+      if (!serialized.keyframes.isEmpty() || !serialized.expression.isEmpty() ||
+          !serialized.envelopes.isEmpty()) {
+        QJsonObject animated;
+        animated[QStringLiteral("keyframes")] = serialized.keyframes;
+        animated[QStringLiteral("expression")] = serialized.expression;
+        animated[QStringLiteral("envelopes")] = serialized.envelopes;
+        obj[QStringLiteral("collision.animatedProperties")] = animated;
+      }
+    }
+  }
   QJsonObject fractureObj;
   fractureObj["enabled"] = impl_->fractureEnabled_;
   fractureObj["preset"] = impl_->fracturePreset_;
@@ -1175,6 +1191,22 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
       auto channel = getProperty(path);
       if (!channel) continue;
       const QJsonObject entry = animatedObj.value(path).toObject();
+      SerializedProperty serialized;
+      serialized.keyframes = entry.value(QStringLiteral("keyframes")).toArray();
+      serialized.expression = entry.value(QStringLiteral("expression")).toString();
+      serialized.envelopes = entry.value(QStringLiteral("envelopes")).toArray();
+      PropertySerializationBridge::deserializeProperty(channel, serialized);
+    }
+  }
+  if (obj.contains(QStringLiteral("collision.animatedProperties")) &&
+      obj[QStringLiteral("collision.animatedProperties")].isObject()) {
+    static_cast<void>(getComponentPropertyGroups());
+    const auto animated =
+        obj.value(QStringLiteral("collision.animatedProperties")).toObject();
+    const QString path = QStringLiteral("component.collision.bodyType");
+    auto channel = getProperty(path);
+    if (channel) {
+      const auto entry = animated;
       SerializedProperty serialized;
       serialized.keyframes = entry.value(QStringLiteral("keyframes")).toArray();
       serialized.expression = entry.value(QStringLiteral("expression")).toString();

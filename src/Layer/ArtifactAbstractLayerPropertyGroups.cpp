@@ -1308,6 +1308,14 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
   componentGroup.addProperty(makeProp(QStringLiteral("component.layout.enabled"), PropertyType::Boolean, impl_->layoutComponentEnabled_, -95));
   componentGroup.addProperty(makeProp(QStringLiteral("component.cloner.enabled"), PropertyType::Boolean, impl_->clonerComponentEnabled_, -90));
   componentGroup.addProperty(makeProp(QStringLiteral("component.collision.enabled"), PropertyType::Boolean, impl_->collisionComponentEnabled_, -89));
+  auto collisionBodyType = makeProp(
+      QStringLiteral("component.collision.bodyType"), PropertyType::Integer,
+      impl_->collisionBodyType_, -88);
+  collisionBodyType->setHardRange(0, 2);
+  collisionBodyType->setAnimatable(true);
+  collisionBodyType->setTooltip(
+      QStringLiteral("0 = Dynamic, 1 = Static, 2 = Kinematic"));
+  componentGroup.addProperty(collisionBodyType);
   componentGroup.addProperty(makeProp(QStringLiteral("component.collision.displayColor"), PropertyType::Color, impl_->collisionDisplayColor_, -88));
   componentGroup.addProperty(makeProp(QStringLiteral("component.crowd.enabled"), PropertyType::Boolean, impl_->crowdComponentEnabled_, -88));
   componentGroup.addProperty(makeProp(QStringLiteral("component.particleEmitter.enabled"), PropertyType::Boolean, impl_->particleEmitterComponentEnabled_, -87));
