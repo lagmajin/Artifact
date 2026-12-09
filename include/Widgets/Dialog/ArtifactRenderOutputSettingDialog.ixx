@@ -78,6 +78,8 @@ export namespace Artifact
   [[nodiscard]] QString audioChannelMode() const;
   void setAudioSampleRate(int sampleRate);
   [[nodiscard]] int audioSampleRate() const;
+  void setAudioSourcePath(const QString& path);
+  [[nodiscard]] QString audioSourcePath() const;
   void setPreflightSummary(const QString& summary);
   void setPreflightDetails(const QStringList& details);
  };

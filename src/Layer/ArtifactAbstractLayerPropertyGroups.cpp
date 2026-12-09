@@ -1321,6 +1321,112 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
   componentGroup.addProperty(makeProp(QStringLiteral("component.particleEmitter.enabled"), PropertyType::Boolean, impl_->particleEmitterComponentEnabled_, -87));
   componentGroup.addProperty(makeProp(QStringLiteral("component.fluid.enabled"), PropertyType::Boolean, impl_->fluidComponentEnabled_, -86));
   componentGroup.addProperty(makeProp(QStringLiteral("component.joint.enabled"), PropertyType::Boolean, impl_->jointComponentEnabled_, -85));
+  if (is3D()) {
+    const bool rigidBody3DEnabled = hasRigidBody3DPhysics();
+    componentGroup.addProperty(makeProp(
+        QStringLiteral("component.rigidBody3D.enabled"),
+        PropertyType::Boolean, rigidBody3DEnabled, -84));
+    auto rigidBody3DMode = makeProp(
+        QStringLiteral("component.rigidBody3D.motionType"),
+        PropertyType::Integer,
+        static_cast<int>(impl_->physicsComponent_.authoring().rigidBody3DMode),
+        -83);
+    rigidBody3DMode->setHardRange(0, 2);
+    rigidBody3DMode->setTooltip(
+        QStringLiteral("0 = Dynamic, 1 = Static, 2 = Kinematic"));
+    componentGroup.addProperty(rigidBody3DMode);
+    auto rigidBody3DFriction = makeProp(
+        QStringLiteral("component.rigidBody3D.friction"), PropertyType::Float,
+        static_cast<double>(
+            impl_->physicsComponent_.settings().rigidBody3DFriction),
+        -82);
+    rigidBody3DFriction->setHardRange(0.0, 1.0);
+    rigidBody3DFriction->setTooltip(
+        QStringLiteral("Surface friction coefficient (0 to 1)"));
+    componentGroup.addProperty(rigidBody3DFriction);
+    auto rigidBody3DRestitution = makeProp(
+        QStringLiteral("component.rigidBody3D.restitution"),
+        PropertyType::Float,
+        static_cast<double>(
+            impl_->physicsComponent_.settings().rigidBody3DRestitution),
+        -81);
+    rigidBody3DRestitution->setHardRange(0.0, 1.0);
+    rigidBody3DRestitution->setTooltip(
+        QStringLiteral("Bounciness coefficient (0 to 1)"));
+    componentGroup.addProperty(rigidBody3DRestitution);
+    auto rigidBody3DDensity = makeProp(
+        QStringLiteral("component.rigidBody3D.density"), PropertyType::Float,
+        static_cast<double>(
+            impl_->physicsComponent_.settings().rigidBody3DDensity),
+        -80);
+    rigidBody3DDensity->setHardRange(1.0, 10000.0);
+    rigidBody3DDensity->setTooltip(
+        QStringLiteral("Uniform collider density in kg/m^3"));
+    componentGroup.addProperty(rigidBody3DDensity);
+    auto rigidBody3DLinearDamping = makeProp(
+        QStringLiteral("component.rigidBody3D.linearDamping"),
+        PropertyType::Float,
+        static_cast<double>(
+            impl_->physicsComponent_.settings().rigidBody3DLinearDamping),
+        -79);
+    rigidBody3DLinearDamping->setHardRange(0.0, 1.0);
+    rigidBody3DLinearDamping->setTooltip(
+        QStringLiteral("Linear velocity damping coefficient (0 to 1)"));
+    componentGroup.addProperty(rigidBody3DLinearDamping);
+    auto rigidBody3DAngularDamping = makeProp(
+        QStringLiteral("component.rigidBody3D.angularDamping"),
+        PropertyType::Float,
+        static_cast<double>(
+            impl_->physicsComponent_.settings().rigidBody3DAngularDamping),
+        -78);
+    rigidBody3DAngularDamping->setHardRange(0.0, 1.0);
+    rigidBody3DAngularDamping->setTooltip(
+        QStringLiteral("Angular velocity damping coefficient (0 to 1)"));
+    componentGroup.addProperty(rigidBody3DAngularDamping);
+    auto rigidBody3DGravityFactor = makeProp(
+        QStringLiteral("component.rigidBody3D.gravityFactor"),
+        PropertyType::Float,
+        static_cast<double>(
+            impl_->physicsComponent_.settings().rigidBody3DGravityFactor),
+        -77);
+    rigidBody3DGravityFactor->setHardRange(0.0, 2.0);
+    rigidBody3DGravityFactor->setTooltip(
+        QStringLiteral("Per-body gravity multiplier (0 to 2)"));
+    componentGroup.addProperty(rigidBody3DGravityFactor);
+    auto rigidBody3DCCD = makeProp(
+        QStringLiteral("component.rigidBody3D.ccd"), PropertyType::Boolean,
+        impl_->physicsComponent_.settings()
+            .rigidBody3DContinuousCollisionDetection,
+        -76);
+    rigidBody3DCCD->setTooltip(QStringLiteral(
+        "Use continuous collision detection for fast dynamic bodies"));
+    componentGroup.addProperty(rigidBody3DCCD);
+    auto rigidBody3DCollisionLayer = makeProp(
+        QStringLiteral("component.rigidBody3D.collisionLayer"),
+        PropertyType::Integer,
+        static_cast<int>(impl_->physicsComponent_.settings()
+                             .rigidBody3DCollisionLayer),
+        -75);
+    rigidBody3DCollisionLayer->setHardRange(0, 15);
+    rigidBody3DCollisionLayer->setTooltip(
+        QStringLiteral("Collision category (0 to 15)"));
+    componentGroup.addProperty(rigidBody3DCollisionLayer);
+    auto rigidBody3DCollisionMask = makeProp(
+        QStringLiteral("component.rigidBody3D.collisionMask"),
+        PropertyType::Integer,
+        static_cast<int>(impl_->physicsComponent_.settings()
+                             .rigidBody3DCollisionMask),
+        -74);
+    rigidBody3DCollisionMask->setHardRange(0, 65535);
+    rigidBody3DCollisionMask->setTooltip(
+        QStringLiteral("16-bit collision category mask"));
+    componentGroup.addProperty(rigidBody3DCollisionMask);
+    componentGroup.addProperty(makeProp(
+        QStringLiteral("component.rigidBody3D.sensor"),
+        PropertyType::Boolean,
+        impl_->physicsComponent_.settings().rigidBody3DSensor,
+        -73));
+  }
   groups.push_back(std::move(componentGroup));
 
   PropertyGroup fluidGroup(QStringLiteral("Fluid"));

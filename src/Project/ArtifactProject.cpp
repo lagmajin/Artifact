@@ -15,6 +15,7 @@ module;
 #include <QVector>
 #include <QDir>
 #include <QSet>
+#include <QStringList>
 #include <QtTest/QtTest>
 module Artifact.Project;
 
@@ -38,6 +39,8 @@ import Artifact.Composition.InitParams;
 import Artifact.Layer.InitParams;
 import Artifact.Layer.Result;
 import Artifact.Layer.Matte;
+import Artifact.Layer.Clone;
+import Artifact.Layer.Light;
 import AssetType;
 import Memory.SharedPtr;
 
@@ -1816,6 +1819,17 @@ void ArtifactProject::setExtensionData(const QJsonObject& data)
     }
     if (result.success && result.layer) {
       copyArtifactLayerProperties(layerToDuplicate, result.layer, baseName + QStringLiteral(" Copy"));
+      // Same-composition duplicate: referenced layer ids stay valid, so copy the
+      // dedicated matte/clone state as-is (property-group copy omits both).
+      auto duplicatedMattes = layerToDuplicate->matteReferences();
+      if (!duplicatedMattes.empty()) {
+        result.layer->setMatteReferences(duplicatedMattes);
+      }
+      if (auto* sourceClone = dynamic_cast<ArtifactCloneLayer*>(layerToDuplicate.get())) {
+        if (auto* destinationClone = dynamic_cast<ArtifactCloneLayer*>(result.layer.get())) {
+          destinationClone->setCloneSettings(sourceClone->cloneSettings());
+        }
+      }
       setDirty(true);
     }
     return result;
@@ -1869,6 +1883,7 @@ void ArtifactProject::setExtensionData(const QJsonObject& data)
       int sourceStackIndex = -1;
       int destinationStackIndex = -1;
       ArtifactAbstractLayerPtr layer;
+      ArtifactAbstractLayerPtr sourceLayer;
       LayerID sourceParentId;
     };
     QVector<LayerCopyMapping> layerCopyMappings;
@@ -1903,7 +1918,7 @@ void ArtifactProject::setExtensionData(const QJsonObject& data)
         layerCopyMappings.append(LayerCopyMapping{
             sourceLayer->id(), layerCreate.layer->id(),
             layerCreate.layer->layerName(), sourceStackIndex, copiedCount,
-            layerCreate.layer, sourceLayer->parentLayerId()});
+            layerCreate.layer, sourceLayer, sourceLayer->parentLayerId()});
         ++copiedCount;
       }
       ++sourceStackIndex;
@@ -1953,6 +1968,57 @@ void ArtifactProject::setExtensionData(const QJsonObject& data)
       duplicatedTransitions.append(std::move(transition));
     }
     newCompPtr->setTimelineTransitions(duplicatedTransitions);
+
+    for (const auto& mapping : layerCopyMappings) {
+      if (!mapping.sourceLayer || !mapping.layer) {
+        continue;
+      }
+
+      auto matteReferences = mapping.sourceLayer->matteReferences();
+      if (!matteReferences.empty()) {
+        for (auto& matteReference : matteReferences) {
+          if (const auto* target = copiedLayerForId(matteReference.sourceLayerId)) {
+            matteReference.sourceLayerId = target->destinationId;
+          }
+        }
+        mapping.layer->setMatteReferences(matteReferences);
+      }
+
+      if (auto* sourceClone = dynamic_cast<ArtifactCloneLayer*>(mapping.sourceLayer.get())) {
+        auto cloneSettings = sourceClone->cloneSettings();
+        if (const auto* target = copiedLayerForId(cloneSettings.sourceLayerId)) {
+          cloneSettings.sourceLayerId = target->destinationId;
+        }
+        if (auto* destinationClone = dynamic_cast<ArtifactCloneLayer*>(mapping.layer.get())) {
+          destinationClone->setCloneSettings(cloneSettings);
+        }
+      }
+
+      if (auto* sourceLight = dynamic_cast<ArtifactLightLayer*>(mapping.sourceLayer.get())) {
+        if (auto* destinationLight = dynamic_cast<ArtifactLightLayer*>(mapping.layer.get())) {
+          const auto remapLightIdText = [&](const QString& text) {
+            if (text.isEmpty()) {
+              return text;
+            }
+            QStringList idTokens = text.split(QLatin1Char(','));
+            for (auto& idToken : idTokens) {
+              const QString trimmedId = idToken.trimmed();
+              if (trimmedId.isEmpty()) {
+                continue;
+              }
+              if (const auto* target = copiedLayerForId(LayerID(trimmedId))) {
+                idToken = target->destinationId.toString();
+              }
+            }
+            return idTokens.join(QLatin1Char(','));
+          };
+          destinationLight->setLinkedLayerIdsText(
+              remapLightIdText(sourceLight->linkedLayerIdsText()));
+          destinationLight->setExcludedLayerIdsText(
+              remapLightIdText(sourceLight->excludedLayerIdsText()));
+        }
+      }
+    }
 
     result.success = true;
     result.id = newCompResult.id;

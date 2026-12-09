@@ -57,6 +57,24 @@ export namespace Artifact
   // (non-time-remap path). Fades stay relative to the clip edges.
   void setReversed(bool reversed);
   bool isReversed() const;
+  // Repeat the trimmed window while this layer is active on the timeline
+  // (non-time-remap path). Fades apply once per pass.
+  void setLoopEnabled(bool enabled);
+  bool isLoopEnabled() const;
+  // Equal-power crossfade duration at the loop boundary (seconds of
+  // source time). 0 disables blending (hard loop).
+  void setLoopCrossfadeSeconds(float seconds);
+  float loopCrossfadeSeconds() const;
+  // Pitch-preserving time stretch for the playback rate (non-time-remap
+  // path). When enabled, the trimmed window is stretched with the Core
+  // OLA processor instead of resampling, so pitch follows the source.
+  void setPreservePitch(bool preserve);
+  bool isPreservePitch() const;
+  // Pitch shift in semitones, applied after stretch by resampling the
+  // stretched buffer (duration preserved, pitch changes). 0 = no shift.
+  // Range clamped to [-24, 24].
+  void setPitchShiftSemitones(float semitones);
+  float pitchShiftSemitones() const;
   // Non-destructive source-sample repair ranges. Ranges are normalized and
   // merged on insertion, then persisted with the layer JSON.
   void addDeClickRange(qint64 startSample, qint64 endSample);

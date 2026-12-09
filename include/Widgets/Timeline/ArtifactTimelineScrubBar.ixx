@@ -12,8 +12,6 @@ export module Artifact.Timeline.ScrubBar;
 
 import Frame.Position;
 
-W_REGISTER_ARGTYPE(ArtifactCore::FramePosition)
-
 export namespace Artifact
 {
  using namespace ArtifactCore;

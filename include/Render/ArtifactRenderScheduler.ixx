@@ -23,7 +23,6 @@ export module Artifact.Render.Scheduler;
 import Frame.Position;
 import Frame.Range;
 
-W_REGISTER_ARGTYPE(ArtifactCore::FramePosition)
 W_REGISTER_ARGTYPE(ArtifactCore::FrameRange)
 
 export namespace Artifact {

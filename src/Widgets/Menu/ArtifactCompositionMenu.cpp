@@ -2,6 +2,7 @@ module;
 #include <utility>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <QColor>
 #include <QChar>
 #include <QMenu>
@@ -746,6 +747,8 @@ void ArtifactCompositionMenu::Impl::showSettings()
  const ResponsiveLayoutSet initialResponsiveLayout = current->responsiveLayout();
  const FrameRate initialFrameRate = current->frameRate();
  const FrameRange initialFrameRange = current->frameRange();
+ const std::int64_t initialPhysics2DSimulationStartFrame =
+     current->physics2DSimulationStartFrame();
  const FloatColor initialBackground = current->backgroundColor();
  auto* sizeLabel = new QLabel(QStringLiteral("Size"), &dialog);
  contentLayout->addWidget(sizeLabel);
@@ -902,6 +905,17 @@ void ArtifactCompositionMenu::Impl::showSettings()
  rangeLayout->addWidget(new QLabel(QStringLiteral("End"), &dialog));
  rangeLayout->addWidget(endSpin);
  contentLayout->addLayout(rangeLayout);
+
+ auto* physicsStartLabel = new QLabel(
+  QStringLiteral("2D Physics Simulation Start Frame"), &dialog);
+ auto* physicsStartSpin = new QSpinBox(&dialog);
+ physicsStartSpin->setRange(-1000000, 1000000);
+ physicsStartSpin->setValue(static_cast<int>(
+  current->physics2DSimulationStartFrame()));
+ physicsStartSpin->setToolTip(QStringLiteral(
+  "Frames before this point use authored transforms; 2D rigid-body simulation starts here. Moving the start behind the playhead resets the preview to this frame."));
+ contentLayout->addWidget(physicsStartLabel);
+ contentLayout->addWidget(physicsStartSpin);
 
  const QColor originalBackgroundColor = QColor::fromRgbF(current->backgroundColor().r(),
                                                          current->backgroundColor().g(),
@@ -1300,8 +1314,17 @@ void ArtifactCompositionMenu::Impl::showSettings()
 	  }
 	  // --- end remap wizard ---
 
+	  const FrameRange requestedFrameRange(
+	      FramePosition(startFrame), FramePosition(endFrame));
+	  const FrameRange normalizedRequestedFrameRange =
+	      requestedFrameRange.normalized();
+	  const std::int64_t requestedPhysicsStartFrame = std::clamp(
+	      static_cast<std::int64_t>(physicsStartSpin->value()),
+	      normalizedRequestedFrameRange.start().framePosition(),
+	      normalizedRequestedFrameRange.end().framePosition());
 	  current->setFrameRate(FrameRate(static_cast<float>(fpsSpin->value())));
   current->setFrameRange(FrameRange(FramePosition(startFrame), FramePosition(endFrame)));
+  current->setPhysics2DSimulationStartFrame(requestedPhysicsStartFrame);
   current->setBackGroundColor(FloatColor(backgroundColor.redF(),
                                          backgroundColor.greenF(),
                                          backgroundColor.blueF(),
@@ -1320,10 +1343,14 @@ void ArtifactCompositionMenu::Impl::showSettings()
   if (current->frameRate() != FrameRate(static_cast<float>(fpsSpin->value())) ||
       current->frameRange() != FrameRange(FramePosition(startFrame),
                                           FramePosition(endFrame)) ||
+      current->physics2DSimulationStartFrame() !=
+          requestedPhysicsStartFrame ||
       !sameBackground(appliedBackground, requestedBackground)) {
    current->setResponsiveLayout(initialResponsiveLayout);
    current->setFrameRate(initialFrameRate);
    current->setFrameRange(initialFrameRange);
+   current->setPhysics2DSimulationStartFrame(
+       initialPhysics2DSimulationStartFrame);
    current->setBackGroundColor(initialBackground);
    QMessageBox::warning(
     &dialog, QStringLiteral("Composition Settings"),

@@ -71,6 +71,19 @@ void drawShapeVertexOverlay(ArtifactIRenderer *renderer,
                             const ArtifactAbstractLayerPtr &layer,
                             const ShapeVertexOverlayState &state);
 
+// Joint anchor handles for the selected layer: owner anchor on the owner
+// layer and target anchor on the resolved target layer (nullptr = owner
+// only). Anchor offsets are read from the owner's component.joint.* state.
+struct JointAnchorOverlayState {
+  int hovered = 0;   // 0 = none, 1 = owner, 2 = target
+  int dragging = 0;  // same encoding
+};
+
+void drawJointAnchorOverlay(ArtifactIRenderer *renderer,
+                            const ArtifactAbstractLayerPtr &ownerLayer,
+                            const ArtifactAbstractLayerPtr &targetLayer,
+                            const JointAnchorOverlayState &state);
+
 enum class SelectionFrameHandle : int {
   None,
   TopLeft,

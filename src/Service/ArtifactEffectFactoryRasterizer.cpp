@@ -10,6 +10,7 @@ import Artifact.Effect.Rasterizer.Sharpen;
 import Artifact.Effect.Rasterizer.FindEdges;
 import Artifact.Effect.Rasterizer.RadialBlur;
 import Artifact.Effect.Rasterizer.AddNoise;
+import NoiseEffect;
 import Artifact.Effect.Rasterizer.RadialShadow;
 import Artifact.Effect.Rasterizer.OpticsCompensation;
 import Artifact.Effect.Rasterizer.Mosaic;
@@ -46,6 +47,12 @@ std::unique_ptr<ArtifactAbstractEffect> createRasterizer(const QString& effectId
    auto effect = std::make_unique<AddNoiseEffect>();
    effect->setEffectID(UniString::fromQString(effectId));
    effect->setDisplayName(QStringLiteral("Add Noise"));
+   return effect;
+  }
+  if (effectId == QStringLiteral("noise")) {
+   auto effect = std::make_unique<NoiseEffect>();
+   effect->setEffectID(UniString::fromQString(effectId));
+   effect->setDisplayName(QStringLiteral("Noise"));
    return effect;
   }
   if (effectId == QStringLiteral("radial_shadow")) {

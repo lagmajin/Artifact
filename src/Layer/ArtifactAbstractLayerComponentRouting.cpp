@@ -167,6 +167,20 @@ bool ArtifactAbstractLayer::setComponentDescriptorPropertyValue(
         descriptor.settings[QStringLiteral("radius")] = 160.0;
         descriptor.settings[QStringLiteral("startAngle")] = 0.0;
         descriptor.settings[QStringLiteral("endAngle")] = 360.0;
+      } else if (requestedType == QStringLiteral("object")) {
+        descriptor.typeId = QStringLiteral("artifact.generator.cloner.object");
+        descriptor.settings[QStringLiteral("sourceLayerId")] = QString();
+        descriptor.settings[QStringLiteral("sourceKind")] = 0;
+        descriptor.settings[QStringLiteral("stride")] = 1;
+        descriptor.settings[QStringLiteral("alignToTangent")] = false;
+        descriptor.settings[QStringLiteral("opacityDecay")] = 0.0;
+      } else if (requestedType == QStringLiteral("scatter")) {
+        descriptor.typeId = QStringLiteral("artifact.generator.cloner.scatter");
+        descriptor.settings[QStringLiteral("sourceLayerId")] = QString();
+        descriptor.settings[QStringLiteral("sourceKind")] = 2;
+        descriptor.settings[QStringLiteral("count")] = 128;
+        descriptor.settings[QStringLiteral("seed")] = 1;
+        descriptor.settings[QStringLiteral("opacityDecay")] = 0.0;
       } else {
         descriptor.typeId = requestedType == QStringLiteral("matrix")
             ? QStringLiteral("artifact.generator.cloner.matrix")
@@ -327,6 +341,24 @@ bool ArtifactAbstractLayer::setComponentDescriptorPropertyValue(
             field == QStringLiteral("depth") ||
             field == QStringLiteral("radialCount")) {
           return setSetting(field, std::max(1, value.toInt()));
+        }
+        if (field == QStringLiteral("sourceLayerId")) {
+          return setSetting(field, value.toString());
+        }
+        if (field == QStringLiteral("sourceKind")) {
+          return setSetting(field, std::clamp(value.toInt(), 0, 2));
+        }
+        if (field == QStringLiteral("stride")) {
+          return setSetting(field, std::max(1, value.toInt()));
+        }
+        if (field == QStringLiteral("count")) {
+          return setSetting(field, std::clamp(value.toInt(), 1, 4096));
+        }
+        if (field == QStringLiteral("seed")) {
+          return setSetting(field, value.toInt());
+        }
+        if (field == QStringLiteral("alignToTangent")) {
+          return setSetting(field, value.toBool());
         }
         if (field == QStringLiteral("spacingX") ||
             field == QStringLiteral("spacingY") ||

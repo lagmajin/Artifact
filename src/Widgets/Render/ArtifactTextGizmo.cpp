@@ -26,6 +26,9 @@ import Color.Float;
 import Script.Expression.Evaluator;
 import Undo.UndoManager;
 import Frame.Rate;
+import Memory.SharedPtr;
+import Time.Rational;
+import Math.Interpolation.Types;
 
 namespace Artifact {
 

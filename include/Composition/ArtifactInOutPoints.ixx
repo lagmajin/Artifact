@@ -17,8 +17,6 @@ import Serialization.ISerializable;
 import Frame.Range;
 import Utils.Optional;
 
-W_REGISTER_ARGTYPE(ArtifactCore::FramePosition)
-
 export namespace Artifact {
 
 using namespace ArtifactCore;

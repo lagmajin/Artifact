@@ -869,6 +869,12 @@ void CompositionRenderController::handleMouseMove(
     notifyViewportInteractionActivity();
     return;
   }
+  // Joint anchor drag owns its session.
+  if (impl_->jointAnchorDragMode_ != 0) {
+    updateJointAnchorDrag(screenPhysicalPoint(viewportPos));
+    notifyViewportInteractionActivity();
+    return;
+  }
   // F5: operator handle drag owns its session.
   if (impl_->shapeOpDragOp_ >= 0) {
     updateShapeOperatorDrag(screenPhysicalPoint(viewportPos));
@@ -884,6 +890,7 @@ void CompositionRenderController::handleMouseMove(
   // Read-only; drag ownership and mask/pen paths are untouched.
   if (!impl_->isDraggingLineEndpoint_ && activeTool != ToolType::Pen) {
     updateShapePathHover(screenPhysicalPoint(viewportPos));
+    updateJointAnchorHover(screenPhysicalPoint(viewportPos));
   }  if (impl_->isDraggingCameraPoi_) {
     if (impl_->renderer_) {
       const WorldRay poiRay = createPickingRay(

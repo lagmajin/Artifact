@@ -1,4 +1,6 @@
 module;
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <utility>
 #include <QJsonObject>
@@ -18,11 +20,18 @@ export namespace Artifact {
         RigidBody3D = 6,
     };
 
+    enum class Physics3DBodyMode : std::uint8_t {
+        Dynamic = 0,
+        Static = 1,
+        Kinematic = 2,
+    };
+
     // Authoring-time contract shared by all layer-owned simulation kinds.
     // Solver-specific controls remain on their owning component; these fields
     // define when and how a solver participates in the composition timeline.
     struct PhysicsAuthoringSettings {
         PhysicsSolverKind solverKind = PhysicsSolverKind::Disabled;
+        Physics3DBodyMode rigidBody3DMode = Physics3DBodyMode::Dynamic;
         std::int64_t startFrame = 0;
         float fixedTimeStep = 1.0f / 60.0f;
         int maxSubsteps = 8;
@@ -33,6 +42,7 @@ export namespace Artifact {
         QJsonObject toJson() const {
             QJsonObject obj;
             obj["solverKind"] = static_cast<int>(solverKind);
+            obj["rigidBody3DMode"] = static_cast<int>(rigidBody3DMode);
             obj["startFrame"] = static_cast<qint64>(startFrame);
             obj["fixedTimeStep"] = static_cast<double>(fixedTimeStep);
             obj["maxSubsteps"] = maxSubsteps;
@@ -47,6 +57,12 @@ export namespace Artifact {
                 obj.value("solverKind").toInt(static_cast<int>(solverKind)),
                 static_cast<int>(PhysicsSolverKind::Disabled),
                 static_cast<int>(PhysicsSolverKind::RigidBody3D)));
+            rigidBody3DMode = static_cast<Physics3DBodyMode>(
+                ArtifactCore::artifactClamp(
+                    obj.value("rigidBody3DMode")
+                        .toInt(static_cast<int>(rigidBody3DMode)),
+                    static_cast<int>(Physics3DBodyMode::Dynamic),
+                    static_cast<int>(Physics3DBodyMode::Kinematic)));
             startFrame = obj.value("startFrame").toInteger(startFrame);
             fixedTimeStep = static_cast<float>(ArtifactCore::artifactClamp(
                 obj.value("fixedTimeStep").toDouble(fixedTimeStep),
@@ -82,6 +98,16 @@ export namespace Artifact {
         bool collisionEnabled = false;
         float floorY = 1080.0f;
         float restitution = 0.25f;
+        float rigidBody3DFriction = 0.7f;
+        float rigidBody3DRestitution = 0.0f;
+        float rigidBody3DDensity = 1.0f;
+        float rigidBody3DLinearDamping = 0.0f;
+        float rigidBody3DAngularDamping = 0.02f;
+        float rigidBody3DGravityFactor = 1.0f;
+        bool rigidBody3DContinuousCollisionDetection = false;
+        std::uint8_t rigidBody3DCollisionLayer = 0;
+        std::uint16_t rigidBody3DCollisionMask = 0xFFFF;
+        bool rigidBody3DSensor = false;
         
         // Wiggle (Self-driven motion)
         float wiggleFreq = 0.0f; // Hz
@@ -107,6 +133,25 @@ export namespace Artifact {
             obj["collisionEnabled"] = collisionEnabled;
             obj["floorY"] = static_cast<double>(floorY);
             obj["restitution"] = static_cast<double>(restitution);
+            obj["rigidBody3DFriction"] =
+                static_cast<double>(rigidBody3DFriction);
+            obj["rigidBody3DRestitution"] =
+                static_cast<double>(rigidBody3DRestitution);
+            obj["rigidBody3DDensity"] =
+                static_cast<double>(rigidBody3DDensity);
+            obj["rigidBody3DLinearDamping"] =
+                static_cast<double>(rigidBody3DLinearDamping);
+            obj["rigidBody3DAngularDamping"] =
+                static_cast<double>(rigidBody3DAngularDamping);
+            obj["rigidBody3DGravityFactor"] =
+                static_cast<double>(rigidBody3DGravityFactor);
+            obj["rigidBody3DContinuousCollisionDetection"] =
+                rigidBody3DContinuousCollisionDetection;
+            obj["rigidBody3DCollisionLayer"] =
+                static_cast<int>(rigidBody3DCollisionLayer);
+            obj["rigidBody3DCollisionMask"] =
+                static_cast<int>(rigidBody3DCollisionMask);
+            obj["rigidBody3DSensor"] = rigidBody3DSensor;
             obj["wiggleFreq"] = static_cast<double>(wiggleFreq);
             obj["wiggleAmp"] = static_cast<double>(wiggleAmp);
             return obj;
@@ -134,6 +179,59 @@ export namespace Artifact {
             floorY = static_cast<float>(obj["floorY"].toDouble(1080.0));
             restitution = static_cast<float>(
                 obj["restitution"].toDouble(0.25));
+            double rigidBody3DFrictionValue =
+                obj.value("rigidBody3DFriction").toDouble(0.7);
+            if (!std::isfinite(rigidBody3DFrictionValue)) {
+                rigidBody3DFrictionValue = 0.7;
+            }
+            rigidBody3DFriction = static_cast<float>(
+                std::clamp(rigidBody3DFrictionValue, 0.0, 1.0));
+            double rigidBody3DRestitutionValue =
+                obj.value("rigidBody3DRestitution").toDouble(0.0);
+            if (!std::isfinite(rigidBody3DRestitutionValue)) {
+                rigidBody3DRestitutionValue = 0.0;
+            }
+            rigidBody3DRestitution = static_cast<float>(
+                std::clamp(rigidBody3DRestitutionValue, 0.0, 1.0));
+            double rigidBody3DDensityValue =
+                obj.value("rigidBody3DDensity").toDouble(1.0);
+            if (!std::isfinite(rigidBody3DDensityValue)) {
+                rigidBody3DDensityValue = 1.0;
+            }
+            rigidBody3DDensity = static_cast<float>(
+                std::clamp(rigidBody3DDensityValue, 1.0, 10000.0));
+            double rigidBody3DLinearDampingValue =
+                obj.value("rigidBody3DLinearDamping").toDouble(0.0);
+            if (!std::isfinite(rigidBody3DLinearDampingValue)) {
+                rigidBody3DLinearDampingValue = 0.0;
+            }
+            rigidBody3DLinearDamping = static_cast<float>(
+                std::clamp(rigidBody3DLinearDampingValue, 0.0, 1.0));
+            double rigidBody3DAngularDampingValue =
+                obj.value("rigidBody3DAngularDamping").toDouble(0.02);
+            if (!std::isfinite(rigidBody3DAngularDampingValue)) {
+                rigidBody3DAngularDampingValue = 0.02;
+            }
+            rigidBody3DAngularDamping = static_cast<float>(
+                std::clamp(rigidBody3DAngularDampingValue, 0.0, 1.0));
+            double rigidBody3DGravityFactorValue =
+                obj.value("rigidBody3DGravityFactor").toDouble(1.0);
+            if (!std::isfinite(rigidBody3DGravityFactorValue)) {
+                rigidBody3DGravityFactorValue = 1.0;
+            }
+            rigidBody3DGravityFactor = static_cast<float>(
+                std::clamp(rigidBody3DGravityFactorValue, 0.0, 2.0));
+            rigidBody3DContinuousCollisionDetection =
+                obj.value("rigidBody3DContinuousCollisionDetection")
+                    .toBool(false);
+            rigidBody3DCollisionLayer = static_cast<std::uint8_t>(
+                std::clamp(obj.value("rigidBody3DCollisionLayer").toInt(0),
+                           0, 15));
+            rigidBody3DCollisionMask = static_cast<std::uint16_t>(
+                std::clamp(obj.value("rigidBody3DCollisionMask")
+                               .toInt(0xFFFF),
+                           0, 0xFFFF));
+            rigidBody3DSensor = obj.value("rigidBody3DSensor").toBool(false);
             wiggleFreq = static_cast<float>(obj["wiggleFreq"].toDouble(0.0));
             wiggleAmp = static_cast<float>(obj["wiggleAmp"].toDouble(0.0));
         }

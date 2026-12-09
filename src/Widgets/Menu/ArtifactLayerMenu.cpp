@@ -76,6 +76,7 @@ import Artifact.Layer.Audio;
 import Artifact.Layer.Camera;
 import Math.Vec;
 import Artifact.Layer.Light;
+import Artifact.Layers.Model3D;
 import Artifact.Layer.Particle;
 import Artifact.Layer.Paint;
 import Artifact.Layer.FormParticle;
@@ -852,6 +853,7 @@ public:
     QAction* createGaussianSplatAction = nullptr;
     QAction* createModel3DAction = nullptr;
     QAction* createPlane3DAction = nullptr;
+    QAction* exportModel3DUsdAction = nullptr;
     QAction* createBox3DAction = nullptr;
     QAction* createSphere3DAction = nullptr;
     QAction* createCylinder3DAction = nullptr;
@@ -999,6 +1001,7 @@ public:
     void handleCreateGaussianSplat();
     void handleCreateModel3D();
     void handleCreatePlane3D();
+    void handleExportModel3DUsd();
     void handleCreateBox3D();
     void handleCreateSphere3D();
     void handleCreateCylinder3D();
@@ -1175,6 +1178,8 @@ ArtifactLayerMenu::Impl::Impl(ArtifactLayerMenu* menu) : menu_(menu)
     createPlane3DAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.new_3d_plane"), QStringLiteral("3D平面レイヤー(&P)")), createMenu);
     createPlane3DAction->setIcon(QIcon(resolveIconPath("Studio/layermenu_shape_square.svg")));
     createPlane3DAction->setToolTip(QStringLiteral("Create a fixed plane as a 3D layer"));
+    exportModel3DUsdAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.export_3d_model_usd"), QStringLiteral("USDを書き出し(&U)...")), createMenu);
+    exportModel3DUsdAction->setToolTip(QStringLiteral("Write the source USD composition of the selected 3D layer"));
     createBox3DAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.new_3d_box"), QStringLiteral("3D Boxレイヤー(&B)")), createMenu);
     createBox3DAction->setIcon(QIcon(resolveIconPath("Studio/layermenu_model3d.svg")));
     createBox3DAction->setToolTip(QStringLiteral("Create a fixed box as a 3D layer"));
@@ -1348,6 +1353,7 @@ ArtifactLayerMenu::Impl::Impl(ArtifactLayerMenu* menu) : menu_(menu)
     create3DMenu->setAccessibleName(QStringLiteral("New 3D Layer"));
     create3DMenu->setAccessibleDescription(QStringLiteral("Create a 3D model or primitive layer"));
     create3DMenu->addAction(createModel3DAction);
+    create3DMenu->addAction(exportModel3DUsdAction);
     create3DMenu->addSeparator();
     create3DMenu->addAction(createPlane3DAction);
     create3DMenu->addAction(createBox3DAction);
@@ -1749,6 +1755,7 @@ ArtifactLayerMenu::Impl::Impl(ArtifactLayerMenu* menu) : menu_(menu)
         if (action == createSvgAction) { handleCreateSvg(); return; }
         if (action == createGaussianSplatAction) { handleCreateGaussianSplat(); return; }
         if (action == createModel3DAction) { handleCreateModel3D(); return; }
+        if (action == exportModel3DUsdAction) { handleExportModel3DUsd(); return; }
         if (action == createPlane3DAction) { handleCreatePlane3D(); return; }
         if (action == createBox3DAction) { handleCreateBox3D(); return; }
         if (action == createSphere3DAction) { handleCreateSphere3D(); return; }
@@ -2219,6 +2226,7 @@ void ArtifactLayerMenu::Impl::refreshEnabledState()
     createSvgAction->setEnabled(hasProject);
     createGaussianSplatAction->setEnabled(hasProject);
     createModel3DAction->setEnabled(hasProject);
+    exportModel3DUsdAction->setEnabled(hasLayer);
     createPlane3DAction->setEnabled(hasProject);
     createBox3DAction->setEnabled(hasProject);
     createSphere3DAction->setEnabled(hasProject);
@@ -3313,6 +3321,52 @@ void ArtifactLayerMenu::Impl::handleCreateModel3D()
     service->addLayerToCurrentComposition(params, true, placeAtCurrentFrameRequested());
     createImportedSceneLayers(service, importedPaths.first());
     });
+}
+
+void ArtifactLayerMenu::Impl::handleExportModel3DUsd()
+{
+    auto* app = ArtifactApplicationManager::instance();
+    auto* selectionManager = app ? app->layerSelectionManager() : nullptr;
+    const auto modelLayer = selectionManager
+        ? ArtifactCore::dynamicPointerCast<Artifact3DLayer>(
+              selectionManager->currentLayer())
+        : nullptr;
+    if (!modelLayer || !modelLayer->hasExportableUsdSource()) {
+        QMessageBox::information(
+            menu_ ? menu_->window() : nullptr, QStringLiteral("USD Export"),
+            TranslationManager::instance().tr(
+                QStringLiteral("dialog.layer.usd_export_requires_usd_layer"),
+                QStringLiteral("選択中のレイヤーは USD ファイル由来ではありません。")));
+        return;
+    }
+
+    const QString sourcePath = modelLayer->sourcePath();
+    const QString suggestedName =
+        QFileInfo(sourcePath).completeBaseName() + QStringLiteral(".usdz");
+    const QString filePath = QFileDialog::getSaveFileName(
+        menu_ ? menu_->window() : nullptr,
+        TranslationManager::instance().tr(
+            QStringLiteral("dialog.layer.usd_export_title"),
+            QStringLiteral("USDを書き出し")),
+        QFileInfo(sourcePath).absolutePath() + QLatin1Char('/') + suggestedName,
+        QStringLiteral("USD (*.usdc *.usda *.usdz);;All Files (*.*)"));
+    if (filePath.isEmpty()) {
+        return;
+    }
+    QString resolvedPath = filePath;
+    const QString suffix = QFileInfo(resolvedPath).suffix().toLower();
+    if (suffix != QStringLiteral("usdc") && suffix != QStringLiteral("usda") &&
+        suffix != QStringLiteral("usdz")) {
+        resolvedPath += QStringLiteral(".usdc");
+    }
+
+    if (!modelLayer->exportSourceUsd(resolvedPath)) {
+        QMessageBox::warning(
+            menu_ ? menu_->window() : nullptr, QStringLiteral("USD Export"),
+            TranslationManager::instance().tr(
+                QStringLiteral("dialog.layer.usd_export_failed"),
+                QStringLiteral("USD を書き出せませんでした。")));
+    }
 }
 
 void ArtifactLayerMenu::Impl::handleCreatePlane3D()

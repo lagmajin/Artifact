@@ -51,6 +51,7 @@ import Artifact.Animation.LayerEffectEnvelope;
 import Artifact.Mask.LayerMask;
 import Artifact.Layer.Matte;
 import Artifact.Layer.Component.System;
+import Artifact.Layer.Physics;
 import Artifact.Layer.Modifier;
 import Container.NamedVector;
 import Container.Debug;
@@ -526,6 +527,17 @@ public:
    ClothDeformationMesh3D cloth3DDeformationMesh() const;
    bool hasRigidBodyPhysics() const;
    bool hasRigidBody3DPhysics() const;
+  Physics3DBodyMode rigidBody3DMode() const;
+  float rigidBody3DFriction() const;
+  float rigidBody3DRestitution() const;
+  float rigidBody3DDensity() const;
+  float rigidBody3DLinearDamping() const;
+  float rigidBody3DAngularDamping() const;
+  float rigidBody3DGravityFactor() const;
+  bool rigidBody3DContinuousCollisionDetection() const;
+  std::uint8_t rigidBody3DCollisionLayer() const;
+  std::uint16_t rigidBody3DCollisionMask() const;
+  bool rigidBody3DSensor() const;
   bool hasFluidSmokeComponent() const;
   void resetFluidSmokeSimulation();
   void advanceFluidSmokeSimulation(std::int64_t frame,
@@ -556,6 +568,24 @@ public:
       ArtifactCore::NamedVector<QPointF>& output) const;
   ArtifactCore::Collider2DEditState collision2DEditState() const;
   bool setCollision2DEditState(const ArtifactCore::Collider2DEditState& state);
+  // Joint component read accessors. Anchor offsets are stored on the owner
+  // layer relative to localBounds().center(); writes go through
+  // setLayerPropertyValue("component.joint.*") routed setters.
+  bool jointComponentEnabled() const;
+  int jointComponentType() const;
+  QPointF jointOwnerAnchorOffset() const;
+  QPointF jointTargetAnchorOffset() const;
+  ArtifactAbstractLayerPtr jointTargetLayer() const;
+  // Placement point source for Object/Scatter cloner generators. Resolves
+  // targetLayerId (empty or self = this layer, id first then unique name)
+  // and appends points plus parallel per-point tangents in composition
+  // space. sourceKind: 0 = outline points, 1 = mask path vertices,
+  // 2 = outline with mask fallback. Returns false when nothing resolves
+  // or no points are collected.
+  bool placementSourcePoints(
+      const QString &targetLayerId, int sourceKind,
+      ArtifactCore::NamedVector<QPointF> &outPoints,
+      ArtifactCore::NamedVector<QPointF> &outTangents) const;
   void enableMaterialPhysics(int preset = 0);
   void disableMaterialPhysics();
   void enableRigidBodyPhysics();

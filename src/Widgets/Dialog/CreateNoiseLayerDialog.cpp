@@ -130,44 +130,40 @@ private:
   std::uint32_t cachedSeed_ = 0;
   bool valid_ = false;
 
-  static std::uint32_t hash(std::uint32_t value)
-  {
-    value ^= value >> 16;
-    value *= 0x7feb352du;
-    value ^= value >> 15;
-    value *= 0x846ca68bu;
-    return value ^ (value >> 16);
-  }
-
   void rebuild(int kind, std::uint32_t seed)
   {
     cachedKind_ = kind;
     cachedSeed_ = seed;
     valid_ = true;
-    for (int y = 0; y < kSide; ++y) {
-      for (int x = 0; x < kSide; ++x) {
-        const int coarseX = x >> 2;
-        const int coarseY = y >> 2;
-        const auto sample = [seed, kind](int sx, int sy) {
-          const std::uint32_t key = seed
-              ^ (static_cast<std::uint32_t>(sx) * 0x9e3779b9u)
-              ^ (static_cast<std::uint32_t>(sy) * 0x85ebca6bu)
-              ^ (static_cast<std::uint32_t>(kind + 1) * 0xc2b2ae35u);
-          return static_cast<int>((hash(key) >> 24) & 0xffu);
-        };
-        int value = sample(coarseX, coarseY);
-        if (kind == static_cast<int>(ArtifactCore::ProceduralTextureGeneratorKind::White)) {
-          value = sample(x, y);
-        } else if (kind == static_cast<int>(ArtifactCore::ProceduralTextureGeneratorKind::Gradient)) {
-          value = (x * 255) / (kSide - 1);
-        } else if (kind == static_cast<int>(ArtifactCore::ProceduralTextureGeneratorKind::Voronoi)) {
-          value = 255 - ArtifactCore::artifactMin(255, ArtifactCore::artifactAbs((x % 12) - 6) * 28 + ArtifactCore::artifactAbs((y % 12) - 6) * 28);
-        } else {
-          const int nextX = sample(coarseX + 1, coarseY);
-          const int nextY = sample(coarseX, coarseY + 1);
-          value = (value * 2 + nextX + nextY) / 4;
-        }
-        pixels_[static_cast<std::size_t>(y * kSide + x)] = static_cast<std::uint8_t>(value);
+    // Drive the real Core generator at preview resolution so the dialog
+    // matches what the created layer will render for this kind/seed.
+    ArtifactCore::ProceduralTextureSettings settings;
+    settings.width = kSide;
+    settings.height = kSide;
+    settings.primary.kind =
+        static_cast<ArtifactCore::ProceduralTextureGeneratorKind>(
+            std::clamp(kind, 0, 6));
+    settings.primary.seed = seed;
+    settings.primary.scale = {8.0f, 8.0f};
+    settings.primary.octaves = 4;
+    settings.outputFormat =
+        ArtifactCore::ProceduralTextureOutputFormat::Float32;
+    const ArtifactCore::ProceduralTextureOutput output =
+        ArtifactCore::ProceduralTextureGenerator::generate(settings);
+    if (output.width == kSide && output.height == kSide &&
+        output.rgba32f.size() >=
+            static_cast<std::size_t>(kSide * kSide * 4)) {
+      for (int i = 0; i < kSide * kSide; ++i) {
+        const float v = output.rgba32f[static_cast<std::size_t>(i * 4)];
+        const float clamped =
+            v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+        pixels_[static_cast<std::size_t>(i)] =
+            static_cast<std::uint8_t>(std::lround(clamped * 255.0f));
+      }
+    } else {
+      // Generator failed (degenerate size): fall back to mid gray.
+      for (auto& pixel : pixels_) {
+        pixel = 128;
       }
     }
   }
@@ -230,6 +226,8 @@ QString generatorKindLabel(ArtifactCore::ProceduralTextureGeneratorKind kind)
     case ArtifactCore::ProceduralTextureGeneratorKind::White:   return QStringLiteral("White");
     case ArtifactCore::ProceduralTextureGeneratorKind::Value:   return QStringLiteral("Value");
     case ArtifactCore::ProceduralTextureGeneratorKind::Gradient:return QStringLiteral("Gradient");
+    case ArtifactCore::ProceduralTextureGeneratorKind::Ridged:  return QStringLiteral("Ridged");
+    case ArtifactCore::ProceduralTextureGeneratorKind::Billow:  return QStringLiteral("Billow");
   }
   return QStringLiteral("Perlin");
 }
@@ -320,7 +318,7 @@ CreateNoiseLayerDialog::CreateNoiseLayerDialog(QWidget* parent)
   form->addRow(QStringLiteral("Name"), impl_->nameEdit);
 
   impl_->kindCombo = new QComboBox(content);
-  for (int i = 0; i <= static_cast<int>(ArtifactCore::ProceduralTextureGeneratorKind::Gradient); ++i) {
+  for (int i = 0; i <= static_cast<int>(ArtifactCore::ProceduralTextureGeneratorKind::Billow); ++i) {
     const auto kind = static_cast<ArtifactCore::ProceduralTextureGeneratorKind>(i);
     impl_->kindCombo->addItem(generatorKindLabel(kind), i);
   }

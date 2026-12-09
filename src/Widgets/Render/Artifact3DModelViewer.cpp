@@ -141,6 +141,10 @@ public:
                 return QStringLiteral("PMD");
             case ArtifactCore::MeshImporter::Backend::Usda:
                 return QStringLiteral("USD ASCII");
+            case ArtifactCore::MeshImporter::Backend::Usdc:
+                return QStringLiteral("OpenUSD (USDC)");
+            case ArtifactCore::MeshImporter::Backend::Usdz:
+                return QStringLiteral("OpenUSD (USDZ)");
             case ArtifactCore::MeshImporter::Backend::None:
             default:
                 return QStringLiteral("none");
@@ -832,6 +836,10 @@ QString Artifact3DModelViewer::backendName() const
             return QStringLiteral("PMD");
         case ArtifactCore::MeshImporter::Backend::Usda:
             return QStringLiteral("USD ASCII");
+        case ArtifactCore::MeshImporter::Backend::Usdc:
+            return QStringLiteral("OpenUSD (USDC)");
+        case ArtifactCore::MeshImporter::Backend::Usdz:
+            return QStringLiteral("OpenUSD (USDZ)");
         case ArtifactCore::MeshImporter::Backend::None:
         default:
             return QStringLiteral("none");

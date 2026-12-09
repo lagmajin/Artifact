@@ -140,9 +140,7 @@ QString tabTextColor(const bool isCurrentTab)
 
 // isCurrentTab  — this tab is the front (visible) tab in its dock area.
 // emphasize      — this tab is also in the active (focused) dock.
-// Tab background uses the theme selection token for the visible tab so the
-// selected document remains legible even when the dock content has the same
-// base background as the tab strip.
+// Reserve the selection tint for the focused dock's current tab.
 void applyTabLabelColors(ads::CDockWidgetTab* tab,
                          const QString& color,
                          const bool emphasize,
@@ -156,8 +154,8 @@ void applyTabLabelColors(ads::CDockWidgetTab* tab,
     const QColor themeBorder = QColor(ArtifactCore::currentDCCTheme().borderColor);
     const auto& theme = ArtifactCore::currentDCCTheme();
     const QColor tabBg = isCurrentTab
-        ? QColor(theme.selectionColor)
-        : QColor(theme.secondaryBackgroundColor);
+        ? QColor(emphasize ? theme.selectionColor : theme.secondaryBackgroundColor)
+        : QColor(theme.backgroundColor);
 
     // Tab frame itself
     tab->setAttribute(Qt::WA_StyledBackground, true);

@@ -794,6 +794,78 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(i.jointComponentEnabled_);
         }}},
+      {QStringLiteral("component.rigidBody3D.enabled"),
+       {PropertyType::Boolean, -84,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.physicsComponent_.authoring().solverKind ==
+                          PhysicsSolverKind::RigidBody3D);
+        }}},
+      {QStringLiteral("component.rigidBody3D.motionType"),
+       {PropertyType::Integer, -83,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<int>(
+              i.physicsComponent_.authoring().rigidBody3DMode));
+        }}},
+      {QStringLiteral("component.rigidBody3D.friction"),
+       {PropertyType::Float, -82,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(
+              i.physicsComponent_.settings().rigidBody3DFriction));
+        }}},
+      {QStringLiteral("component.rigidBody3D.restitution"),
+       {PropertyType::Float, -81,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(
+              i.physicsComponent_.settings().rigidBody3DRestitution));
+        }}},
+      {QStringLiteral("component.rigidBody3D.density"),
+       {PropertyType::Float, -80,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(
+              i.physicsComponent_.settings().rigidBody3DDensity));
+        }}},
+      {QStringLiteral("component.rigidBody3D.linearDamping"),
+       {PropertyType::Float, -79,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(
+              i.physicsComponent_.settings().rigidBody3DLinearDamping));
+        }}},
+      {QStringLiteral("component.rigidBody3D.angularDamping"),
+       {PropertyType::Float, -78,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(
+              i.physicsComponent_.settings().rigidBody3DAngularDamping));
+        }}},
+      {QStringLiteral("component.rigidBody3D.gravityFactor"),
+       {PropertyType::Float, -77,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(
+              i.physicsComponent_.settings().rigidBody3DGravityFactor));
+        }}},
+      {QStringLiteral("component.rigidBody3D.ccd"),
+       {PropertyType::Boolean, -76,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.physicsComponent_.settings()
+                              .rigidBody3DContinuousCollisionDetection);
+        }}},
+      {QStringLiteral("component.rigidBody3D.collisionLayer"),
+       {PropertyType::Integer, -75,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<int>(i.physicsComponent_.settings()
+                                               .rigidBody3DCollisionLayer));
+        }}},
+      {QStringLiteral("component.rigidBody3D.collisionMask"),
+       {PropertyType::Integer, -74,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<int>(i.physicsComponent_.settings()
+                                               .rigidBody3DCollisionMask));
+        }}},
+      {QStringLiteral("component.rigidBody3D.sensor"),
+       {PropertyType::Boolean, -73,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.physicsComponent_.settings()
+                              .rigidBody3DSensor);
+        }}},
       {QStringLiteral("component.joint.type"),
        {PropertyType::Integer, 0,
         [](const ArtifactAbstractLayerImpl& i) { return QVariant(i.jointType_); }}},

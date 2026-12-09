@@ -836,6 +836,21 @@ inline LayerComponentDescriptor makeCollisionComponentDescriptor(bool enabled) {
     };
 }
 
+inline LayerComponentDescriptor makeRigidBody3DComponentDescriptor(
+    bool enabled) {
+    return {
+        QStringLiteral("builtin.rigid-body-3d"),
+        QStringLiteral("artifact.component.rigid-body-3d"),
+        1,
+        enabled,
+        LayerComponentPhase::Dynamics,
+        LayerComponentScope::Composition,
+        505,
+        {},
+        {},
+    };
+}
+
 inline LayerComponentDescriptor makeJointComponentDescriptor(bool enabled) {
     return {
         QStringLiteral("builtin.joint"),

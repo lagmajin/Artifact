@@ -2351,6 +2351,7 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     dialog.setAudioBitrateKbps(impl_->service->jobAudioBitrateKbpsAt(index));
     dialog.setAudioChannelMode(impl_->service->jobAudioChannelModeAt(index));
     dialog.setAudioSampleRate(impl_->service->jobAudioSampleRateAt(index));
+    dialog.setAudioSourcePath(impl_->service->jobAudioSourcePathAt(index));
     const auto preflight = impl_->service->preflightRenderQueueAt(index);
     dialog.setPreflightSummary(ArtifactRenderQueueService::formatPreflightSummary(preflight));
     dialog.setPreflightDetails(ArtifactRenderQueueService::formatPreflightDetails(preflight));
@@ -2388,6 +2389,7 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
       impl_->service->setJobAudioBitrateKbpsAt(index, dialog.audioBitrateKbps());
       impl_->service->setJobAudioChannelModeAt(index, dialog.audioChannelMode());
       impl_->service->setJobAudioSampleRateAt(index, dialog.audioSampleRate());
+      impl_->service->setJobAudioSourcePathAt(index, dialog.audioSourcePath());
       impl_->syncJobsFromService();
       impl_->syncDetailEditorsFromJob(index);
     }

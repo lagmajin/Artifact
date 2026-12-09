@@ -387,6 +387,9 @@ struct CompositionTimelineTransitionDrawStep {
   // value with composition id and frame number in their key.
   uint64_t revision() const noexcept;
 
+  // Advance the composition revision after an attached layer mutation.
+  // Simulation history validates against this revision when it is next used.
+  void noteLayerChanged();
   void changed();
   void compositionNoteChanged(const QString& note);
   FramePosition framePosition() const;
@@ -408,6 +411,8 @@ struct CompositionTimelineTransitionDrawStep {
   void setLooping(bool loop);
   FrameRange frameRange() const;
   void setFrameRange(const FrameRange& range);
+  std::int64_t physics2DSimulationStartFrame() const;
+  void setPhysics2DSimulationStartFrame(std::int64_t frame);
    CompositionLocalFog localFog() const;
    void setLocalFog(const CompositionLocalFog& fog);
   FrameRange workAreaRange() const;
@@ -514,6 +519,10 @@ struct CompositionTimelineTransitionDrawStep {
   void resetLayerComponentSimulation();
   bool hasAuthoritativeLayerComponentSimulation() const;
   bool usesLayerComponentSimulation() const;
+  bool usesRigidBodySimulation() const;
+  bool hasCompleteRigidBody2DBake(std::int64_t firstFrame,
+                                  std::int64_t lastFrame) const;
+  bool restoreRigidBody2DBakeFrame(std::int64_t frame);
   QJsonObject exportLayerComponentSimulationBake() const;
   bool importLayerComponentSimulationBake(const QJsonObject& bake);
   bool hasLayerComponentSimulationSnapshot(std::int64_t frame) const;

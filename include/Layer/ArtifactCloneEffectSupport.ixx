@@ -28,6 +28,7 @@ export module Artifact.Layer.CloneEffectSupport;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Component.System;
 import Artifact.Effect.Generator.Cloner;
+import Container.Debug;
 import Container.NamedVector;
 import Property.Abstract;
 import Memory.SharedPtr;
@@ -1976,6 +1977,165 @@ std::vector<CloneRenderInstance> clonerComponentInstances(
                 appendCloneInstance(
                     settings, cloneTransform,
                     1.0f - opacityDecay * static_cast<float>(i), i);
+            }
+            continue;
+        }
+
+        if (generator.typeId ==
+                QStringLiteral("artifact.generator.cloner.object") ||
+            generator.typeId ==
+                QStringLiteral("artifact.generator.cloner.scatter")) {
+            const bool isScatter = generator.typeId ==
+                QStringLiteral("artifact.generator.cloner.scatter");
+            const QString sourceLayerId = settings
+                .value(QStringLiteral("sourceLayerId"))
+                .toString();
+            const int sourceKind = std::clamp(
+                generatorSettingInt(settings, QStringLiteral("sourceKind"),
+                                    isScatter ? 2 : 0),
+                0, 2);
+            const float opacityDecay = generatorSettingFloat(
+                settings, QStringLiteral("opacityDecay"), 0.0f);
+            ArtifactCore::NamedVector<QPointF> sourcePoints{
+                ArtifactCore::ContainerName{"Cloner.PlacementPoints"}};
+            ArtifactCore::NamedVector<QPointF> sourceTangents{
+                ArtifactCore::ContainerName{"Cloner.PlacementTangents"}};
+            layer->placementSourcePoints(
+                sourceLayerId, sourceKind, sourcePoints, sourceTangents);
+            bool baseInvertible = false;
+            const QMatrix4x4 inverseBase = baseTransform.inverted(&baseInvertible);
+            const auto toOwnerLocal = [&](const QPointF& compositionPoint) {
+                if (!baseInvertible) {
+                    return compositionPoint;
+                }
+                const QVector3D mapped = inverseBase.map(QVector3D(
+                    static_cast<float>(compositionPoint.x()),
+                    static_cast<float>(compositionPoint.y()), 0.0f));
+                return QPointF(static_cast<double>(mapped.x()),
+                               static_cast<double>(mapped.y()));
+            };
+            const auto appendAt = [&](const QPointF& compositionPoint,
+                                      const QPointF* compositionTangent,
+                                      int cloneIndex) {
+                const QPointF ownerLocal = toOwnerLocal(compositionPoint);
+                if (!std::isfinite(ownerLocal.x()) ||
+                    !std::isfinite(ownerLocal.y())) {
+                    return;
+                }
+                QMatrix4x4 cloneTransform;
+                cloneTransform.setToIdentity();
+                cloneTransform.translate(
+                    static_cast<float>(ownerLocal.x()),
+                    static_cast<float>(ownerLocal.y()), 0.0f);
+                if (compositionTangent) {
+                    const QPointF tangentEnd = toOwnerLocal(
+                        compositionPoint + *compositionTangent);
+                    const QPointF direction = tangentEnd - ownerLocal;
+                    if (std::isfinite(direction.x()) &&
+                        std::isfinite(direction.y()) && !direction.isNull()) {
+                        const float angle = std::atan2(
+                            static_cast<float>(direction.y()),
+                            static_cast<float>(direction.x())) *
+                            180.0f / 3.1415926535f;
+                        cloneTransform.rotate(angle, 0.0f, 0.0f, 1.0f);
+                    }
+                }
+                applyGeneratorTransformStack(settings, cloneTransform);
+                applyCloneEffectorModifiers(layer, modifiers, cloneIndex, cloneTransform);
+                appendCloneInstance(
+                    settings, cloneTransform,
+                    1.0f - opacityDecay * static_cast<float>(cloneIndex),
+                    cloneIndex);
+            };
+            if (!isScatter) {
+                const bool alignToTangent = generatorSettingBool(
+                    settings, QStringLiteral("alignToTangent"), false);
+                const int stride = std::max(
+                    1, generatorSettingInt(settings,
+                                           QStringLiteral("stride"), 1));
+                constexpr int kMaxObjectPoints = 4096;
+                const std::size_t total = sourcePoints.size();
+                int cloneIndex = 0;
+                for (std::size_t i = 0;
+                     i < total && cloneIndex < kMaxObjectPoints;
+                     i += static_cast<std::size_t>(stride)) {
+                    const QPointF* tangent = nullptr;
+                    if (alignToTangent && i < sourceTangents.size()) {
+                        tangent = &sourceTangents[i];
+                    }
+                    appendAt(sourcePoints[i], tangent, cloneIndex);
+                    ++cloneIndex;
+                }
+            } else {
+                const int count = std::clamp(
+                    generatorSettingInt(settings, QStringLiteral("count"), 128),
+                    1, 4096);
+                const int seed =
+                    generatorSettingInt(settings, QStringLiteral("seed"), 1);
+                QRectF domain;
+                if (!sourcePoints.empty()) {
+                    domain = QRectF(sourcePoints[0], sourcePoints[0]);
+                    for (std::size_t i = 1; i < sourcePoints.size(); ++i) {
+                        domain = domain.united(QRectF(sourcePoints[i], sourcePoints[i]));
+                    }
+                } else {
+                    const QRectF bounds = layer->localBounds();
+                    if (bounds.isValid() && !bounds.isEmpty()) {
+                        const QPointF corners[4] = {
+                            bounds.topLeft(), bounds.topRight(),
+                            bounds.bottomLeft(), bounds.bottomRight()};
+                        domain = QRectF();
+                        for (const QPointF& corner : corners) {
+                            const QVector3D mapped = baseTransform.map(QVector3D(
+                                static_cast<float>(corner.x()),
+                                static_cast<float>(corner.y()), 0.0f));
+                            domain = domain.united(QRectF(
+                                QPointF(static_cast<double>(mapped.x()),
+                                        static_cast<double>(mapped.y())),
+                                QSizeF(0.0, 0.0)));
+                        }
+                    }
+                }
+                if (domain.isValid() && !domain.isEmpty() &&
+                    std::isfinite(domain.x()) && std::isfinite(domain.y()) &&
+                    std::isfinite(domain.width()) && std::isfinite(domain.height())) {
+                    const auto pointInPolygon = [&](const QPointF& point) {
+                        bool inside = false;
+                        const std::size_t polygonSize = sourcePoints.size();
+                        for (std::size_t i = 0, j = polygonSize - 1;
+                             i < polygonSize; j = i++) {
+                            const QPointF& a = sourcePoints[i];
+                            const QPointF& b = sourcePoints[j];
+                            const bool crosses =
+                                ((a.y() > point.y()) != (b.y() > point.y())) &&
+                                (point.x() < (b.x() - a.x()) *
+                                                 (point.y() - a.y()) /
+                                                 (b.y() - a.y()) + a.x());
+                            if (crosses) {
+                                inside = !inside;
+                            }
+                        }
+                        return inside;
+                    };
+                    std::mt19937 rng(static_cast<uint32_t>(seed));
+                    std::uniform_real_distribution<double> sampleX(
+                        domain.left(), domain.right());
+                    std::uniform_real_distribution<double> sampleY(
+                        domain.top(), domain.bottom());
+                    const int maxAttempts = count * 32;
+                    int produced = 0;
+                    for (int attempt = 0;
+                         attempt < maxAttempts && produced < count;
+                         ++attempt) {
+                        const QPointF candidate(sampleX(rng), sampleY(rng));
+                        if (sourcePoints.size() >= 3 &&
+                            !pointInPolygon(candidate)) {
+                            continue;
+                        }
+                        appendAt(candidate, nullptr, produced);
+                        ++produced;
+                    }
+                }
             }
             continue;
         }

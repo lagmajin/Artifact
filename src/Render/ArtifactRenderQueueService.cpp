@@ -3576,6 +3576,7 @@ namespace Artifact
             ArtifactCompositionPtr composition;
             QString compositionId;
             bool compositionIsIsolated = false;
+            bool useRigid2DBake = false;
             bool highPrecisionBeautyOutput = false;
             ArtifactRenderJob job;
             // Freeze application-wide shutter controls at job dispatch so all
@@ -5542,7 +5543,22 @@ namespace Artifact
             if (!composition) {
                 return {};
             }
-            const QJsonDocument snapshotDoc = composition->toJson();
+            // Export before constructing the clone: loading a composition
+            // with physics can register a world in PhysicsSystem and clear
+            // timeline caches. Keep the source bake before that side effect.
+            QJsonObject componentBake =
+                composition->exportLayerComponentSimulationBake();
+            QJsonObject snapshotObject = composition->toJson().object();
+            // Composition-owned rigid worlds are keyed by CompositionID in
+            // PhysicsSystem. A render clone that reuses the source ID would
+            // replace the live composition's Box2D/3D worlds while it loads.
+            // Give each render snapshot its own runtime identity; LayerIDs
+            // remain authored identities so the baked body records still
+            // match the clone's topology.
+            const QString renderCloneId =
+                ArtifactCore::CompositionID().toString();
+            snapshotObject.insert(QStringLiteral("id"), renderCloneId);
+            const QJsonDocument snapshotDoc(snapshotObject);
             auto clone = ArtifactAbstractComposition::fromJson(snapshotDoc);
             if (clone) {
                 // Video layers reopen their source asynchronously from fromJson().
@@ -5574,10 +5590,19 @@ namespace Artifact
                     return {};
                 }
 
-                const QJsonObject componentBake =
-                    composition->exportLayerComponentSimulationBake();
                 if (!componentBake.isEmpty()) {
-                    clone->importLayerComponentSimulationBake(componentBake);
+                    QJsonObject cloneComponentBake = componentBake;
+                    cloneComponentBake.insert(
+                        QStringLiteral("compositionId"),
+                        clone->id().toString());
+                    if (!clone->importLayerComponentSimulationBake(
+                            cloneComponentBake)) {
+                        // A rejected bake can fail after the clone has begun
+                        // restoring component state. Clear that partial state
+                        // so the frame job's deterministic replay starts from
+                        // the authored simulation baseline.
+                        clone->resetLayerComponentSimulation();
+                    }
                 }
             }
             return clone;
@@ -5626,7 +5651,10 @@ namespace Artifact
             return ok;
         }
 
-        QImage renderSingleFrameComposition(const ArtifactRenderJob& job, const ArtifactCompositionPtr& composition, int frameNumber) const
+        QImage renderSingleFrameComposition(
+            const ArtifactRenderJob& job,
+            const ArtifactCompositionPtr& composition, int frameNumber,
+            bool useRigid2DBake = false) const
         {
             if (!composition) {
                 return renderSingleFrameDummy(job, frameNumber);
@@ -5640,6 +5668,10 @@ namespace Artifact
             if (!reuseComponentFrame) {
                 composition->evaluateLayerComponentSimulation(
                     ArtifactCore::FramePosition(frameNumber), false);
+            }
+            if (useRigid2DBake &&
+                !composition->restoreRigidBody2DBakeFrame(frameNumber)) {
+                return {};
             }
             const QSize compSize = composition->effectiveCompositionSize();
             const int compW = std::max(16, compSize.width());
@@ -8952,6 +8984,13 @@ namespace Artifact
                 }
                 has3DCamera = true;
             }
+            if (snap.useRigid2DBake &&
+                !snap.composition->restoreRigidBody2DBakeFrame(
+                    snap.frameNumber)) {
+                failureReason = QStringLiteral(
+                    "Persisted 2D rigid-body Bake frame could not be restored");
+                return false;
+            }
             const auto localFog = snap.composition->localFog();
             const Artifact3DLayer* fogModel = nullptr;
             if (has3DCamera && localFog.enabled && localFog.density > 0.f &&
@@ -9977,7 +10016,14 @@ namespace Artifact
                 failureReason = QStringLiteral("Multi-channel output requires the GPU render backend");
                 return false;
             }
-            output.beauty = renderSingleFrameComposition(snap.job, snap.composition, snap.frameNumber);
+            if (snap.highPrecisionBeautyOutput) {
+                failureReason = QStringLiteral(
+                    "HEVC Main10 float output requires the GPU render backend");
+                return false;
+            }
+            output.beauty = renderSingleFrameComposition(
+                snap.job, snap.composition, snap.frameNumber,
+                snap.useRigid2DBake);
         }
 
         if (!output.isValid(snap.job.multiChannelExportEnabled, snap.job.deepExportEnabled)) {
@@ -10018,9 +10064,16 @@ namespace Artifact
                         [](const auto& layer) {
                             return layer && layer->hasFluidSmokeComponent();
                         });
+        const bool usesRigidBodySimulation = compositionForRender &&
+            compositionForRender->usesRigidBodySimulation();
+        const bool useRigid2DBake = compositionForRender &&
+            endF > startF && usesRigidBodySimulation &&
+            !usesSmokeSimulation &&
+            compositionForRender->hasCompleteRigidBody2DBake(
+                startF, static_cast<int64_t>(endF) - 1);
         const bool usesComponentSimulation = compositionForRender &&
             (compositionForRender->usesLayerComponentSimulation() ||
-             usesSmokeSimulation);
+             usesSmokeSimulation || usesRigidBodySimulation);
         if (usesComponentSimulation) {
             // The queue clone owns an isolated deterministic simulation
             // session. Warm it from the composition start so sub-range renders
@@ -10031,6 +10084,10 @@ namespace Artifact
             int64_t replayFrame = warmupStart;
             bool seededFromBake = false;
             bool seededAtRenderStart = false;
+            // The persisted component bake does not contain PhysicsSystem's
+            // rigid-world snapshots. A component-only checkpoint therefore
+            // cannot seed rigid simulation; replay from the composition start
+            // so sub-range renders match a full-range render.
             if (usesSmokeSimulation) {
                 // Smoke solver buffers are not part of the persisted component
                 // bake. Start from a known empty state and replay sequentially
@@ -10042,7 +10099,13 @@ namespace Artifact
                     }
                 }
                 compositionForRender->resetLayerComponentSimulation();
-            } else if (warmupTarget >= warmupStart) {
+            } else if (useRigid2DBake) {
+                // Every requested frame has a persisted body snapshot. The
+                // renderer reapplies each exact frame pose after timeline
+                // evaluation, so no partial solver-state continuation occurs.
+                seededAtRenderStart = true;
+            } else if (warmupTarget >= warmupStart &&
+                       !usesRigidBodySimulation) {
                 const auto checkpoint = compositionForRender
                     ->layerComponentSimulationSnapshotAtOrBefore(warmupTarget);
                 if (checkpoint && *checkpoint >= warmupStart) {
@@ -10056,7 +10119,7 @@ namespace Artifact
                     seededFromBake = true;
                 }
             }
-            if (!seededFromBake &&
+            if (!usesRigidBodySimulation && !seededFromBake &&
                 compositionForRender->hasLayerComponentSimulationSnapshot(
                     startF)) {
                 if (compositionForRender->framePosition().framePosition() !=
@@ -10131,6 +10194,7 @@ namespace Artifact
         baseSnap.composition = compositionForRender;
         baseSnap.compositionId = job.compositionId.toString();
         baseSnap.job = job;
+        baseSnap.useRigid2DBake = useRigid2DBake;
         baseSnap.highPrecisionBeautyOutput = highPrecisionBeautyOutput;
         if (const auto appSettings =
                 ArtifactCore::ArtifactAppSettings::instance()) {

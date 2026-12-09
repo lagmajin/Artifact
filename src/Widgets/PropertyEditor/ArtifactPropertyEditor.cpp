@@ -584,6 +584,13 @@ void ArtifactPropertyEditorRowWidget::setExpressionReferenceDropHandler(
   setAcceptDrops(static_cast<bool>(expressionReferenceDropHandler_));
 }
 
+void ArtifactPropertyEditorRowWidget::setLayerReferenceDropHandler(
+    std::function<void(const QString&)> handler) {
+  layerReferenceDropHandler_ = std::move(handler);
+  setAcceptDrops(static_cast<bool>(expressionReferenceDropHandler_) ||
+                 static_cast<bool>(layerReferenceDropHandler_));
+}
+
 void ArtifactPropertyEditorRowWidget::setExpanded(const bool expanded) {
   if (expanded_ == expanded) {
     return;
@@ -1039,6 +1046,14 @@ void ArtifactPropertyEditorRowWidget::dragEnterEvent(QDragEnterEvent* event) {
     event->acceptProposedAction();
     return;
   }
+  // Timeline parent-link pick-whip drag (carries a layer id). Only rows
+  // that registered a layer-reference handler (joint target) accept it.
+  if (event && layerReferenceDropHandler_ && event->mimeData() &&
+      event->mimeData()->hasFormat(
+          QStringLiteral("application/x-artifact-parent-link"))) {
+    event->acceptProposedAction();
+    return;
+  }
   QWidget::dragEnterEvent(event);
 }
 
@@ -1052,6 +1067,19 @@ void ArtifactPropertyEditorRowWidget::dropEvent(QDropEvent* event) {
         .trimmed();
     if (!reference.isEmpty()) {
       expressionReferenceDropHandler_(reference);
+      event->acceptProposedAction();
+      return;
+    }
+  }
+  if (event && layerReferenceDropHandler_ && event->mimeData() &&
+      event->mimeData()->hasFormat(
+          QStringLiteral("application/x-artifact-parent-link"))) {
+    const QString droppedLayerId = QString::fromUtf8(
+        event->mimeData()
+            ->data(QStringLiteral("application/x-artifact-parent-link")))
+        .trimmed();
+    if (!droppedLayerId.isEmpty()) {
+      layerReferenceDropHandler_(droppedLayerId);
       event->acceptProposedAction();
       return;
     }

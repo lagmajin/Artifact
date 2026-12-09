@@ -2559,6 +2559,12 @@ public:
   ArtifactAbstractLayerWeak shapePathEditLayer_;
   std::vector<CustomPathVertex> shapePathEditBefore_;
   bool shapePathEditBeforeClosed_ = true;
+  // Joint anchor handle drag; both offsets are stored on the owner layer.
+  int jointAnchorDragMode_ = 0; // 0 = none, 1 = owner anchor, 2 = target anchor
+  ArtifactAbstractLayerWeak jointAnchorDragLayer_;
+  QPointF jointOwnerAnchorBefore_{};
+  QPointF jointTargetAnchorBefore_{};
+  int hoveredJointAnchor_ = 0; // 0 = none, 1 = owner, 2 = target
   ArtifactAbstractLayerWeak draggingCameraPoiLayer_;
   ArtifactCore::Coordinates::LayerParentPoint3 cameraPoiBefore_{};
   ArtifactCore::Coordinates::WorldPoint3 cameraPoiDragPlanePoint_{};

@@ -17,6 +17,7 @@ module;
 #include <QWidget>
 #include <memory>
 #include <algorithm>
+#include <QStringList>
 
 export module Artifact.Application.ProjectBundleIpc;
 
@@ -26,6 +27,7 @@ import Artifact.Project;
 import Artifact.Composition.Setting;
 import Artifact.Layer.Factory;
 import Artifact.Layer.Clone;
+import Artifact.Layer.Light;
 import Artifact.Service.Project;
 import Undo.UndoManager;
 import Utils.Id;
@@ -203,6 +205,25 @@ bool pasteLayerBundle(const QJsonObject& bundle) {
         }
         if (matteReferencesChanged) {
             pastedLayer->setMatteReferences(matteReferences);
+        }
+        if (auto* pastedLight = dynamic_cast<ArtifactLightLayer*>(pastedLayer.get())) {
+            auto remapLightIds = [&](const QString& text) {
+                if (text.isEmpty()) return text;
+                QStringList idTokens = text.split(QLatin1Char(','));
+                for (auto& idToken : idTokens) {
+                    const QString token = idToken.trimmed();
+                    if (token.isEmpty()) continue;
+                    const auto sourceIt = pastedLayerIdMap.constFind(token);
+                    if (sourceIt != pastedLayerIdMap.constEnd()) {
+                        idToken = sourceIt.value().toString();
+                    }
+                }
+                return idTokens.join(QLatin1Char(','));
+            };
+            pastedLight->setLinkedLayerIdsText(
+                remapLightIds(pastedLight->linkedLayerIdsText()));
+            pastedLight->setExcludedLayerIdsText(
+                remapLightIds(pastedLight->excludedLayerIdsText()));
         }
     }
 
@@ -788,6 +809,25 @@ extern "C++" void Artifact::applyPastedLayerArray(const QVariant& data)
       }
       if (matteReferencesChanged) {
           pastedLayer->setMatteReferences(matteReferences);
+      }
+      if (auto* pastedLight = dynamic_cast<ArtifactLightLayer*>(pastedLayer.get())) {
+          auto remapLightIds = [&](const QString& text) {
+              if (text.isEmpty()) return text;
+              QStringList idTokens = text.split(QLatin1Char(','));
+              for (auto& idToken : idTokens) {
+                  const QString token = idToken.trimmed();
+                  if (token.isEmpty()) continue;
+                  const auto sourceIt = pastedLayerIdMap.constFind(token);
+                  if (sourceIt != pastedLayerIdMap.constEnd()) {
+                      idToken = sourceIt.value().toString();
+                  }
+              }
+              return idTokens.join(QLatin1Char(','));
+          };
+          pastedLight->setLinkedLayerIdsText(
+              remapLightIds(pastedLight->linkedLayerIdsText()));
+          pastedLight->setExcludedLayerIdsText(
+              remapLightIds(pastedLight->excludedLayerIdsText()));
       }
   }
 

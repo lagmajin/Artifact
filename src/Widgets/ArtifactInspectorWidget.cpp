@@ -503,6 +503,7 @@ struct LayerTabComponentState {
   bool crowdEnabled = false;
   bool particleEmitterEnabled = false;
   bool fluidEnabled = false;
+  bool rigidBody3DEnabled = false;
   int generatorCount = 0;
   int fieldCount = 0;
   int cloneModifierCount = 0;
@@ -537,6 +538,9 @@ LayerTabComponentState collectLayerTabComponentState(
       layerBooleanProperty(layer, QStringLiteral("component.particleEmitter.enabled"));
   state.fluidEnabled = state.hasLayer &&
       layerBooleanProperty(layer, QStringLiteral("component.fluid.enabled"));
+  state.rigidBody3DEnabled = state.hasLayer &&
+      layerBooleanProperty(layer,
+                           QStringLiteral("component.rigidBody3D.enabled"));
   state.generatorCount =
       state.hasLayer ? static_cast<int>(layer->layerGenerators().size()) : 0;
   state.fieldCount = state.hasLayer ? static_cast<int>(layer->layerFields().size()) : 0;
@@ -559,6 +563,9 @@ QString layerComponentSummaryText(const LayerTabComponentState &state) {
   QStringList active;
   if (state.physicsEnabled) {
     active.push_back(QStringLiteral("Physics"));
+  }
+  if (state.rigidBody3DEnabled) {
+    active.push_back(QStringLiteral("Rigid Body 3D"));
   }
   if (state.scriptEnabled) {
     active.push_back(QStringLiteral("Script"));
@@ -1389,6 +1396,7 @@ public:
   bool componentEditorExpanded_ = false;
   InspectorActionButton *addComponentButton = nullptr;
   InspectorActionButton *physicsComponentButton = nullptr;
+  InspectorActionButton *rigidBody3DComponentButton = nullptr;
   InspectorActionButton *scriptComponentButton = nullptr;
   InspectorActionButton *layoutComponentButton = nullptr;
   InspectorActionButton *cloneComponentButton = nullptr;
@@ -2046,6 +2054,7 @@ QString defaultComponentInspectorFilter(const ArtifactAbstractLayerPtr &layer) {
         "physics.enabled|component.script.enabled|"
         "component.layout.enabled|component.cloner.enabled|"
         "component.collision.enabled|component.joint.enabled|"
+        "component.rigidBody3D.enabled|"
         "component.crowd.enabled|"
         "component.particleEmitter.enabled|component.fluid.enabled");
   }
@@ -2056,6 +2065,7 @@ QString defaultComponentInspectorFilter(const ArtifactAbstractLayerPtr &layer) {
       QStringLiteral("component.cloner.enabled"),
       QStringLiteral("component.collision.enabled"),
       QStringLiteral("component.joint.enabled"),
+      QStringLiteral("component.rigidBody3D.enabled"),
       QStringLiteral("component.crowd.enabled"),
       QStringLiteral("component.particleEmitter.enabled"),
       QStringLiteral("component.fluid.enabled"),
@@ -2078,6 +2088,10 @@ QString defaultComponentInspectorFilter(const ArtifactAbstractLayerPtr &layer) {
   }
   if (layerBooleanProperty(layer, QStringLiteral("component.joint.enabled"))) {
     filters.push_back(QStringLiteral("component.joint."));
+  }
+  if (layerBooleanProperty(
+          layer, QStringLiteral("component.rigidBody3D.enabled"))) {
+    filters.push_back(QStringLiteral("component.rigidBody3D."));
   }
   if (layerBooleanProperty(layer, QStringLiteral("component.crowd.enabled"))) {
     filters.push_back(QStringLiteral("component.crowd."));
@@ -2110,6 +2124,9 @@ QString componentInspectorFilter(const QString &componentName) {
   if (componentName == QStringLiteral("Fluid")) {
     return QStringLiteral("component.fluid.");
   }
+  if (componentName == QStringLiteral("Rigid Body 3D")) {
+    return QStringLiteral("component.rigidBody3D.");
+  }
   if (componentName == QStringLiteral("Pyro")) {
     return QStringLiteral("component.pyro.");
   }
@@ -2117,6 +2134,17 @@ QString componentInspectorFilter(const QString &componentName) {
     return QStringLiteral("component.joint.");
   }
   return {};
+}
+
+QString componentActivationPropertyPath(const QString& componentName) {
+  if (componentName == QStringLiteral("Physics")) {
+    return QStringLiteral("physics.enabled");
+  }
+  if (componentName == QStringLiteral("Rigid Body 3D")) {
+    return QStringLiteral("component.rigidBody3D.enabled");
+  }
+  return QStringLiteral("component.%1.enabled")
+      .arg(componentName.toLower());
 }
 
 QString generatorItemFilterText(const QListWidgetItem *item) {
@@ -2273,13 +2301,16 @@ void ArtifactInspectorWidget::Impl::positionComponentBody(const QString& activeN
       : activeName == QStringLiteral("Layout") ? layoutComponentButton
       : activeName == QStringLiteral("Fluid") ? fluidComponentButton
       : activeName == QStringLiteral("Script") ? scriptComponentButton
+      : activeName == QStringLiteral("Rigid Body 3D")
+          ? rigidBody3DComponentButton
       : cloneComponentButton;
   componentBody->setVisible(componentEditorExpanded_ && !activeName.isEmpty());
   if (componentBodyOwner == owner) return;
   componentBodyOwner = owner;
   auto* stack = static_cast<StudioSectionStack*>(componentsGroup);
   const auto headers = {cloneComponentButton, physicsComponentButton,
-                        layoutComponentButton, fluidComponentButton, scriptComponentButton};
+                        layoutComponentButton, fluidComponentButton,
+                        scriptComponentButton, rigidBody3DComponentButton};
   stack->removeWidget(componentBody);
   for (auto* header : headers) stack->removeWidget(header);
   for (auto* header : headers) {
@@ -2326,6 +2357,9 @@ void ArtifactInspectorWidget::Impl::updateComponentControls(
   } else if (focusedComponentName_ == QStringLiteral("Physics") &&
              state.physicsEnabled) {
     activeName = focusedComponentName_;
+  } else if (focusedComponentName_ == QStringLiteral("Rigid Body 3D") &&
+             state.rigidBody3DEnabled && layer && layer->is3D()) {
+    activeName = focusedComponentName_;
   } else if (focusedComponentName_ == QStringLiteral("Fluid") &&
              state.fluidEnabled) {
     activeName = focusedComponentName_;
@@ -2338,6 +2372,8 @@ void ArtifactInspectorWidget::Impl::updateComponentControls(
     activeName = QStringLiteral("Layout");
   } else if (state.physicsEnabled) {
     activeName = QStringLiteral("Physics");
+  } else if (state.rigidBody3DEnabled && layer && layer->is3D()) {
+    activeName = QStringLiteral("Rigid Body 3D");
   } else if (state.fluidEnabled) {
     activeName = QStringLiteral("Fluid");
   } else if (state.scriptEnabled) {
@@ -2383,6 +2419,24 @@ void ArtifactInspectorWidget::Impl::updateComponentControls(
     physicsComponentButton->setToolTip(
         canEditComponents ? QStringLiteral("Show the Physics component settings.")
                           : QStringLiteral("Select a layer inside a composition to add Physics."));
+  }
+  if (rigidBody3DComponentButton) {
+    const bool visible = hasLayer && layer && layer->is3D();
+    rigidBody3DComponentButton->setEnabled(canEditComponents);
+    rigidBody3DComponentButton->setChecked(
+        componentEditorExpanded_ && activeName == QStringLiteral("Rigid Body 3D"));
+    rigidBody3DComponentButton->setProperty("artifactComponentEnabled",
+                                            state.rigidBody3DEnabled);
+    rigidBody3DComponentButton->setText(
+        componentDisplayName(QStringLiteral("Rigid Body 3D")));
+    applyInspectorComponentStateButton(
+        rigidBody3DComponentButton,
+        componentEditorExpanded_ && activeName == QStringLiteral("Rigid Body 3D"));
+    rigidBody3DComponentButton->setVisible(visible);
+    rigidBody3DComponentButton->setToolTip(
+        canEditComponents
+            ? QStringLiteral("Show the 3D rigid body component settings.")
+            : QStringLiteral("Select a layer inside a composition to add 3D rigid body physics."));
   }
   if (scriptComponentButton) {
     scriptComponentButton->setEnabled(canEditComponents);
@@ -5479,12 +5533,15 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
   applyInspectorLabelPalette(impl_->componentsSummaryLabel, true);
 
   impl_->physicsComponentButton = new InspectorActionButton("Physics");
+  impl_->rigidBody3DComponentButton = new InspectorActionButton("Rigid Body 3D");
   impl_->scriptComponentButton = new InspectorActionButton("Script");
   impl_->layoutComponentButton = new InspectorActionButton("Layout");
   impl_->cloneComponentButton = new InspectorActionButton("Cloner");
   impl_->fluidComponentButton = new InspectorActionButton("Fluid");
   impl_->physicsComponentButton->setObjectName(
       QStringLiteral("inspectorComponentPhysicsButton"));
+  impl_->rigidBody3DComponentButton->setObjectName(
+      QStringLiteral("inspectorComponentRigidBody3DButton"));
   impl_->scriptComponentButton->setObjectName(
       QStringLiteral("inspectorComponentScriptButton"));
   impl_->layoutComponentButton->setObjectName(
@@ -5529,11 +5586,14 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
   impl_->addEffectorButton = new InspectorActionButton("+ Effector");
   impl_->removeEffectorButton = new InspectorActionButton("- Effector");
   impl_->physicsComponentButton->setComponentHeader(QStringLiteral("Physics"));
+  impl_->rigidBody3DComponentButton->setComponentHeader(
+      QStringLiteral("Rigid Body 3D"));
   impl_->scriptComponentButton->setComponentHeader(QStringLiteral("Script"));
   impl_->layoutComponentButton->setComponentHeader(QStringLiteral("Layout"));
   impl_->cloneComponentButton->setComponentHeader(QStringLiteral("Cloner"));
   impl_->fluidComponentButton->setComponentHeader(QStringLiteral("Fluid"));
   for (auto *button : {impl_->physicsComponentButton,
+                       impl_->rigidBody3DComponentButton,
                        impl_->scriptComponentButton,
                        impl_->layoutComponentButton,
                        impl_->cloneComponentButton,
@@ -5562,11 +5622,13 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
     button->setOwnerDrawn(true);
   }
   impl_->physicsComponentButton->setCheckable(true);
+  impl_->rigidBody3DComponentButton->setCheckable(true);
   impl_->scriptComponentButton->setCheckable(true);
   impl_->layoutComponentButton->setCheckable(true);
   impl_->cloneComponentButton->setCheckable(true);
   impl_->fluidComponentButton->setCheckable(true);
   impl_->physicsComponentButton->setMinimumHeight(30);
+  impl_->rigidBody3DComponentButton->setMinimumHeight(30);
   impl_->scriptComponentButton->setMinimumHeight(30);
   impl_->layoutComponentButton->setMinimumHeight(30);
   impl_->cloneComponentButton->setMinimumHeight(30);
@@ -5574,6 +5636,7 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
   // Component entries are the primary browse surface.  Give them a stable
   // card-like rhythm so the active component reads separately from utilities.
   for (auto *componentButton : {impl_->physicsComponentButton,
+                                impl_->rigidBody3DComponentButton,
                                 impl_->scriptComponentButton,
                                 impl_->layoutComponentButton,
                                 impl_->cloneComponentButton,
@@ -5583,6 +5646,7 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
                                    QSizePolicy::Preferred);
   }
   applyInspectorButton(impl_->physicsComponentButton, false);
+  applyInspectorButton(impl_->rigidBody3DComponentButton, false);
   applyInspectorButton(impl_->scriptComponentButton, false);
   applyInspectorButton(impl_->layoutComponentButton, false);
   applyInspectorButton(impl_->cloneComponentButton, false);
@@ -5656,6 +5720,7 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
   impl_->addComponentButton->setToolTip(
       QStringLiteral("Add or enable a component on the selected layer."));
   for (auto *componentButton : {impl_->physicsComponentButton,
+                                impl_->rigidBody3DComponentButton,
                                 impl_->scriptComponentButton,
                                 impl_->layoutComponentButton,
                                 impl_->cloneComponentButton,
@@ -5924,9 +5989,7 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
     if (!layer) {
       return;
     }
-    const QString enablePath = displayName == QStringLiteral("Physics")
-        ? QStringLiteral("physics.enabled")
-        : QStringLiteral("component.%1.enabled").arg(displayName.toLower());
+    const QString enablePath = componentActivationPropertyPath(displayName);
     if (!layerBooleanProperty(layer, enablePath)) {
       toggleComponent(enablePath, displayName);
       return;
@@ -5958,6 +6021,7 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
     }
     QMenu menu;
     auto *physicsAction = menu.addAction(QStringLiteral("Physics"));
+    auto *rigidBody3DAction = menu.addAction(QStringLiteral("Rigid Body 3D"));
     auto *scriptAction = menu.addAction(QStringLiteral("Script"));
     auto *layoutAction = menu.addAction(QStringLiteral("Layout"));
     auto *clonerAction = menu.addAction(QStringLiteral("Cloner"));
@@ -5970,6 +6034,11 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
       action->setChecked(button->property("artifactComponentEnabled").toBool());
     };
     markState(physicsAction, impl_->physicsComponentButton);
+    markState(rigidBody3DAction, impl_->rigidBody3DComponentButton);
+    rigidBody3DAction->setEnabled(
+        impl_->rigidBody3DComponentButton &&
+        impl_->rigidBody3DComponentButton->isVisible() &&
+        impl_->rigidBody3DComponentButton->isEnabled());
     markState(scriptAction, impl_->scriptComponentButton);
     markState(layoutAction, impl_->layoutComponentButton);
     markState(clonerAction, impl_->cloneComponentButton);
@@ -5991,6 +6060,9 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
     if (selected == physicsAction) {
       toggleComponent(QStringLiteral("physics.enabled"),
                       QStringLiteral("Physics"));
+    } else if (selected == rigidBody3DAction) {
+      toggleComponent(QStringLiteral("component.rigidBody3D.enabled"),
+                      QStringLiteral("Rigid Body 3D"));
     } else if (selected == scriptAction) {
       toggleComponent(QStringLiteral("component.script.enabled"),
                       QStringLiteral("Script"));
@@ -6030,6 +6102,9 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
   impl_->fluidComponentButton->setAction([selectComponent]() {
     selectComponent(QStringLiteral("Fluid"));
   });
+  impl_->rigidBody3DComponentButton->setAction([selectComponent]() {
+    selectComponent(QStringLiteral("Rigid Body 3D"));
+  });
   impl_->physicsComponentButton->setComponentToggle([toggleComponent]() {
     toggleComponent(QStringLiteral("physics.enabled"), QStringLiteral("Physics"));
   });
@@ -6044,6 +6119,10 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
   });
   impl_->fluidComponentButton->setComponentToggle([toggleComponent]() {
     toggleComponent(QStringLiteral("component.fluid.enabled"), QStringLiteral("Fluid"));
+  });
+  impl_->rigidBody3DComponentButton->setComponentToggle([toggleComponent]() {
+    toggleComponent(QStringLiteral("component.rigidBody3D.enabled"),
+                    QStringLiteral("Rigid Body 3D"));
   });
   auto applyComponentDescriptorMutation =
       [](const ArtifactAbstractLayerPtr &layer, const QString &label,
@@ -6100,6 +6179,8 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
                          QStringLiteral("grid"),
                          QStringLiteral("matrix"),
                          QStringLiteral("radial"),
+                         QStringLiteral("object"),
+                         QStringLiteral("scatter"),
                      };
                      bool accepted = false;
                      const QString generatorChoice = QInputDialog::getItem(

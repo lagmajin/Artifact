@@ -12,6 +12,8 @@ module;
 #include <QList>
 #include <QPushButton>
 #include <QFileDialog>
+#include <QStandardItemModel>
+#include <QStandardItem>
 #include <QDialogButtonBox>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -1104,6 +1106,7 @@ bool resolveRenderMatrixComposition(
   QSpinBox* framePaddingSpin = nullptr;
   QComboBox* audioCodecCombo = nullptr;
   QComboBox* audioChannelCombo = nullptr;
+  QLineEdit* audioSourcePathEdit = nullptr;
   QComboBox* audioSampleRateCombo = nullptr;
   QSpinBox* audioBitrateSpin = nullptr;
   QWidget* buttonRow = nullptr;
@@ -1690,6 +1693,17 @@ bool resolveRenderMatrixComposition(
          audioChannelCombo->findData(format == QStringLiteral("MOV")
                                          ? QStringLiteral("source")
                                          : QStringLiteral("stereo")));
+     // Native FFmpeg AAC likely cannot open the 12-channel 7.1.4 layout. MP4 is
+     // AAC-only in this dialog; disable that item until bundled/pipe ffmpeg is verified.
+     const bool aacOnlyContainer = format == QStringLiteral("MP4");
+     if (auto* channelModel =
+             qobject_cast<QStandardItemModel*>(audioChannelCombo->model())) {
+       const int height14Index =
+           audioChannelCombo->findData(QStringLiteral("7.1.4"));
+       if (height14Index >= 0 && channelModel->item(height14Index)) {
+         channelModel->item(height14Index)->setEnabled(!aacOnlyContainer);
+       }
+     }
    }
    if (audioSampleRateCombo) {
      audioSampleRateCombo->setCurrentIndex(audioSampleRateCombo->findData(48000));
@@ -2508,6 +2522,30 @@ QString ArtifactRenderOutputSettingDialog::Impl::normalizeRenderBackend(const QS
     impl_->audioBitrateSpin->setValue(128);
     impl_->audioBitrateSpin->setSuffix(" kbps");
     formLayout->addRow(TranslationManager::instance().tr(QStringLiteral("dialog.render_output.audio_bitrate"), QStringLiteral("音声ビットレート:")), impl_->audioBitrateSpin);
+
+    auto* audioSourceRow = new QHBoxLayout();
+    impl_->audioSourcePathEdit = new QLineEdit(this);
+    impl_->audioSourcePathEdit->setAccessibleName(
+        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.audio_source_file"), QStringLiteral("外部音声")));
+    auto* chooseAudioFile = new CallbackButton(
+        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.browse"), QStringLiteral("参照…")), this);
+    chooseAudioFile->setAutoDefault(false);
+    chooseAudioFile->setClickHandler([this]() {
+      const QString startDir = impl_->audioSourcePathEdit->text().trimmed();
+      const QString selected = QFileDialog::getOpenFileName(
+          this,
+          TranslationManager::instance().tr(QStringLiteral("dialog.render_output.audio_source_title"), QStringLiteral("外部音声ファイルを選択")),
+          startDir,
+          TranslationManager::instance().tr(QStringLiteral("dialog.render_output.audio_source_filter"), QStringLiteral("音声ファイル (*.wav *.mp3 *.m4a *.aac *.flac *.ogg);;すべてのファイル (*.*)")));
+      if (!selected.isEmpty()) {
+        impl_->audioSourcePathEdit->setText(QDir::toNativeSeparators(selected));
+      }
+    });
+    audioSourceRow->addWidget(impl_->audioSourcePathEdit, 1);
+    audioSourceRow->addWidget(chooseAudioFile);
+    formLayout->addRow(
+        TranslationManager::instance().tr(QStringLiteral("dialog.render_output.audio_source_file"), QStringLiteral("外部音声:")),
+        audioSourceRow);
 
     // Multi-channel (AOV) export toggle
     impl_->multiChannelCheck = new QCheckBox(QStringLiteral("Multi-channel EXR (AOV: Depth/Normal/Velocity/ObjectID/MaterialID/Albedo/Emission/Position/UV)"), this);
@@ -3384,6 +3422,20 @@ double ArtifactRenderOutputSettingDialog::compositionFrameRate() const
    return impl_->audioSampleRateCombo
        ? impl_->audioSampleRateCombo->currentData().toInt()
        : 48000;
+ }
+
+ void ArtifactRenderOutputSettingDialog::setAudioSourcePath(const QString& path)
+ {
+   if (impl_->audioSourcePathEdit) {
+     impl_->audioSourcePathEdit->setText(path);
+   }
+ }
+
+ QString ArtifactRenderOutputSettingDialog::audioSourcePath() const
+ {
+   return impl_->audioSourcePathEdit
+       ? impl_->audioSourcePathEdit->text().trimmed()
+       : QString();
  }
 
  void ArtifactRenderOutputSettingDialog::setPreflightSummary(const QString& summary)

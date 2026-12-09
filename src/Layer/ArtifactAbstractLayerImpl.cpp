@@ -369,6 +369,7 @@ public:
     ArtifactCore::Optional<LayerEvaluationState> authoritativeComponentState_;
     int64_t authoritativeComponentFrame_ =
         std::numeric_limits<int64_t>::min();
+    std::uint64_t authoritativeComponentRevision_ = 0;
     LayerEvaluationState componentEvaluationState_;
     int layoutMode_ = 0;
     int layoutAnchorMode_ = 0;

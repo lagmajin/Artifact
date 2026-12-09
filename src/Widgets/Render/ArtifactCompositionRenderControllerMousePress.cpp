@@ -2109,6 +2109,11 @@ void CompositionRenderController::handleMousePress(QMouseEvent *event) {
       event->accept();
       return;
     }
+    if (beginJointAnchorDrag(physicalPoint)) {
+      notifyViewportInteractionActivity();
+      event->accept();
+      return;
+    }
     if (beginShapeOperatorDrag(physicalPoint)) {
       notifyViewportInteractionActivity();
       event->accept();

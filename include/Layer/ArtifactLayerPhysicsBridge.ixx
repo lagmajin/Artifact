@@ -7,7 +7,9 @@ export module Artifact.Layer.PhysicsBridge;
 
 import Memory.SharedPtr;
 import Utils.Id;
+import Artifact.Layer.Physics;
 import Physics2D;
+import Physics.RigidBody3D;
 import Physics.Mpm2D;
 import Physics.SoftBody;
 import Physics.Cloth3D;
@@ -36,11 +38,41 @@ bool compositionHasRigidBody3D(
 bool addCompositionRigidBody3DBox(
     const ArtifactCore::CompositionID& compositionId,
     const ArtifactCore::LayerID& layerId, const QVector3D& positionMeters,
-    const QVector3D& halfExtentsMeters, const QVector3D& rotationDegrees);
+    const QVector3D& halfExtentsMeters, const QVector3D& rotationDegrees,
+    float density, float friction, float restitution, float linearDamping,
+    float angularDamping, float gravityFactor,
+    bool continuousCollisionDetection, Physics3DBodyMode motionType,
+    std::uint8_t collisionLayer = 0,
+    std::uint16_t collisionMask = 0xFFFF, bool sensor = false);
 bool addCompositionRigidBody3DSphere(
     const ArtifactCore::CompositionID& compositionId,
     const ArtifactCore::LayerID& layerId, const QVector3D& positionMeters,
-    float radiusMeters, const QVector3D& rotationDegrees);
+    float radiusMeters, const QVector3D& rotationDegrees,
+    float density, float friction, float restitution, float linearDamping,
+    float angularDamping, float gravityFactor,
+    bool continuousCollisionDetection, Physics3DBodyMode motionType,
+    std::uint8_t collisionLayer = 0,
+    std::uint16_t collisionMask = 0xFFFF, bool sensor = false);
+bool setCompositionRigidBody3DMaterial(
+    const ArtifactCore::CompositionID& compositionId,
+    const ArtifactCore::LayerID& layerId, float friction,
+    float restitution);
+bool setCompositionRigidBody3DDynamics(
+    const ArtifactCore::CompositionID& compositionId,
+    const ArtifactCore::LayerID& layerId, float density,
+    float linearDamping, float angularDamping, float gravityFactor,
+    bool continuousCollisionDetection);
+bool setCompositionRigidBody3DCollision(
+    const ArtifactCore::CompositionID& compositionId,
+    const ArtifactCore::LayerID& layerId, std::uint8_t collisionLayer,
+    std::uint16_t collisionMask, bool sensor);
+void copyCompositionRigidBody3DContactSnapshot(
+    const ArtifactCore::CompositionID& compositionId,
+    ArtifactCore::Physics3DContactSnapshot& output);
+bool setCompositionRigidBody3DBodyTransform(
+    const ArtifactCore::CompositionID& compositionId,
+    const ArtifactCore::LayerID& layerId, const QVector3D& positionMeters,
+    const QVector3D& rotationDegrees, float deltaSeconds);
 void removeCompositionRigidBody3D(
     const ArtifactCore::CompositionID& compositionId,
     const ArtifactCore::LayerID& layerId);

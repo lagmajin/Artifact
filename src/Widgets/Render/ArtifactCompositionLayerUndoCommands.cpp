@@ -226,6 +226,80 @@ private:
   bool firstRedo_ = true;
 };
 
+class JointAnchorUndoCommand final : public UndoCommand {
+public:
+  JointAnchorUndoCommand(ArtifactAbstractLayerPtr layer, QPointF beforeOwner,
+                         QPointF beforeTarget, QPointF afterOwner,
+                         QPointF afterTarget)
+      : layer_(layer), beforeOwner_(beforeOwner),
+        beforeTarget_(beforeTarget), afterOwner_(afterOwner),
+        afterTarget_(afterTarget) {}
+
+  void undo() override {
+    lastOperationSucceeded_ = apply(beforeOwner_, beforeTarget_);
+  }
+  void redo() override {
+    const bool allowPreApplied = firstRedo_;
+    firstRedo_ = false;
+    lastOperationSucceeded_ = apply(afterOwner_, afterTarget_,
+                                    allowPreApplied);
+  }
+  bool lastOperationSucceeded() const override { return lastOperationSucceeded_; }
+  QString label() const override {
+    return QStringLiteral("Adjust Joint Anchor");
+  }
+
+private:
+  bool apply(const QPointF &owner, const QPointF &target,
+             bool allowPreApplied = false) {
+    auto layer = layer_.lock();
+    if (!layer) return false;
+    const auto near = [](double a, double b) {
+      return std::abs(a - b) <= 0.000001;
+    };
+    const bool alreadyThere =
+        near(layer->jointOwnerAnchorOffset().x(), owner.x()) &&
+        near(layer->jointOwnerAnchorOffset().y(), owner.y()) &&
+        near(layer->jointTargetAnchorOffset().x(), target.x()) &&
+        near(layer->jointTargetAnchorOffset().y(), target.y());
+    if (alreadyThere && allowPreApplied) return true;
+    const bool ok =
+        layer->setLayerPropertyValue(
+            QStringLiteral("component.joint.ownerAnchorX"), owner.x()) &&
+        layer->setLayerPropertyValue(
+            QStringLiteral("component.joint.ownerAnchorY"), owner.y()) &&
+        layer->setLayerPropertyValue(
+            QStringLiteral("component.joint.targetAnchorX"), target.x()) &&
+        layer->setLayerPropertyValue(
+            QStringLiteral("component.joint.targetAnchorY"), target.y());
+    if (!ok) return false;
+    const bool verified =
+        near(layer->jointOwnerAnchorOffset().x(), owner.x()) &&
+        near(layer->jointOwnerAnchorOffset().y(), owner.y()) &&
+        near(layer->jointTargetAnchorOffset().x(), target.x()) &&
+        near(layer->jointTargetAnchorOffset().y(), target.y());
+    if (!verified) return false;
+    layer->setDirty(LayerDirtyFlag::Property);
+    layer->changed();
+    if (auto *comp = static_cast<ArtifactAbstractComposition *>(
+            layer->composition())) {
+      ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
+          LayerChangedEvent{comp->id().toString(), layer->id().toString(),
+                            LayerChangedEvent::ChangeType::Modified});
+    }
+    if (auto *manager = UndoManager::instance()) manager->notifyAnythingChanged();
+    return true;
+  }
+
+  ArtifactAbstractLayerWeak layer_;
+  QPointF beforeOwner_;
+  QPointF beforeTarget_;
+  QPointF afterOwner_;
+  QPointF afterTarget_;
+  bool lastOperationSucceeded_ = true;
+  bool firstRedo_ = true;
+};
+
 class ShapeStarInnerRadiusUndoCommand final : public UndoCommand {
  public:
   ShapeStarInnerRadiusUndoCommand(ArtifactAbstractLayerPtr layer, float before,

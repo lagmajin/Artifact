@@ -9,10 +9,13 @@ module;
 #include <QJsonObject>
 #include <QMatrix4x4>
 #include <QVariant>
+#include <Graphics/InstanceData.h>
 
 module Artifact.Layers.GaussianSplat;
 
 import Artifact.Layer.CloneEffectSupport;
+import Artifact.Layer.Abstract;
+import Artifact.Layer.Type;
 import Artifact.Composition.Access;
 import Artifact.Composition.Abstract;
 import Time.Rational;
@@ -26,6 +29,8 @@ import Mesh;
 import Material.Material;
 import Property.Abstract;
 import Property.Group;
+import Utils.String.UniString;
+import Container.Debug.Registry;
 
 namespace Artifact {
 

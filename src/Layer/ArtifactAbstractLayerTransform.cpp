@@ -66,6 +66,17 @@ int64_t currentTimelineFrame(const ArtifactAbstractLayer* layer);
 RationalTime currentTimelineTime(const ArtifactAbstractLayer* layer);
 RationalTime timelineTimeForFramePosition(const ArtifactAbstractLayer* layer,
                                           const FramePosition& position);
+static bool compositionRigidSimulationIsCurrentAt(
+    const ArtifactAbstractLayer* layer, const int64_t frame,
+    const bool required) {
+  if (!required) return true;
+  if (!layer) return false;
+  auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+      layer->composition());
+  if (!composition) return true;
+  return frame == composition->framePosition().framePosition() &&
+         frame >= composition->physics2DSimulationStartFrame();
+}
 bool configureLiquidContainerPolygon(
     const ArtifactAbstractLayer* layer, ArtifactCore::LiquidSolver2D& liquid,
     int requestedOpeningEdge = -1,
@@ -121,6 +132,15 @@ QPointF parentAutoLayoutOffset(const ArtifactAbstractLayer* layer,
                              ? paddingYProperty->getValue().toDouble() : 0.0;
   qreal cursorX = parentBounds.left() + paddingX;
   qreal cursorY = parentBounds.top() + paddingY;
+  const qreal startX = cursorX;
+  const qreal startY = cursorY;
+  const auto maxPerRowProperty = parent->getProperty(
+      QStringLiteral("component.layout.maxPerRow"));
+  const int maxPerRow = maxPerRowProperty
+                            ? std::max(0, maxPerRowProperty->getValue().toInt())
+                            : 0;
+  int inRow = 0;
+  qreal rowExtent = 0.0;  // tallest (horizontal) / widest (vertical) item in this row/column
   const auto siblings = composition->childLayersOf(parent->id());
   for (const auto& sibling : siblings) {
     if (!sibling) continue;
@@ -128,6 +148,17 @@ QPointF parentAutoLayoutOffset(const ArtifactAbstractLayer* layer,
         QStringLiteral("component.layout.mode"));
     if (siblingParticipation && siblingParticipation->getValue().toInt() == 2) {
       continue;
+    }
+    if (maxPerRow > 0 && inRow >= maxPerRow) {
+      if (vertical) {
+        cursorY = startY;
+        cursorX += rowExtent + gap;
+      } else {
+        cursorX = startX;
+        cursorY += rowExtent + gap;
+      }
+      rowExtent = 0.0;
+      inRow = 0;
     }
     const QRectF bounds = sibling->visualLocalBounds();
     if (sibling.get() == layer) {
@@ -154,6 +185,11 @@ QPointF parentAutoLayoutOffset(const ArtifactAbstractLayer* layer,
       }
       return QPointF(targetX, targetY);
     }
+    rowExtent = std::max(
+        rowExtent,
+        vertical ? std::max<qreal>(0.0, bounds.width())
+                 : std::max<qreal>(0.0, bounds.height()));
+    ++inRow;
     if (vertical) {
       cursorY += std::max<qreal>(0.0, bounds.height()) + gap;
     } else {
@@ -349,14 +385,24 @@ QTransform ArtifactAbstractLayer::getLocalTransform() const {
   }
 
   const int64_t curFrame = currentTimelineFrame(this);
+  const bool rigidPhysicsRequired = impl_->collisionComponentEnabled_ ||
+      impl_->jointComponentEnabled_ ||
+      impl_->physicsComponent_.authoring().solverKind ==
+          PhysicsSolverKind::RigidBody2D;
+  const bool rigidSimulationActive =
+      compositionRigidSimulationIsCurrentAt(
+          this, curFrame, rigidPhysicsRequired);
   if (!impl_->collisionComponentEnabled_ && !impl_->jointComponentEnabled_ &&
       hasRigidBodyPhysics()) {
     const_cast<ArtifactAbstractLayer*>(this)->disableRigidBodyPhysics();
   }
-  if ((impl_->collisionComponentEnabled_ || impl_->jointComponentEnabled_) && !hasRigidBodyPhysics()) {
+  if (rigidSimulationActive &&
+      (impl_->collisionComponentEnabled_ || impl_->jointComponentEnabled_) &&
+      !hasRigidBodyPhysics()) {
     const_cast<ArtifactAbstractLayer*>(this)->enableRigidBodyPhysics();
   }
-  if (impl_->physicsComponent_.enabled() && !hasRigidBodyPhysics()) {
+  if (rigidSimulationActive && impl_->physicsComponent_.enabled() &&
+      !hasRigidBodyPhysics()) {
     if (impl_->collisionComponentEnabled_) {
       if (auto* composition =
               dynamic_cast<ArtifactAbstractComposition*>(
@@ -408,7 +454,7 @@ QTransform ArtifactAbstractLayer::getLocalTransform() const {
     }
   }
 
-  if (hasRigidBodyPhysics()) {
+  if (rigidSimulationActive && hasRigidBodyPhysics()) {
     auto world = LayerPhysics::rigidWorld(id());
     if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
             impl_->composition_.data());
@@ -681,6 +727,13 @@ QMatrix4x4 ArtifactAbstractLayer::getLocalTransform4x4() const {
     return getLocalTransform4x4At(time);
   }
   const int64_t frame = impl_->currentFrame_;
+  const bool rigidPhysicsRequired = impl_->collisionComponentEnabled_ ||
+      impl_->jointComponentEnabled_ ||
+      impl_->physicsComponent_.authoring().solverKind ==
+          PhysicsSolverKind::RigidBody2D;
+  const bool rigidSimulationActive =
+      compositionRigidSimulationIsCurrentAt(
+          this, currentTimelineFrame(this), rigidPhysicsRequired);
   const double fps = effectiveLayerFrameRate(this);
   auto evaluateDouble = [this, &time](const QString &propertyPath,
                                       double fallback) {
@@ -794,10 +847,13 @@ QMatrix4x4 ArtifactAbstractLayer::getLocalTransform4x4() const {
       hasRigidBodyPhysics()) {
     const_cast<ArtifactAbstractLayer*>(this)->disableRigidBodyPhysics();
   }
-  if ((impl_->collisionComponentEnabled_ || impl_->jointComponentEnabled_) && !hasRigidBodyPhysics()) {
+  if (rigidSimulationActive &&
+      (impl_->collisionComponentEnabled_ || impl_->jointComponentEnabled_) &&
+      !hasRigidBodyPhysics()) {
     const_cast<ArtifactAbstractLayer*>(this)->enableRigidBodyPhysics();
   }
-  if (impl_->physicsComponent_.enabled() && !hasRigidBodyPhysics()) {
+  if (rigidSimulationActive && impl_->physicsComponent_.enabled() &&
+      !hasRigidBodyPhysics()) {
     if (impl_->collisionComponentEnabled_) {
       if (auto* composition =
               dynamic_cast<ArtifactAbstractComposition*>(
@@ -850,7 +906,7 @@ QMatrix4x4 ArtifactAbstractLayer::getLocalTransform4x4() const {
     }
   }
 
-  if (hasRigidBodyPhysics()) {
+  if (rigidSimulationActive && hasRigidBodyPhysics()) {
     auto world = LayerPhysics::rigidWorld(id());
     if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
             impl_->composition_.data());

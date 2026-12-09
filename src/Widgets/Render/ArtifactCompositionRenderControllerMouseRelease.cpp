@@ -1029,6 +1029,11 @@ void CompositionRenderController::handleMouseRelease() {
     endShapeParamDrag();
     return;
   }
+  // Joint anchor drag session ends with its own Undo commit.
+  if (impl_->jointAnchorDragMode_ != 0) {
+    endJointAnchorDrag();
+    return;
+  }
   // F5: operator drag session ends with its own Undo commit.
   if (impl_->shapeOpDragOp_ >= 0) {
     endShapeOperatorDrag();

@@ -40,6 +40,8 @@ import Artifact.Layer.Shape;
 import Artifact.Layer.Paint;
 import Artifact.Layer.CloneEffectSupport;
 import Artifact.Layers.Model3D;
+import Artifact.LOD.Manager;
+import Shape.Operator;
 import Mesh;
 import Layer.Blend;
 import Artifact.Widgets.PieMenu;
@@ -1307,6 +1309,66 @@ void drawShapeOperatorHud(ArtifactIRenderer *renderer,
                      lines.join(QLatin1Char('\n')), font,
                      {0.95f, 0.97f, 1.0f, 1.0f},
                      Qt::AlignLeft | Qt::AlignTop);
+}
+
+// Joint anchor handles for the selected layer. The owner anchor sits on
+// the owner layer and the target anchor on the resolved target layer;
+// Both offsets are stored on the owner (component.joint.*), mirroring the
+// per-body local anchors used by ArtifactAbstractComposition.
+void drawJointAnchorOverlay(ArtifactIRenderer *renderer,
+                            const ArtifactAbstractLayerPtr &ownerLayer,
+                            const ArtifactAbstractLayerPtr &targetLayer,
+                            const JointAnchorOverlayState &state)
+{
+  if (!renderer || !ownerLayer || ownerLayer->is3D() ||
+      ownerLayer->isLocked() || ownerLayer->isSelectionLocked() ||
+      !ownerLayer->jointComponentEnabled()) {
+    return;
+  }
+  const float zoom = std::max(0.001f, renderer->getZoom());
+  const bool showTarget = targetLayer && !targetLayer->is3D();
+  const QPointF ownerCanvas = ownerLayer->getGlobalTransform().map(
+      ownerLayer->localBounds().center() +
+      ownerLayer->jointOwnerAnchorOffset());
+  QPointF targetCanvas;
+  if (showTarget) {
+    targetCanvas = targetLayer->getGlobalTransform().map(
+        targetLayer->localBounds().center() +
+        ownerLayer->jointTargetAnchorOffset());
+    const FloatColor shadow{0.0f, 0.0f, 0.0f, 0.55f};
+    const FloatColor lineColor{0.0f, 0.70f, 1.0f, 0.85f};
+    renderer->drawThickLineLocal(
+        {static_cast<float>(ownerCanvas.x()),
+         static_cast<float>(ownerCanvas.y())},
+        {static_cast<float>(targetCanvas.x()),
+         static_cast<float>(targetCanvas.y())},
+        5.5f, shadow);
+    renderer->drawThickLineLocal(
+        {static_cast<float>(ownerCanvas.x()),
+         static_cast<float>(ownerCanvas.y())},
+        {static_cast<float>(targetCanvas.x()),
+         static_cast<float>(targetCanvas.y())},
+        2.5f, lineColor);
+  }
+  const auto drawHandle = [&](const QPointF &canvasPt, int mode) {
+    const bool active = state.dragging == mode;
+    const bool hovered = !active && state.hovered == mode;
+    const float radius =
+        std::max(4.0f, 7.0f / zoom) * (active ? 1.35f : 1.0f);
+    const FloatColor color = active   ? FloatColor{1.0f, 0.42f, 0.24f, 1.0f}
+                             : hovered ? FloatColor{1.0f, 0.65f, 0.15f, 1.0f}
+                                       : FloatColor{0.0f, 0.70f, 1.0f, 1.0f};
+    renderer->drawCircle(static_cast<float>(canvasPt.x()),
+                         static_cast<float>(canvasPt.y()), radius, color,
+                         1.0f, true);
+    renderer->drawCircle(static_cast<float>(canvasPt.x()),
+                         static_cast<float>(canvasPt.y()), radius,
+                         FloatColor{1.0f, 1.0f, 1.0f, 0.7f}, 1.0f, false);
+  };
+  drawHandle(ownerCanvas, 1);
+  if (showTarget) {
+    drawHandle(targetCanvas, 2);
+  }
 }
 
 // F1 (Phase D-1): vertex/tangent/segment emphasis for the selected shape

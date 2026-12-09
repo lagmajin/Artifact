@@ -214,6 +214,7 @@ bool isComponentActivationProperty(const QString &propertyName) {
       QStringLiteral("component.crowd.enabled"),
       QStringLiteral("component.particleEmitter.enabled"),
       QStringLiteral("component.fluid.enabled"),
+      QStringLiteral("component.rigidBody3D.enabled"),
       QStringLiteral("component.pyro.enabled"),
   };
   return activationProperties.contains(propertyName, Qt::CaseInsensitive);
@@ -2069,6 +2070,41 @@ ArtifactPropertyEditorRowWidget *createPropertyRow(
                   notifyLayerPropertyAnimationChanged(layer);
                 }
               });
+        });
+  }
+
+  // Joint target pick-whip: the Timeline parent-link drag carries a layer
+  // id, which the joint routed setter accepts directly (id-first, then
+  // unique name). Registered outside the expression-button block because
+  // the String target property is not animatable.
+  if (layer && property.getName() ==
+                   QStringLiteral("component.joint.targetLayer")) {
+    row->setLayerReferenceDropHandler(
+        [propertyPtr, layer, keyframeChanged](const QString& droppedLayerId) {
+          if (droppedLayerId.isEmpty() ||
+              droppedLayerId == layer->id().toString()) {
+            return;
+          }
+          const QString before =
+              propertyPtr ? propertyPtr->getValue().toString() : QString{};
+          if (before == droppedLayerId) {
+            return;
+          }
+          if (auto* mgr = UndoManager::instance()) {
+            if (!mgr->push(std::make_unique<SetLayerPropertyValueCommand>(
+                    layer, QStringLiteral("component.joint.targetLayer"),
+                    QVariant(before), QVariant(droppedLayerId),
+                    QStringLiteral("Set Joint Target Layer")))) {
+              return;
+            }
+          } else {
+            layer->setLayerPropertyValue(
+                QStringLiteral("component.joint.targetLayer"),
+                QVariant(droppedLayerId));
+          }
+          if (keyframeChanged) {
+            keyframeChanged(QStringLiteral("component.joint.targetLayer"));
+          }
         });
   }
 

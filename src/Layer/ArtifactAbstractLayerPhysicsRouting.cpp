@@ -143,6 +143,189 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
         syncRigidBodyPhysicsToBounds();
       }
     };
+    if (propertyPath == QStringLiteral("component.rigidBody3D.enabled")) {
+      if (!is3D()) return false;
+      if (value.toBool()) {
+        enableRigidBody3DPhysics();
+        if (!hasRigidBody3DPhysics()) return false;
+      } else {
+        disableRigidBody3DPhysics();
+      }
+      impl_->syncBuiltinComponentDescriptors();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(
+          QStringLiteral("component.rigidBody3D.enabled"));
+      syncRoutedPropertyCache(
+          QStringLiteral("component.rigidBody3D.motionType"));
+      return true;
+    }
+    if (propertyPath == QStringLiteral("component.rigidBody3D.motionType")) {
+      if (!is3D()) return false;
+      const auto mode = static_cast<Physics3DBodyMode>(
+          std::clamp(value.toInt(),
+                     static_cast<int>(Physics3DBodyMode::Dynamic),
+                     static_cast<int>(Physics3DBodyMode::Kinematic)));
+      auto& authoring = impl_->physicsComponent_.authoring();
+      if (authoring.rigidBody3DMode == mode) return true;
+      authoring.rigidBody3DMode = mode;
+      if (hasRigidBody3DPhysics()) {
+        if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+                impl_->composition_.data())) {
+          LayerPhysics::removeCompositionRigidBody3D(
+              composition->id(), id());
+        }
+        enableRigidBody3DPhysics();
+      } else {
+        impl_->syncBuiltinComponentDescriptors();
+      }
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(
+          QStringLiteral("component.rigidBody3D.motionType"));
+      return true;
+    }
+    const bool changesRigidBody3DFriction =
+        propertyPath == QStringLiteral("component.rigidBody3D.friction");
+    const bool changesRigidBody3DRestitution =
+        propertyPath == QStringLiteral("component.rigidBody3D.restitution");
+    if (changesRigidBody3DFriction || changesRigidBody3DRestitution) {
+      if (!is3D()) return false;
+      const double valueDouble = value.toDouble();
+      if (!std::isfinite(valueDouble)) return false;
+      auto& settings = impl_->physicsComponent_.settings();
+      const float coefficient = static_cast<float>(
+          std::clamp(valueDouble, 0.0, 1.0));
+      const float friction = changesRigidBody3DFriction
+                                 ? coefficient
+                                 : settings.rigidBody3DFriction;
+      const float restitution = changesRigidBody3DRestitution
+                                    ? coefficient
+                                    : settings.rigidBody3DRestitution;
+      if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+              impl_->composition_.data());
+          composition &&
+          LayerPhysics::compositionHasRigidBody3D(composition->id(), id()) &&
+          !LayerPhysics::setCompositionRigidBody3DMaterial(
+              composition->id(), id(), friction, restitution)) {
+        return false;
+      }
+      settings.rigidBody3DFriction = friction;
+      settings.rigidBody3DRestitution = restitution;
+      impl_->syncBuiltinComponentDescriptors();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
+      return true;
+    }
+    const bool changesRigidBody3DDensity =
+        propertyPath == QStringLiteral("component.rigidBody3D.density");
+    const bool changesRigidBody3DLinearDamping =
+        propertyPath == QStringLiteral("component.rigidBody3D.linearDamping");
+    const bool changesRigidBody3DAngularDamping =
+        propertyPath == QStringLiteral("component.rigidBody3D.angularDamping");
+    const bool changesRigidBody3DGravityFactor =
+        propertyPath == QStringLiteral("component.rigidBody3D.gravityFactor");
+    const bool changesRigidBody3DCCD =
+        propertyPath == QStringLiteral("component.rigidBody3D.ccd");
+    if (changesRigidBody3DDensity || changesRigidBody3DLinearDamping ||
+        changesRigidBody3DAngularDamping ||
+        changesRigidBody3DGravityFactor || changesRigidBody3DCCD) {
+      if (!is3D()) return false;
+      auto& settings = impl_->physicsComponent_.settings();
+      float density = settings.rigidBody3DDensity;
+      float linearDamping = settings.rigidBody3DLinearDamping;
+      float angularDamping = settings.rigidBody3DAngularDamping;
+      float gravityFactor = settings.rigidBody3DGravityFactor;
+      bool continuousCollisionDetection =
+          settings.rigidBody3DContinuousCollisionDetection;
+      if (changesRigidBody3DCCD) {
+        continuousCollisionDetection = value.toBool();
+      } else {
+        const double valueDouble = value.toDouble();
+        if (!std::isfinite(valueDouble)) return false;
+        if (changesRigidBody3DDensity) {
+          density = static_cast<float>(std::clamp(valueDouble, 1.0, 10000.0));
+        } else if (changesRigidBody3DLinearDamping) {
+          linearDamping = static_cast<float>(
+              std::clamp(valueDouble, 0.0, 1.0));
+        } else if (changesRigidBody3DAngularDamping) {
+          angularDamping = static_cast<float>(
+              std::clamp(valueDouble, 0.0, 1.0));
+        } else {
+          gravityFactor = static_cast<float>(
+              std::clamp(valueDouble, 0.0, 2.0));
+        }
+      }
+      if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+              impl_->composition_.data());
+          composition &&
+          LayerPhysics::compositionHasRigidBody3D(composition->id(), id()) &&
+          !LayerPhysics::setCompositionRigidBody3DDynamics(
+              composition->id(), id(), density, linearDamping,
+              angularDamping, gravityFactor,
+              continuousCollisionDetection)) {
+        return false;
+      }
+      settings.rigidBody3DDensity = density;
+      settings.rigidBody3DLinearDamping = linearDamping;
+      settings.rigidBody3DAngularDamping = angularDamping;
+      settings.rigidBody3DGravityFactor = gravityFactor;
+      settings.rigidBody3DContinuousCollisionDetection =
+          continuousCollisionDetection;
+      impl_->syncBuiltinComponentDescriptors();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
+      return true;
+    }
+    const bool changesRigidBody3DCollisionLayer =
+        propertyPath == QStringLiteral(
+            "component.rigidBody3D.collisionLayer");
+    const bool changesRigidBody3DCollisionMask =
+        propertyPath == QStringLiteral(
+            "component.rigidBody3D.collisionMask");
+    const bool changesRigidBody3DSensor =
+        propertyPath == QStringLiteral("component.rigidBody3D.sensor");
+    if (changesRigidBody3DCollisionLayer ||
+        changesRigidBody3DCollisionMask || changesRigidBody3DSensor) {
+      if (!is3D()) return false;
+      auto& settings = impl_->physicsComponent_.settings();
+      std::uint8_t collisionLayer = settings.rigidBody3DCollisionLayer;
+      std::uint16_t collisionMask = settings.rigidBody3DCollisionMask;
+      bool sensor = settings.rigidBody3DSensor;
+      if (changesRigidBody3DSensor) {
+        sensor = value.toBool();
+      } else {
+        bool validInteger = false;
+        const int integerValue = value.toInt(&validInteger);
+        if (!validInteger) return false;
+        if (changesRigidBody3DCollisionLayer) {
+          collisionLayer = static_cast<std::uint8_t>(
+              std::clamp(integerValue, 0, 15));
+        } else {
+          collisionMask = static_cast<std::uint16_t>(
+              std::clamp(integerValue, 0, 65535));
+        }
+      }
+      if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+              impl_->composition_.data());
+          composition &&
+          LayerPhysics::compositionHasRigidBody3D(composition->id(), id()) &&
+          !LayerPhysics::setCompositionRigidBody3DCollision(
+              composition->id(), id(), collisionLayer, collisionMask,
+              sensor)) {
+        return false;
+      }
+      settings.rigidBody3DCollisionLayer = collisionLayer;
+      settings.rigidBody3DCollisionMask = collisionMask;
+      settings.rigidBody3DSensor = sensor;
+      impl_->syncBuiltinComponentDescriptors();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
+      return true;
+    }
     if (propertyPath == QStringLiteral("component.collision.enabled")) {
       impl_->collisionComponentEnabled_ = value.toBool();
       impl_->lastCollisionImpactFrame_ =
@@ -252,9 +435,16 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       impl_->jointComponentEnabled_ = value.toBool();
       impl_->jointBroken_ = false;
       if (impl_->jointComponentEnabled_ && !hasRigidBodyPhysics()) {
-        // A joint needs a simulated body; the rigid entry doubles as the
-        // previously unreachable enableRigidBodyPhysics() call site.
-        enableRigidBodyPhysics();
+        auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+            impl_->composition_.data());
+        const bool simulationStarted =
+            !composition || currentTimelineFrame(this) >=
+                composition->physics2DSimulationStartFrame();
+        if (simulationStarted) {
+          // A joint needs a body, but a Composition owns its start boundary.
+          // The frame evaluator will create it when that boundary is reached.
+          enableRigidBodyPhysics();
+        }
       }
       if (!impl_->jointComponentEnabled_) {
         if (auto* comp = dynamic_cast<ArtifactAbstractComposition*>(impl_->composition_.data())) {

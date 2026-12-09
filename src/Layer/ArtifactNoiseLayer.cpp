@@ -4,6 +4,7 @@ module;
 #include <cmath>
 #include <QColor>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QMatrix4x4>
 #include <QSize>
@@ -69,6 +70,10 @@ QString noiseKindToString(
     return gradientMode == ArtifactCore::ProceduralTextureGradientMode::Radial
                ? QStringLiteral("gradientRadial")
                : QStringLiteral("gradientLinear");
+  case K::Ridged:
+    return QStringLiteral("ridged");
+  case K::Billow:
+    return QStringLiteral("billow");
   default:
     return QStringLiteral("perlin");
   }
@@ -104,6 +109,10 @@ void noiseKindFromString(
     if (text == QLatin1String("gradientRadial")) {
       gradientMode = ArtifactCore::ProceduralTextureGradientMode::Radial;
     }
+  } else if (text == QLatin1String("ridged")) {
+    kind = ArtifactCore::ProceduralTextureGeneratorKind::Ridged;
+  } else if (text == QLatin1String("billow")) {
+    kind = ArtifactCore::ProceduralTextureGeneratorKind::Billow;
   }
 }
 
@@ -132,12 +141,15 @@ QString noiseSignatureKey(
   key += QLatin1Char('|') + QString::number(p.lacunarity);
   key += QLatin1Char('|') + QString::number(p.gain);
   key += QLatin1Char('|') + QString::number(p.cellJitter);
+  key += QLatin1Char('|') + QString::number(p.evolution);
   key += QLatin1Char('|') + QString::number(post.invert);
   key += QLatin1Char('|') + QString::number(post.gamma);
   key += QLatin1Char('|') + QString::number(post.domainWarpEnabled);
   key += QLatin1Char('|') + QString::number(post.warpAmplitude);
   key += QLatin1Char('|') + QString::number(post.useSecondary);
   key += QLatin1Char('|') + QString::number(settings.seamless);
+  key += QLatin1Char('|') +
+          QString::number(static_cast<int>(settings.seamlessMode));
   key += QLatin1Char('|') + QString::number(post.normalize);
   key += QLatin1Char('|') + QString::number(post.normalizeMin);
   key += QLatin1Char('|') + QString::number(post.normalizeMax);
@@ -165,9 +177,19 @@ QString noiseSignatureKey(
     key += QLatin1Char('|') + QString::number(params.lacunarity);
     key += QLatin1Char('|') + QString::number(params.gain);
     key += QLatin1Char('|') + QString::number(params.cellJitter);
+    key += QLatin1Char('|') + QString::number(params.evolution);
   };
   appendGeneratorParams(post.secondary);
   appendGeneratorParams(post.warp);
+  key += QLatin1Char('|') + QString::number(settings.colorRampEnabled);
+  key += QLatin1Char('|') +
+          QString::number(static_cast<int>(settings.colorRamp.size()));
+  for (const auto& stop : settings.colorRamp) {
+    key += QLatin1Char('|') + QString::number(stop.position);
+    for (const float channel : stop.color) {
+      key += QLatin1Char(',') + QString::number(channel);
+    }
+  }
   key += QLatin1Char('|') + QString::number(colorMappingEnabled);
   for (const FloatColor* c : {&colorA, &colorB}) {
     key += QLatin1Char('|') + QString::number(c->r()) + QLatin1Char(',') +
@@ -246,6 +268,48 @@ void sanitizeNoiseSettings(ArtifactCore::ProceduralTextureSettings& settings) {
   settings.post.blendWeight = std::isfinite(settings.post.blendWeight)
                                   ? std::clamp(settings.post.blendWeight, 0.0f, 1.0f)
                                   : 0.5f;
+  // The explicit seamlessMode wins over the legacy bool. The bool itself
+  // is kept derived (true only in seamless mode) so old readers continue
+  // to observe the historical meaning.
+  if (static_cast<int>(settings.seamlessMode) < 0 ||
+      static_cast<int>(settings.seamlessMode) > 1) {
+    settings.seamlessMode =
+        settings.seamless ? ArtifactCore::ProceduralTextureSeamlessMode::Seamless
+                          : ArtifactCore::ProceduralTextureSeamlessMode::NonSeamless;
+  }
+  settings.seamless =
+      settings.seamlessMode == ArtifactCore::ProceduralTextureSeamlessMode::Seamless;
+  const auto sanitizeParams = [](ArtifactCore::ProceduralTextureGeneratorParams& params) {
+    params.octaves = std::clamp(params.octaves, 1u, 12u);
+    params.lacunarity = std::isfinite(params.lacunarity)
+                            ? std::clamp(params.lacunarity, 1.0f, 8.0f)
+                            : 2.0f;
+    params.gain = std::isfinite(params.gain)
+                      ? std::clamp(params.gain, 0.0f, 1.0f)
+                      : 0.5f;
+    params.cellJitter = std::isfinite(params.cellJitter)
+                            ? std::clamp(params.cellJitter, 0.0f, 1.0f)
+                            : 0.75f;
+    if (!std::isfinite(params.evolution)) params.evolution = 0.0f;
+  };
+  sanitizeParams(settings.post.secondary);
+  sanitizeParams(settings.post.warp);
+  if (!std::isfinite(settings.primary.evolution)) {
+    settings.primary.evolution = 0.0f;
+  }
+  for (auto& stop : settings.colorRamp) {
+    stop.position = std::isfinite(stop.position)
+                        ? std::clamp(stop.position, 0.0f, 1.0f)
+                        : 0.0f;
+    for (float& channel : stop.color) {
+      channel = std::isfinite(channel) ? std::clamp(channel, 0.0f, 1.0f) : 0.0f;
+    }
+  }
+  std::sort(settings.colorRamp.begin(), settings.colorRamp.end(),
+            [](const ArtifactCore::ProceduralTextureColorStop& a,
+               const ArtifactCore::ProceduralTextureColorStop& b) {
+              return a.position < b.position;
+            });
 }
 
 float evaluatedNoiseProperty(const ArtifactNoiseLayer* layer,
@@ -402,8 +466,24 @@ ArtifactCore::ProceduralTextureSettings evaluatedNoiseSettings(
                                   p.gain, time, frame);
   p.cellJitter = evaluatedNoiseProperty(layer, QStringLiteral("noise.cellJitter"),
                                         p.cellJitter, time, frame);
+  p.evolution = evaluatedNoiseProperty(layer, QStringLiteral("noise.evolution"),
+                                       p.evolution, time, frame);
   settings.seamless = evaluatedNoiseBoolean(
       layer, QStringLiteral("noise.seamless"), settings.seamless, time, frame);
+  settings.seamlessMode =
+      static_cast<ArtifactCore::ProceduralTextureSeamlessMode>(
+          std::clamp(std::lround(evaluatedNoiseProperty(
+                         layer, QStringLiteral("noise.seamlessMode"),
+                         static_cast<float>(settings.seamlessMode), time, frame)),
+                     0l, 1l));
+  settings.parallel = evaluatedNoiseBoolean(
+      layer, QStringLiteral("noise.parallel"), settings.parallel, time, frame);
+  settings.outputFormat =
+      static_cast<ArtifactCore::ProceduralTextureOutputFormat>(
+          std::clamp(std::lround(evaluatedNoiseProperty(
+                         layer, QStringLiteral("noise.outputFormat"),
+                         static_cast<float>(settings.outputFormat), time, frame)),
+                     1l, 3l));
   settings.post.domainWarpEnabled = evaluatedNoiseBoolean(
       layer, QStringLiteral("noise.domainWarp"), settings.post.domainWarpEnabled,
       time, frame);
@@ -458,8 +538,34 @@ ArtifactCore::ProceduralTextureSettings evaluatedNoiseSettings(
   settings.post.blendWeight = evaluatedNoiseProperty(
       layer, QStringLiteral("noise.blendWeight"), settings.post.blendWeight,
       time, frame);
+  applyEvaluatedGeneratorParams(
+      layer, QStringLiteral("noise.secondary."), time, frame,
+      settings.post.secondary);
+  applyEvaluatedGeneratorParams(layer, QStringLiteral("noise.warp."), time,
+                                frame, settings.post.warp);
+  settings.colorRampEnabled = evaluatedNoiseBoolean(
+      layer, QStringLiteral("noise.colorRampEnabled"),
+      settings.colorRampEnabled, time, frame);
   sanitizeNoiseSettings(settings);
   return settings;
+}
+
+QStringList secondaryWarpPropertySuffixes() {
+  QStringList suffixes;
+  for (const QString& base : {QStringLiteral("secondary"), QStringLiteral("warp")}) {
+    for (const QString& field : {
+             QStringLiteral("kind"), QStringLiteral("voronoiMode"),
+             QStringLiteral("gradientMode"), QStringLiteral("seed"),
+             QStringLiteral("scaleX"), QStringLiteral("scaleY"),
+             QStringLiteral("offsetX"), QStringLiteral("offsetY"),
+             QStringLiteral("rotation"), QStringLiteral("amplitude"),
+             QStringLiteral("octaves"), QStringLiteral("lacunarity"),
+             QStringLiteral("gain"), QStringLiteral("cellJitter"),
+             QStringLiteral("evolution")}) {
+      suffixes.append(base + QLatin1Char('.') + field);
+    }
+  }
+  return suffixes;
 }
 
 const QStringList& animatedNoisePropertySuffixes() {
@@ -469,7 +575,9 @@ const QStringList& animatedNoisePropertySuffixes() {
       QStringLiteral("offsetY"), QStringLiteral("rotation"),
       QStringLiteral("amplitude"), QStringLiteral("octaves"),
       QStringLiteral("lacunarity"), QStringLiteral("gain"),
-      QStringLiteral("cellJitter"), QStringLiteral("seamless"),
+      QStringLiteral("cellJitter"), QStringLiteral("evolution"),
+      QStringLiteral("seamless"), QStringLiteral("seamlessMode"),
+      QStringLiteral("parallel"), QStringLiteral("outputFormat"),
       QStringLiteral("domainWarp"), QStringLiteral("warpAmplitude"),
       QStringLiteral("useSecondary"), QStringLiteral("gamma"),
       QStringLiteral("invert"),
@@ -481,14 +589,16 @@ const QStringList& animatedNoisePropertySuffixes() {
       QStringLiteral("remapOutMax"), QStringLiteral("blendMode"),
       QStringLiteral("blendWeight"),
       QStringLiteral("colorMapping"), QStringLiteral("colorA"),
-      QStringLiteral("colorB")};
+      QStringLiteral("colorB"), QStringLiteral("colorRampEnabled")};
   return suffixes;
 }
 
 QJsonObject serializeNoiseAnimatedProperties(const ArtifactNoiseLayer* layer) {
   QJsonObject result;
   if (!layer) return result;
-  for (const auto& suffix : animatedNoisePropertySuffixes()) {
+  QStringList suffixes = animatedNoisePropertySuffixes() +
+                         secondaryWarpPropertySuffixes();
+  for (const auto& suffix : suffixes) {
     const auto property = layer->getProperty(QStringLiteral("noise.") + suffix);
     if (!property) continue;
     const auto serialized =
@@ -519,10 +629,11 @@ void restoreNoiseAnimatedProperties(ArtifactNoiseLayer* layer,
   if (!layer || properties.isEmpty()) return;
   // Construct the persistent properties before applying serialized animation.
   (void)layer->getLayerPropertyGroups();
+  const QStringList suffixes = animatedNoisePropertySuffixes() +
+                               secondaryWarpPropertySuffixes();
   for (auto it = properties.constBegin(); it != properties.constEnd(); ++it) {
     const QString suffix = it.key();
-    if (!animatedNoisePropertySuffixes().contains(suffix) ||
-        !it.value().isObject()) {
+    if (!suffixes.contains(suffix) || !it.value().isObject()) {
       continue;
     }
     auto property =
@@ -562,7 +673,63 @@ QJsonObject generatorParamsToJson(
   object[QStringLiteral("lacunarity")] = static_cast<double>(params.lacunarity);
   object[QStringLiteral("gain")] = static_cast<double>(params.gain);
   object[QStringLiteral("cellJitter")] = static_cast<double>(params.cellJitter);
+  object[QStringLiteral("evolution")] = static_cast<double>(params.evolution);
   return object;
+}
+
+void applyEvaluatedGeneratorParams(
+    const ArtifactNoiseLayer* layer,
+    const QString& prefix,
+    const ArtifactCore::RationalTime& time,
+    int64_t frame,
+    ArtifactCore::ProceduralTextureGeneratorParams& params) {
+  params.kind = static_cast<ArtifactCore::ProceduralTextureGeneratorKind>(
+      std::clamp(std::lround(evaluatedNoiseProperty(
+                     layer, prefix + QStringLiteral("kind"),
+                     static_cast<float>(params.kind), time, frame)),
+                 0l, 6l));
+  // Sub-mode keys are only meaningful for Voronoi/Gradient kinds; the
+  // primary has noise.kind for that. Keep them as plain integers here.
+  params.voronoiMode = static_cast<ArtifactCore::ProceduralTextureVoronoiMode>(
+      std::clamp(std::lround(evaluatedNoiseProperty(
+                     layer, prefix + QStringLiteral("voronoiMode"),
+                     static_cast<float>(params.voronoiMode), time, frame)),
+                 0l, 2l));
+  params.gradientMode =
+      static_cast<ArtifactCore::ProceduralTextureGradientMode>(
+          std::clamp(std::lround(evaluatedNoiseProperty(
+                         layer, prefix + QStringLiteral("gradientMode"),
+                         static_cast<float>(params.gradientMode), time, frame)),
+                     0l, 1l));
+  params.seed = static_cast<std::uint32_t>(std::max(
+      0l, std::lround(evaluatedNoiseProperty(
+              layer, prefix + QStringLiteral("seed"),
+              static_cast<float>(params.seed), time, frame))));
+  params.scale[0] = evaluatedNoiseProperty(
+      layer, prefix + QStringLiteral("scaleX"), params.scale[0], time, frame);
+  params.scale[1] = evaluatedNoiseProperty(
+      layer, prefix + QStringLiteral("scaleY"), params.scale[1], time, frame);
+  params.offset[0] = evaluatedNoiseProperty(
+      layer, prefix + QStringLiteral("offsetX"), params.offset[0], time, frame);
+  params.offset[1] = evaluatedNoiseProperty(
+      layer, prefix + QStringLiteral("offsetY"), params.offset[1], time, frame);
+  params.rotation = evaluatedNoiseProperty(
+      layer, prefix + QStringLiteral("rotation"), params.rotation, time, frame);
+  params.amplitude = evaluatedNoiseProperty(
+      layer, prefix + QStringLiteral("amplitude"), params.amplitude, time, frame);
+  params.octaves = static_cast<std::uint32_t>(std::clamp(
+      std::lround(evaluatedNoiseProperty(
+          layer, prefix + QStringLiteral("octaves"),
+          static_cast<float>(params.octaves), time, frame)),
+      1l, 12l));
+  params.lacunarity = evaluatedNoiseProperty(
+      layer, prefix + QStringLiteral("lacunarity"), params.lacunarity, time, frame);
+  params.gain = evaluatedNoiseProperty(layer, prefix + QStringLiteral("gain"),
+                                       params.gain, time, frame);
+  params.cellJitter = evaluatedNoiseProperty(
+      layer, prefix + QStringLiteral("cellJitter"), params.cellJitter, time, frame);
+  params.evolution = evaluatedNoiseProperty(
+      layer, prefix + QStringLiteral("evolution"), params.evolution, time, frame);
 }
 
 void generatorParamsFromJson(
@@ -596,6 +763,8 @@ void generatorParamsFromJson(
       object.value(QStringLiteral("gain")).toDouble(params.gain));
   params.cellJitter = static_cast<float>(
       object.value(QStringLiteral("cellJitter")).toDouble(params.cellJitter));
+  params.evolution = static_cast<float>(
+      object.value(QStringLiteral("evolution")).toDouble(params.evolution));
 }
 } // namespace
 
@@ -717,9 +886,13 @@ ArtifactNoiseLayer::resolveLayerSourceOverride() const {
   auto settings = evaluatedNoiseSettings(this, impl_->sourceSettings());
   const auto time = noiseEvaluationTime(this);
   const int64_t frame = time.value();
-  const bool colorMapping = evaluatedNoiseBoolean(
-      this, QStringLiteral("noise.colorMapping"),
-      impl_->colorMapping(), time, frame);
+  // The Core color ramp replaces the legacy 2-stop mapping when enabled:
+  // generate() already writes ramped colors, so the layer-local lerp below
+  // must not run a second time.
+  const bool colorMapping = !settings.colorRampEnabled &&
+      evaluatedNoiseBoolean(
+          this, QStringLiteral("noise.colorMapping"),
+          impl_->colorMapping(), time, frame);
   const auto colorA = evaluatedNoiseColor(
       this, QStringLiteral("noise.colorA"), impl_->colorAValue(), time);
   const auto colorB = evaluatedNoiseColor(
@@ -783,7 +956,15 @@ void ArtifactNoiseLayer::draw(ArtifactIRenderer* renderer) {
   const bool colorMapping = evaluatedNoiseBoolean(
       this, QStringLiteral("noise.colorMapping"),
       impl_->colorMapping(), time, frame);
-  if (!colorMapping) {
+  // Normalize is a whole-image statistic computed only on CPU; when it is
+  // on, skip the GPU compute path so preview and final render agree.
+  const bool normalizeEnabled = impl_->sourceSettings().post.normalize ||
+      [&] {
+        const auto prop = getProperty(QStringLiteral("noise.normalize"));
+        return prop && prop->evaluateValue(time).toBool();
+      }();
+  const bool colorRampEnabled = evaluatedNoiseSettings(this, impl_->sourceSettings()).colorRampEnabled;
+  if (!colorMapping && !normalizeEnabled && !colorRampEnabled) {
     auto gpuSettings = evaluatedNoiseSettings(this, impl_->sourceSettings());
     gpuSettings.width = size.width;
     gpuSettings.height = size.height;
@@ -862,9 +1043,26 @@ QJsonObject ArtifactNoiseLayer::toJson() const {
   noiseObj["lacunarity"] = static_cast<double>(p.lacunarity);
   noiseObj["gain"] = static_cast<double>(p.gain);
   noiseObj["cellJitter"] = static_cast<double>(p.cellJitter);
+  noiseObj["evolution"] = static_cast<double>(p.evolution);
   noiseObj["seamless"] = settings.seamless;
+  noiseObj["seamlessMode"] = static_cast<int>(settings.seamlessMode);
   noiseObj["parallel"] = settings.parallel;
   noiseObj["outputFormat"] = static_cast<int>(settings.outputFormat);
+  noiseObj["colorRampEnabled"] = settings.colorRampEnabled;
+  {
+    QJsonArray stops;
+    for (const auto& stop : settings.colorRamp) {
+      QJsonObject stopObj;
+      stopObj["position"] = static_cast<double>(stop.position);
+      QJsonArray color;
+      for (const float channel : stop.color) {
+        color.append(static_cast<double>(channel));
+      }
+      stopObj["color"] = color;
+      stops.append(stopObj);
+    }
+    noiseObj["colorRamp"] = stops;
+  }
   noiseObj["domainWarp"] = post.domainWarpEnabled;
   noiseObj["warpAmplitude"] = static_cast<double>(post.warpAmplitude);
   noiseObj["useSecondary"] = post.useSecondary;
@@ -944,7 +1142,14 @@ void ArtifactNoiseLayer::fromJsonProperties(const QJsonObject& obj) {
         noiseObj.value("gain").toDouble(static_cast<double>(p.gain)));
     p.cellJitter = static_cast<float>(
         noiseObj.value("cellJitter").toDouble(static_cast<double>(p.cellJitter)));
+    p.evolution = static_cast<float>(
+        noiseObj.value("evolution").toDouble(static_cast<double>(p.evolution)));
     settings.seamless = noiseObj.value("seamless").toBool(settings.seamless);
+    settings.seamlessMode =
+        static_cast<ArtifactCore::ProceduralTextureSeamlessMode>(
+            std::clamp(noiseObj.value("seamlessMode").toInt(
+                           static_cast<int>(settings.seamlessMode)),
+                       0, 1));
     settings.parallel = noiseObj.value("parallel").toBool(settings.parallel);
     const int outputFormat = noiseObj.value("outputFormat").toInt(
         static_cast<int>(settings.outputFormat));
@@ -1026,6 +1231,30 @@ void ArtifactNoiseLayer::fromJsonProperties(const QJsonObject& obj) {
           static_cast<float>(colorObj.value("b").toDouble(impl_->colorBValue().b())),
           static_cast<float>(colorObj.value("a").toDouble(impl_->colorBValue().a()))));
     }
+    settings.colorRampEnabled =
+        noiseObj.value("colorRampEnabled").toBool(settings.colorRampEnabled);
+    settings.colorRamp.clear();
+    {
+      const QJsonArray stops = noiseObj.value("colorRamp").toArray();
+      for (const auto& stopValue : stops) {
+        if (!stopValue.isObject()) {
+          continue;
+        }
+        const QJsonObject stopObj = stopValue.toObject();
+        ArtifactCore::ProceduralTextureColorStop stop;
+        stop.position = static_cast<float>(
+            stopObj.value("position").toDouble(stop.position));
+        const QJsonArray color = stopObj.value("color").toArray();
+        for (int channel = 0; channel < 4 && channel < color.size();
+             ++channel) {
+          stop.color[static_cast<std::size_t>(channel)] =
+              static_cast<float>(color.at(channel).toDouble(
+                  stop.color[static_cast<std::size_t>(channel)]));
+        }
+        settings.colorRamp.push_back(stop);
+      }
+    }
+    sanitizeNoiseSettings(settings);
     if (noiseObj.contains("animatedProperties") &&
         noiseObj["animatedProperties"].isObject()) {
       restoreNoiseAnimatedProperties(
@@ -1118,12 +1347,42 @@ ArtifactNoiseLayer::getLayerPropertyGroups() const {
   cellJitterProperty->setHardRange(0.0, 1.0);
   cellJitterProperty->setDisplayLabel(QStringLiteral("セルジッター"));
   noiseGroup.addProperty(cellJitterProperty);
+  auto evolutionProperty = persistentLayerProperty(
+      QStringLiteral("noise.evolution"), ArtifactCore::PropertyType::Float,
+      p.evolution, -105);
+  evolutionProperty->setAnimatable(true);
+  evolutionProperty->setDisplayLabel(QStringLiteral("エボリューション"));
+  noiseGroup.addProperty(evolutionProperty);
   auto seamlessProperty = persistentLayerProperty(
       QStringLiteral("noise.seamless"), ArtifactCore::PropertyType::Boolean,
       settings.seamless, -105);
   seamlessProperty->setAnimatable(true);
   seamlessProperty->setDisplayLabel(QStringLiteral("シームレス"));
   noiseGroup.addProperty(seamlessProperty);
+  auto seamlessModeProperty = persistentLayerProperty(
+      QStringLiteral("noise.seamlessMode"), ArtifactCore::PropertyType::Integer,
+      static_cast<int>(settings.seamlessMode), -105);
+  seamlessModeProperty->setAnimatable(true);
+  seamlessModeProperty->setHardRange(0.0, 1.0);
+  seamlessModeProperty->setDisplayLabel(QStringLiteral("シームレスモード"));
+  seamlessModeProperty->setInlineHelp(
+      QStringLiteral("0 = Seamless (periodic tiling), 1 = Non-Seamless (open lattice)"));
+  noiseGroup.addProperty(seamlessModeProperty);
+  auto parallelProperty = persistentLayerProperty(
+      QStringLiteral("noise.parallel"), ArtifactCore::PropertyType::Boolean,
+      settings.parallel, -105);
+  parallelProperty->setAnimatable(true);
+  parallelProperty->setDisplayLabel(QStringLiteral("並列生成"));
+  noiseGroup.addProperty(parallelProperty);
+  auto outputFormatProperty = persistentLayerProperty(
+      QStringLiteral("noise.outputFormat"), ArtifactCore::PropertyType::Integer,
+      static_cast<int>(settings.outputFormat), -105);
+  outputFormatProperty->setAnimatable(true);
+  outputFormatProperty->setHardRange(1.0, 3.0);
+  outputFormatProperty->setDisplayLabel(QStringLiteral("出力形式"));
+  outputFormatProperty->setInlineHelp(
+      QStringLiteral("1 = RGBA8, 2 = Float32, 3 = Both"));
+  noiseGroup.addProperty(outputFormatProperty);
   auto domainWarpProperty = persistentLayerProperty(
       QStringLiteral("noise.domainWarp"), ArtifactCore::PropertyType::Boolean,
       settings.post.domainWarpEnabled, -105);
@@ -1258,7 +1517,81 @@ ArtifactNoiseLayer::getLayerPropertyGroups() const {
   colorBProperty->setAnimatable(true);
   colorBProperty->setDisplayLabel(QStringLiteral("マップ色B"));
   noiseGroup.addProperty(colorBProperty);
+  auto colorRampProperty = persistentLayerProperty(
+      QStringLiteral("noise.colorRampEnabled"),
+      ArtifactCore::PropertyType::Boolean, settings.colorRampEnabled, -105);
+  colorRampProperty->setAnimatable(true);
+  colorRampProperty->setDisplayLabel(QStringLiteral("カラーランプ"));
+  colorRampProperty->setInlineHelp(QStringLiteral(
+      "Multi-stop color ramp; stops are edited via the colorRamp preset helpers (JSON/API) for now."));
+  noiseGroup.addProperty(colorRampProperty);
   groups.push_back(noiseGroup);
+
+  // Secondary / warp sub-generators. Previously only reachable via
+  // presets, JSON or the C++ API; rows are animatable like the primary.
+  const auto addGeneratorRows = [&](const char* prefix,
+                                    ArtifactCore::PropertyGroup& group,
+                                    const ArtifactCore::ProceduralTextureGeneratorParams& params) {
+    const QString base = QStringLiteral("noise.") + QString::fromLatin1(prefix);
+    const auto addFloat = [&](const QString& suffix, float value,
+                              const QString& label, double min, double max) {
+      auto prop = persistentLayerProperty(base + suffix,
+                                          ArtifactCore::PropertyType::Float,
+                                          value, -105);
+      prop->setAnimatable(true);
+      prop->setHardRange(min, max);
+      prop->setDisplayLabel(label);
+      group.addProperty(prop);
+    };
+    const auto addInt = [&](const QString& suffix, int value,
+                            const QString& label, double min, double max) {
+      auto prop = persistentLayerProperty(base + suffix,
+                                          ArtifactCore::PropertyType::Integer,
+                                          value, -105);
+      prop->setAnimatable(true);
+      prop->setHardRange(min, max);
+      prop->setDisplayLabel(label);
+      group.addProperty(prop);
+    };
+    addInt(QStringLiteral("kind"), static_cast<int>(params.kind),
+           QStringLiteral("タイプ"), 0.0, 6.0);
+    addInt(QStringLiteral("voronoiMode"),
+           static_cast<int>(params.voronoiMode), QStringLiteral("ボロノイモード"),
+           0.0, 2.0);
+    addInt(QStringLiteral("gradientMode"),
+           static_cast<int>(params.gradientMode),
+           QStringLiteral("グラデーションモード"), 0.0, 1.0);
+    addInt(QStringLiteral("seed"), static_cast<int>(params.seed),
+           QStringLiteral("シード"), 0.0, 4294967295.0);
+    addFloat(QStringLiteral("scaleX"), params.scale[0],
+             QStringLiteral("スケールX"), 0.001, 10000.0);
+    addFloat(QStringLiteral("scaleY"), params.scale[1],
+             QStringLiteral("スケールY"), 0.001, 10000.0);
+    addFloat(QStringLiteral("offsetX"), params.offset[0],
+             QStringLiteral("オフセットX"), -100000.0, 100000.0);
+    addFloat(QStringLiteral("offsetY"), params.offset[1],
+             QStringLiteral("オフセットY"), -100000.0, 100000.0);
+    addFloat(QStringLiteral("rotation"), params.rotation,
+             QStringLiteral("回転"), -100000.0, 100000.0);
+    addFloat(QStringLiteral("amplitude"), params.amplitude,
+             QStringLiteral("振幅"), -100000.0, 100000.0);
+    addInt(QStringLiteral("octaves"), static_cast<int>(params.octaves),
+           QStringLiteral("オクターブ"), 1.0, 12.0);
+    addFloat(QStringLiteral("lacunarity"), params.lacunarity,
+             QStringLiteral("ラクナリティ"), 1.0, 8.0);
+    addFloat(QStringLiteral("gain"), params.gain, QStringLiteral("ゲイン"), 0.0,
+             1.0);
+    addFloat(QStringLiteral("cellJitter"), params.cellJitter,
+             QStringLiteral("セルジッター"), 0.0, 1.0);
+    addFloat(QStringLiteral("evolution"), params.evolution,
+             QStringLiteral("エボリューション"), -100000.0, 100000.0);
+  };
+  ArtifactCore::PropertyGroup secondaryGroup(QStringLiteral("Noise Secondary"));
+  addGeneratorRows("secondary.", secondaryGroup, settings.post.secondary);
+  groups.push_back(secondaryGroup);
+  ArtifactCore::PropertyGroup warpGroup(QStringLiteral("Noise Warp"));
+  addGeneratorRows("warp.", warpGroup, settings.post.warp);
+  groups.push_back(warpGroup);
   return groups;
 }
 
@@ -1337,8 +1670,17 @@ bool ArtifactNoiseLayer::setLayerPropertyValue(const QString& propertyPath,
     Q_EMIT changed();
     return true;
   }
+  if (propertyPath == QStringLiteral("noise.evolution")) {
+    p.evolution = static_cast<float>(value.toDouble());
+    Q_EMIT changed();
+    return true;
+  }
   if (propertyPath == QStringLiteral("noise.seamless")) {
     settings.seamless = value.toBool();
+    settings.seamlessMode =
+        settings.seamless
+            ? ArtifactCore::ProceduralTextureSeamlessMode::Seamless
+            : ArtifactCore::ProceduralTextureSeamlessMode::NonSeamless;
     Q_EMIT changed();
     return true;
   }
@@ -1452,6 +1794,94 @@ bool ArtifactNoiseLayer::setLayerPropertyValue(const QString& propertyPath,
     setColorB(FloatColor(c.redF(), c.greenF(), c.blueF(), c.alphaF()));
     Q_EMIT changed();
     return true;
+  }
+  if (propertyPath == QStringLiteral("noise.colorRampEnabled")) {
+    settings.colorRampEnabled = value.toBool();
+    Q_EMIT changed();
+    return true;
+  }
+  if (propertyPath == QStringLiteral("noise.seamlessMode")) {
+    settings.seamlessMode =
+        static_cast<ArtifactCore::ProceduralTextureSeamlessMode>(
+            std::clamp(value.toInt(), 0, 1));
+    sanitizeNoiseSettings(settings);
+    Q_EMIT changed();
+    return true;
+  }
+  if (propertyPath == QStringLiteral("noise.parallel")) {
+    settings.parallel = value.toBool();
+    Q_EMIT changed();
+    return true;
+  }
+  if (propertyPath == QStringLiteral("noise.outputFormat")) {
+    settings.outputFormat =
+        static_cast<ArtifactCore::ProceduralTextureOutputFormat>(
+            std::clamp(value.toInt(), 1, 3));
+    Q_EMIT changed();
+    return true;
+  }
+  {
+    // Secondary / warp sub-generator fields (noise.secondary.* / noise.warp.*).
+    const QString prefix = propertyPath.startsWith(
+                               QStringLiteral("noise.secondary."))
+        ? QStringLiteral("noise.secondary.")
+        : (propertyPath.startsWith(QStringLiteral("noise.warp."))
+               ? QStringLiteral("noise.warp.")
+               : QString());
+    if (!prefix.isEmpty()) {
+      auto& params = prefix.endsWith(QStringLiteral("secondary."))
+                         ? settings.post.secondary
+                         : settings.post.warp;
+      const QString field = propertyPath.mid(prefix.size());
+      const double number = value.toDouble();
+      if (field == QStringLiteral("kind")) {
+        params.kind = static_cast<ArtifactCore::ProceduralTextureGeneratorKind>(
+            std::clamp(value.toInt(), 0, 6));
+      } else if (field == QStringLiteral("voronoiMode")) {
+        params.voronoiMode =
+            static_cast<ArtifactCore::ProceduralTextureVoronoiMode>(
+                std::clamp(value.toInt(), 0, 2));
+      } else if (field == QStringLiteral("gradientMode")) {
+        params.gradientMode =
+            static_cast<ArtifactCore::ProceduralTextureGradientMode>(
+                std::clamp(value.toInt(), 0, 1));
+      } else if (field == QStringLiteral("seed")) {
+        params.seed = static_cast<std::uint32_t>(
+            std::max(0, value.toInt()));
+      } else if (field == QStringLiteral("scaleX")) {
+        params.scale[0] = static_cast<float>(
+            std::clamp(number, 0.001, 10000.0));
+      } else if (field == QStringLiteral("scaleY")) {
+        params.scale[1] = static_cast<float>(
+            std::clamp(number, 0.001, 10000.0));
+      } else if (field == QStringLiteral("offsetX")) {
+        params.offset[0] = static_cast<float>(number);
+      } else if (field == QStringLiteral("offsetY")) {
+        params.offset[1] = static_cast<float>(number);
+      } else if (field == QStringLiteral("rotation")) {
+        params.rotation = static_cast<float>(number);
+      } else if (field == QStringLiteral("amplitude")) {
+        params.amplitude = static_cast<float>(number);
+      } else if (field == QStringLiteral("octaves")) {
+        params.octaves = static_cast<std::uint32_t>(
+            std::clamp(value.toInt(), 1, 12));
+      } else if (field == QStringLiteral("lacunarity")) {
+        params.lacunarity = static_cast<float>(
+            std::clamp(number, 1.0, 8.0));
+      } else if (field == QStringLiteral("gain")) {
+        params.gain = static_cast<float>(std::clamp(number, 0.0, 1.0));
+      } else if (field == QStringLiteral("cellJitter")) {
+        params.cellJitter =
+            static_cast<float>(std::clamp(number, 0.0, 1.0));
+      } else if (field == QStringLiteral("evolution")) {
+        params.evolution = static_cast<float>(number);
+      } else {
+        return ArtifactAbstract2DLayer::setLayerPropertyValue(propertyPath,
+                                                              value);
+      }
+      Q_EMIT changed();
+      return true;
+    }
   }
   return ArtifactAbstract2DLayer::setLayerPropertyValue(propertyPath, value);
 }

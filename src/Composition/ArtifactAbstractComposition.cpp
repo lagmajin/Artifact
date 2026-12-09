@@ -1925,6 +1925,113 @@ QJsonObject layerComponentBakeAuthoringState(
   return object;
 }
 
+QJsonObject rigidBodySnapshot2DToJson(
+    const ArtifactCore::RigidBodySnapshot2D& body)
+{
+  return {{QStringLiteral("bodyIndex"),
+           static_cast<qint64>(body.bodyIndex)},
+          {QStringLiteral("ownerLayerId"), body.ownerLayerId.toString()},
+          {QStringLiteral("cloneIndex"), body.cloneIndex},
+          {QStringLiteral("position"),
+           QJsonArray{body.position.x(), body.position.y()}},
+          {QStringLiteral("angle"), body.angle},
+          {QStringLiteral("linearVelocity"),
+           QJsonArray{body.linearVelocity.x(), body.linearVelocity.y()}},
+          {QStringLiteral("angularVelocity"), body.angularVelocity},
+          {QStringLiteral("type"), static_cast<int>(body.type)},
+          {QStringLiteral("awake"), body.awake}};
+}
+
+bool rigidBodySnapshot2DFromJson(
+    const QJsonObject& object,
+    ArtifactCore::RigidBodySnapshot2D& body)
+{
+  const QJsonValue bodyIndexValue = object.value(QStringLiteral("bodyIndex"));
+  const QJsonValue ownerLayerIdValue =
+      object.value(QStringLiteral("ownerLayerId"));
+  const QJsonValue cloneIndexValue =
+      object.value(QStringLiteral("cloneIndex"));
+  const QJsonArray position = object.value(QStringLiteral("position")).toArray();
+  const QJsonValue angleValue = object.value(QStringLiteral("angle"));
+  const QJsonArray linearVelocity =
+      object.value(QStringLiteral("linearVelocity")).toArray();
+  const QJsonValue angularVelocityValue =
+      object.value(QStringLiteral("angularVelocity"));
+  const QJsonValue typeValue = object.value(QStringLiteral("type"));
+  const QJsonValue awakeValue = object.value(QStringLiteral("awake"));
+  if (!bodyIndexValue.isDouble() || !ownerLayerIdValue.isString() ||
+      !cloneIndexValue.isDouble() || position.size() != 2 ||
+      !position[0].isDouble() || !position[1].isDouble() ||
+      !angleValue.isDouble() || linearVelocity.size() != 2 ||
+      !linearVelocity[0].isDouble() || !linearVelocity[1].isDouble() ||
+      !angularVelocityValue.isDouble() || !typeValue.isDouble() ||
+      !awakeValue.isBool()) {
+    return false;
+  }
+  const int bodyIndex = bodyIndexValue.toInt(-1);
+  const int type = typeValue.toInt(-1);
+  if (bodyIndex < 0 || type < 0 || type > 2) return false;
+
+  body.bodyIndex = static_cast<std::size_t>(bodyIndex);
+  body.ownerLayerId = LayerID(ownerLayerIdValue.toString());
+  body.cloneIndex = cloneIndexValue.toInt(-1);
+  body.position = QVector2D(static_cast<float>(position[0].toDouble()),
+                            static_cast<float>(position[1].toDouble()));
+  body.angle = static_cast<float>(angleValue.toDouble());
+  body.linearVelocity = QVector2D(
+      static_cast<float>(linearVelocity[0].toDouble()),
+      static_cast<float>(linearVelocity[1].toDouble()));
+  body.angularVelocity = static_cast<float>(angularVelocityValue.toDouble());
+  body.type = static_cast<ArtifactCore::RigidBody2D::Type>(type);
+  body.awake = awakeValue.toBool();
+  return std::isfinite(body.position.x()) &&
+         std::isfinite(body.position.y()) && std::isfinite(body.angle) &&
+         std::isfinite(body.linearVelocity.x()) &&
+         std::isfinite(body.linearVelocity.y()) &&
+         std::isfinite(body.angularVelocity);
+}
+
+QJsonObject physics2DSnapshotToJson(
+    const ArtifactCore::Physics2DSnapshot& state)
+{
+  QJsonArray bodies;
+  for (const auto& body : state.bodies) {
+    bodies.append(rigidBodySnapshot2DToJson(body));
+  }
+  return {{QStringLiteral("gravity"),
+           QJsonArray{state.gravity.x(), state.gravity.y()}},
+          {QStringLiteral("bodies"), bodies}};
+}
+
+bool physics2DSnapshotFromJson(
+    const QJsonObject& object,
+    ArtifactCore::Physics2DSnapshot& state)
+{
+  const QJsonArray gravity = object.value(QStringLiteral("gravity")).toArray();
+  const QJsonArray bodies = object.value(QStringLiteral("bodies")).toArray();
+  if (gravity.size() != 2 || !gravity[0].isDouble() ||
+      !gravity[1].isDouble() || bodies.size() > 100000) {
+    return false;
+  }
+  state.gravity = QVector2D(static_cast<float>(gravity[0].toDouble()),
+                            static_cast<float>(gravity[1].toDouble()));
+  if (!std::isfinite(state.gravity.x()) ||
+      !std::isfinite(state.gravity.y())) {
+    return false;
+  }
+  state.bodies.clear();
+  state.bodies.reserve(static_cast<std::size_t>(bodies.size()));
+  for (const auto& bodyValue : bodies) {
+    if (!bodyValue.isObject()) return false;
+    ArtifactCore::RigidBodySnapshot2D body;
+    if (!rigidBodySnapshot2DFromJson(bodyValue.toObject(), body)) {
+      return false;
+    }
+    state.bodies.push_back(std::move(body));
+  }
+  return true;
+}
+
 QString recordingSnapshotKey(const LayerID& layerId, const QString& propertyPath)
 {
   return layerId.toString() + QStringLiteral("::") + propertyPath;
@@ -2369,6 +2476,7 @@ class ArtifactAbstractComposition::Impl {
   FramePosition position_;
   FrameRange frameRange_ = FrameRange(0, 300);
   FrameRange workAreaRange_ = FrameRange(0, 300);
+  int64_t physics2DSimulationStartFrame_ = 0;
   FrameRate frameRate_;
   TimeCode startTimeCode_;
   ResponsiveLayoutSet responsiveLayout_;
@@ -2440,6 +2548,7 @@ class ArtifactAbstractComposition::Impl {
       std::size_t estimatedBytes = 0;
     };
     int64_t frame = std::numeric_limits<int64_t>::min();
+    std::uint64_t authoringRevision = 1;
     QHash<QString, LayerEvaluationState> statesByLayerId;
     QMap<int64_t, Snapshot> snapshots;
     std::size_t snapshotBytes = 0;
@@ -2521,6 +2630,190 @@ class ArtifactAbstractComposition::Impl {
     // Runtime comparison uses values instead of formatting a QString every
     // fixed step. jointSignatures_ remains the compact serialized sidecar.
     std::map<QString, JointTopologySignature> jointTopologySignatures_;
+    // Last evaluated joint anchor points (owner layer id -> {owner, target}
+    // in composition space). Refreshed by evaluateJointConstraints() and
+    // used to place joint-break particle bursts at the break midpoint.
+    std::map<QString, std::pair<QPointF, QPointF>> jointAnchorPoints_;
+    struct PendingJointBreakSpawn {
+      QString ownerLayerId;
+      QPointF position;    // composition-space break midpoint
+      QVector3D velocity;  // composition-space burst direction * speed
+      std::uint32_t count = 0;
+      std::uint32_t seed = 0;
+      int64_t frame = 0;
+    };
+    std::vector<PendingJointBreakSpawn> pendingJointBreakSpawns_;
+    // Per-frame rigid timeline cache. PhysicsSystem owns the body snapshots
+    // (compositionRigidSnapshots_); this sidecar carries joint signatures,
+    // broken latches and anchor points that the body snapshots do not capture.
+    // Together they reproduce the saved frame pose, not Box2D warm-start state.
+    struct JointSignatureSnapshot {
+      QString layerId;
+      QString signature;
+    };
+    struct BrokenJointSnapshot {
+      LayerID layerId;
+    };
+    struct JointAnchorSnapshot {
+      QString layerId;
+      QPointF owner;
+      QPointF target;
+    };
+    struct RigidFrameCacheEntry {
+      int64_t frame = 0;
+      ArtifactArray<JointSignatureSnapshot> jointSignatures;
+      ArtifactArray<BrokenJointSnapshot> brokenJoints;
+      ArtifactArray<JointAnchorSnapshot> jointAnchors;
+      bool rigid2DOnlyCheckpoint = false;
+    };
+    // Fixed-capacity heap storage avoids per-frame tree-node allocation while
+    // preserving the oldest-frame eviction policy for sparse imported data.
+    ArtifactArray<RigidFrameCacheEntry> rigidFrameCache_;
+    std::size_t rigidFrameCacheValidCount_ = 0;
+    int64_t rigidFrameCacheNewestFrame_ = 0;
+    std::size_t rigidFrameCacheNewestSlot_ = 0;
+    bool rigidFrameCacheHasNewest_ = false;
+    std::size_t rigidFrameCacheSidecarCapacity_ = 0;
+    void clearRigidFrameCache() {
+      for (auto& entry : rigidFrameCache_) {
+        entry.jointSignatures.resize(0);
+        entry.brokenJoints.resize(0);
+        entry.jointAnchors.resize(0);
+        entry.rigid2DOnlyCheckpoint = false;
+      }
+      rigidFrameCacheValidCount_ = 0;
+      rigidFrameCacheHasNewest_ = false;
+    }
+    void prepareRigidFrameCache(std::size_t capacity) {
+      capacity = std::max<std::size_t>(1, capacity);
+      if (rigidFrameCache_.size() != capacity) {
+        clearRigidFrameCache();
+        rigidFrameCacheSidecarCapacity_ = 0;
+        if (rigidFrameCache_.capacity() < capacity) {
+          rigidFrameCache_.reserve(capacity);
+        }
+        rigidFrameCache_.resize(capacity);
+      }
+      const std::size_t sidecarCapacity = static_cast<std::size_t>(
+          layerMultiIndex_.all().size());
+      if (sidecarCapacity > rigidFrameCacheSidecarCapacity_) {
+        for (auto& entry : rigidFrameCache_) {
+          entry.jointSignatures.reserve(sidecarCapacity);
+          entry.brokenJoints.reserve(sidecarCapacity);
+          entry.jointAnchors.reserve(sidecarCapacity);
+        }
+        rigidFrameCacheSidecarCapacity_ = sidecarCapacity;
+      }
+    }
+    RigidFrameCacheEntry* findRigidFrameCacheEntry(int64_t frame) {
+      if (rigidFrameCacheHasNewest_ &&
+          rigidFrameCacheNewestFrame_ == frame) {
+        return &rigidFrameCache_[rigidFrameCacheNewestSlot_];
+      }
+      for (std::size_t index = 0; index < rigidFrameCacheValidCount_; ++index) {
+        auto& entry = rigidFrameCache_[index];
+        if (entry.frame == frame) return &entry;
+      }
+      return nullptr;
+    }
+    const RigidFrameCacheEntry* findRigidFrameCacheEntry(
+        int64_t frame) const {
+      if (rigidFrameCacheHasNewest_ &&
+          rigidFrameCacheNewestFrame_ == frame) {
+        return &rigidFrameCache_[rigidFrameCacheNewestSlot_];
+      }
+      for (std::size_t index = 0; index < rigidFrameCacheValidCount_; ++index) {
+        const auto& entry = rigidFrameCache_[index];
+        if (entry.frame == frame) return &entry;
+      }
+      return nullptr;
+    }
+    std::size_t siftUpRigidFrameCache(std::size_t index) {
+      while (index > 0) {
+        const std::size_t parent = (index - 1) / 2;
+        if (rigidFrameCache_[parent].frame <= rigidFrameCache_[index].frame) {
+          break;
+        }
+        std::swap(rigidFrameCache_[parent], rigidFrameCache_[index]);
+        if (rigidFrameCacheHasNewest_) {
+          if (rigidFrameCache_[parent].frame == rigidFrameCacheNewestFrame_) {
+            rigidFrameCacheNewestSlot_ = parent;
+          } else if (rigidFrameCache_[index].frame ==
+                     rigidFrameCacheNewestFrame_) {
+            rigidFrameCacheNewestSlot_ = index;
+          }
+        }
+        index = parent;
+      }
+      return index;
+    }
+    std::size_t siftDownRigidFrameCache(std::size_t index) {
+      while (index < rigidFrameCacheValidCount_ / 2) {
+        const std::size_t left = index * 2 + 1;
+        const std::size_t right = left + 1;
+        const std::size_t child =
+            right < rigidFrameCacheValidCount_ &&
+                    rigidFrameCache_[right].frame <
+                        rigidFrameCache_[left].frame
+                ? right
+                : left;
+        if (rigidFrameCache_[index].frame <=
+            rigidFrameCache_[child].frame) {
+          break;
+        }
+        std::swap(rigidFrameCache_[index], rigidFrameCache_[child]);
+        if (rigidFrameCacheHasNewest_) {
+          if (rigidFrameCache_[index].frame == rigidFrameCacheNewestFrame_) {
+            rigidFrameCacheNewestSlot_ = index;
+          } else if (rigidFrameCache_[child].frame ==
+                     rigidFrameCacheNewestFrame_) {
+            rigidFrameCacheNewestSlot_ = child;
+          }
+        }
+        index = child;
+      }
+      return index;
+    }
+    template <typename FillEntry>
+    void storeRigidFrameCacheEntry(int64_t frame, FillEntry&& fillEntry) {
+      if (rigidFrameCache_.isEmpty()) return;
+      if (rigidFrameCacheHasNewest_ &&
+          frame == rigidFrameCacheNewestFrame_) {
+        auto& existing = rigidFrameCache_[rigidFrameCacheNewestSlot_];
+        fillEntry(existing);
+        return;
+      }
+      const bool isNewNewest = !rigidFrameCacheHasNewest_ ||
+          frame > rigidFrameCacheNewestFrame_;
+      if (!isNewNewest) {
+        if (auto* existing = findRigidFrameCacheEntry(frame)) {
+          fillEntry(*existing);
+          return;
+        }
+      }
+      if (rigidFrameCacheValidCount_ < rigidFrameCache_.size()) {
+        const std::size_t slot = rigidFrameCacheValidCount_++;
+        fillEntry(rigidFrameCache_[slot]);
+        rigidFrameCache_[slot].frame = frame;
+        const std::size_t finalSlot = siftUpRigidFrameCache(slot);
+        if (isNewNewest) {
+          rigidFrameCacheNewestFrame_ = rigidFrameCache_[finalSlot].frame;
+          rigidFrameCacheNewestSlot_ = finalSlot;
+          rigidFrameCacheHasNewest_ = true;
+        }
+        return;
+      }
+      if (frame <= rigidFrameCache_[0].frame) return;
+      fillEntry(rigidFrameCache_[0]);
+      rigidFrameCache_[0].frame = frame;
+      const std::size_t finalSlot = siftDownRigidFrameCache(0);
+      if (isNewNewest) {
+        rigidFrameCacheNewestFrame_ = rigidFrameCache_[finalSlot].frame;
+        rigidFrameCacheNewestSlot_ = finalSlot;
+        rigidFrameCacheHasNewest_ = true;
+      }
+    }
+    std::uint64_t rigidFrameCacheRevision_ = 1;
 
     // Asset usage tracking
     QVector<ArtifactCore::AssetID> getUsedAssets() const;
@@ -2528,8 +2821,12 @@ class ArtifactAbstractComposition::Impl {
   void evaluateJointConstraints();
   void evaluateRigidBodyContacts();
   void evaluateJointBreaks();
+  void captureRigidFrameCache(int64_t frame,
+                              bool rigidSnapshotAlreadyCaptured);
+  bool restoreRigidFrameCache(int64_t frame, bool rigid2DOnly = false);
   void advanceRigidBody3DFrame(float deltaSeconds);
   void syncRigidBody3DTransforms();
+  void resetRigidBody2DSimulation();
   void resetRigidBodySimulation();
   void evaluateLayerComponentSimulation(const FramePosition& frame,
                                         bool interactive);
@@ -2820,6 +3117,15 @@ void ArtifactAbstractComposition::changed()
   }
 }
 
+void ArtifactAbstractComposition::noteLayerChanged()
+{
+  if (!impl_) return;
+  ++impl_->revision_;
+  if (impl_->revision_ == 0) {
+    impl_->revision_ = 1;
+  }
+}
+
 void ArtifactAbstractComposition::Impl::invalidateThumbnailCache()
 {
   thumbnailCacheValid_ = false;
@@ -3026,16 +3332,16 @@ void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
         // from the authored pose at the composition start and replays every
         // intervening frame so the result does not depend on the seek path.
         if (!restoreRigidFrameCache(nextFrame)) {
-            const int64_t simulationStart = frameRange_.start();
-            if (nextFrame < simulationStart) {
+            const int64_t replayStart = frameRange_.start();
+            if (nextFrame < replayStart) {
                 resetRigidBodySimulation();
             } else {
-                position_ = FramePosition(simulationStart);
+                position_ = FramePosition(replayStart);
                 for (auto& layer : layerMultiIndex_) {
-                    if (layer) layer->goToFrame(simulationStart);
+                    if (layer) layer->goToFrame(replayStart);
                 }
                 resetRigidBodySimulation();
-                int64_t replayFrame = simulationStart;
+                int64_t replayFrame = replayStart;
                 while (replayFrame < nextFrame) {
                     ++replayFrame;
                     setFramePosition(FramePosition(replayFrame), false);
@@ -3064,16 +3370,28 @@ void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
         physics.captureSoftBodySnapshots(previousFrame,
                                          runtimePhysicsWorldId_);
     }
+    // The simulation begins from the authored/current pose at previousFrame.
+    // Record that boundary before the first integration so a contiguous bake
+    // can include its first frame as well as the post-step frames below.
+    captureRigidFrameCache(previousFrame, false);
     for (int64_t step = 0; step < stepCount; ++step) {
         position_ = FramePosition(previousFrame + step);
         evaluateLayerCollisionPairs();
         evaluateJointConstraints();
+        if (position_.framePosition() == physics2DSimulationStartFrame_) {
+            captureRigidFrameCache(physics2DSimulationStartFrame_, false);
+        }
         physics.updateCompositionRigidWorld(id_, fixedDeltaSeconds);
         advanceRigidBody3DFrame(fixedDeltaSeconds);
         evaluateRigidBodyContacts();
         acousticSystem_.Update(fixedDeltaSeconds);
         evaluateJointBreaks();
         position_ = FramePosition(previousFrame + step + 1);
+        // Bake this step's rigid state (bodies + joint sidecar) so a later
+        // seek to this frame can restore it instead of restarting the
+        // simulation. On the advanceOtherPhysics path the all-solver
+        // capture at the end of the step already records the bodies.
+        captureRigidFrameCache(previousFrame + step + 1, advanceOtherPhysics);
         // goToFrame restores the other solver families without integrating
         // them, so soft bodies need their own narrow step here.  They are the
         // only per-layer solver on that path, and leaving them frozen makes
@@ -3448,6 +3766,16 @@ void ArtifactAbstractComposition::Impl::evaluateLayerCollisionPairs()
 void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
 {
   auto& physics = ArtifactCore::PhysicsSystem::instance();
+  if (position_.framePosition() < physics2DSimulationStartFrame_) {
+    if (auto world = physics.getCompositionRigidWorld(id_)) {
+      world->clear();
+    }
+    jointSignatures_.clear();
+    jointTopologySignatures_.clear();
+    jointAnchorPoints_.clear();
+    pendingJointBreakSpawns_.clear();
+    return;
+  }
   const auto& layers = layerMultiIndex_.all();
   // Prepare every participant before creating connections: layer order must
   // not decide whether a target is dynamic or a fixed anchor.
@@ -3556,8 +3884,10 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
         !layerMultiIndex_.findById(body->ownerLayerId)) {
       world->removeLayerJoint(body->ownerLayerId);
       world->removeBody(body);
-      jointTopologySignatures_.erase(
-          body->ownerLayerId.toString());
+      const QString ownerKey = body->ownerLayerId.toString();
+      jointSignatures_.erase(ownerKey);
+      jointTopologySignatures_.erase(ownerKey);
+      jointAnchorPoints_.erase(ownerKey);
     }
   }
   bodies = world->getBodies();
@@ -3602,6 +3932,7 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
       if (proxy) world->removeBody(proxy);
       jointSignatures_.erase(ownerKey);
       jointTopologySignatures_.erase(ownerKey);
+      jointAnchorPoints_.erase(ownerKey);
       continue;
     }
 
@@ -3626,6 +3957,7 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
       jointTopologySignatures_.erase(ownerKey);
       continue;
     }
+    jointAnchorPoints_[ownerKey] = std::make_pair(ownerPoint, targetPoint);
     const bool dynamicTarget = static_cast<bool>(endpoint);
     if (endpoint) {
       if (proxy) {
@@ -3859,10 +4191,235 @@ void ArtifactAbstractComposition::Impl::evaluateJointBreaks()
          torque >= torqueThreshold)) {
       world->removeLayerJoint(layer->id());
       layer->setJointBroken(true);
-      jointSignatures_.erase(layer->id().toString());
-      jointTopologySignatures_.erase(layer->id().toString());
+      const QString ownerKey = layer->id().toString();
+      jointSignatures_.erase(ownerKey);
+      jointTopologySignatures_.erase(ownerKey);
+      // Queue a particle burst at the break midpoint. The owner layer's
+      // authoritative evaluation consumes it via pendingParticleSpawns
+      // (gated on component.particleEmitter.enabled there), exactly like
+      // the contact-driven spawns in evaluateLayerComponentSimulation.
+      const auto anchors = jointAnchorPoints_.find(ownerKey);
+      if (anchors != jointAnchorPoints_.end()) {
+        const QPointF ownerPoint = anchors->second.first;
+        const QPointF targetPoint = anchors->second.second;
+        jointAnchorPoints_.erase(anchors);
+        const auto count = static_cast<std::uint32_t>(std::clamp(
+            static_cast<int>(std::llround(layerFloatProperty(
+                layer, QStringLiteral("component.particleEmitter.count"), 16.0f))),
+            0, 100000));
+        if (count > 0U) {
+          const QVector2D direction(
+              static_cast<float>(targetPoint.x() - ownerPoint.x()),
+              static_cast<float>(targetPoint.y() - ownerPoint.y()));
+          const float directionLength = direction.length();
+          const float speed = std::max(
+              0.0f, layerFloatProperty(
+                        layer,
+                        QStringLiteral("component.particleEmitter.speed"),
+                        120.0f));
+          QVector3D velocity(0.0f, 0.0f, 0.0f);
+          if (directionLength > 0.0001f) {
+            velocity = QVector3D(
+                           direction.x() / directionLength,
+                           direction.y() / directionLength, 0.0f) *
+                       speed;
+          }
+          const int64_t spawnFrame = position_.framePosition() + 1;
+          std::uint32_t seed = 2166136261u;
+          const QByteArray ownerBytes = ownerKey.toUtf8();
+          for (const char byte : ownerBytes) {
+            seed ^= static_cast<std::uint8_t>(byte);
+            seed *= 16777619u;
+          }
+          seed ^= static_cast<std::uint32_t>(spawnFrame);
+          seed *= 16777619u;
+          seed ^= 0x4A52454Bu;  // joint-break marker, mirrors contact seeds
+          seed *= 16777619u;
+          PendingJointBreakSpawn spawn;
+          spawn.ownerLayerId = ownerKey;
+          spawn.position = QPointF(
+              (ownerPoint.x() + targetPoint.x()) * 0.5,
+              (ownerPoint.y() + targetPoint.y()) * 0.5);
+          spawn.velocity = velocity;
+          spawn.count = count;
+          spawn.seed = seed;
+          spawn.frame = spawnFrame;
+          pendingJointBreakSpawns_.push_back(std::move(spawn));
+        }
+      }
     }
   }
+}
+
+void ArtifactAbstractComposition::Impl::captureRigidFrameCache(
+    int64_t frame, bool rigidSnapshotAlreadyCaptured)
+{
+  auto& physics = ArtifactCore::PhysicsSystem::instance();
+  const std::size_t maxCachedFrames = std::max<std::size_t>(
+      1, physics.physicsTimelineSettings().maxCachedFrames);
+  const std::uint64_t currentRevision = owner_->revision();
+  if (rigidFrameCacheRevision_ != currentRevision) {
+    clearRigidFrameCache();
+    physics.invalidateCompositionRigidSnapshots(id_);
+    rigidFrameCacheRevision_ = currentRevision;
+    rigidSnapshotAlreadyCaptured = false;
+  }
+  prepareRigidFrameCache(maxCachedFrames);
+  auto* existing = findRigidFrameCacheEntry(frame);
+  if (existing && existing->rigid2DOnlyCheckpoint) {
+    if (physics.restoreCompositionRigid2DSnapshot(id_, frame)) {
+      for (const auto& layer : layerMultiIndex_.all()) {
+        if (!layer) continue;
+        const LayerID layerId = layer->id();
+        const auto broken = std::find_if(
+            existing->brokenJoints.begin(), existing->brokenJoints.end(),
+            [&layerId](const BrokenJointSnapshot& item) {
+              return item.layerId == layerId;
+            });
+        layer->setJointBroken(
+            broken != existing->brokenJoints.end());
+      }
+      return;
+    }
+    existing->rigid2DOnlyCheckpoint = false;
+    physics.invalidateCompositionRigid2DSnapshot(id_, frame);
+    rigidSnapshotAlreadyCaptured = false;
+  }
+  if (!rigidSnapshotAlreadyCaptured &&
+      !physics.captureCompositionRigidSnapshot(id_, frame)) {
+    return;
+  }
+  if (rigidSnapshotAlreadyCaptured) {
+    // The all-solver capture at the end of this step records the rigid
+    // bodies; only keep a sidecar entry when this composition actually has
+    // rigid/joint state, so plain compositions do not accumulate entries.
+    auto world = physics.getCompositionRigidWorld(id_);
+    const bool hasRigidBodies = (world && world->hasBodies()) ||
+                                physics.compositionHasRigidBodies3D(id_);
+    bool hasBrokenJoint = false;
+    if (!hasRigidBodies && jointSignatures_.empty() &&
+        jointAnchorPoints_.empty()) {
+      for (const auto& layer : layerMultiIndex_.all()) {
+        if (layer && layer->isJointBroken()) {
+          hasBrokenJoint = true;
+          break;
+        }
+      }
+      if (!hasBrokenJoint) return;
+    }
+  }
+  const bool rigid2DOnlyCheckpoint = [&]() {
+  // This fast checkpoint can be restored independently only when the
+  // composition has no other solver state that must advance in lockstep.
+  // Keep the same exclusions as hasCompleteRigidBody2DBake().
+  const auto rigidWorld = physics.getCompositionRigidWorld(id_);
+  return rigidWorld &&
+      rigidWorld->hasBodies() && pendingJointBreakSpawns_.empty() &&
+      std::none_of(layerMultiIndex_.begin(), layerMultiIndex_.end(),
+          [](const ArtifactAbstractLayerPtr& layer) {
+            return layerBooleanProperty(
+                layer, QStringLiteral("component.crowd.enabled"), false);
+          }) &&
+      !physics.compositionHasRigidBodies3D(id_) &&
+      std::none_of(layerMultiIndex_.begin(), layerMultiIndex_.end(),
+          [&physics, this](const ArtifactAbstractLayerPtr& layer) {
+            if (!layer) return false;
+            return layer->hasRigidBody3DPhysics() ||
+                layer->hasSoftBodyPhysics() || layer->hasCloth3DPhysics() ||
+                layer->hasFluidSmokeComponent() ||
+                static_cast<bool>(physics.getFluidSolver(layer->id())) ||
+                static_cast<bool>(physics.getMaterialSolver(layer->id())) ||
+                static_cast<bool>(physics.getGranularMaterialSolver(
+                    runtimePhysicsWorldId_, layer->id())) ||
+                layerBooleanProperty(layer,
+                    QStringLiteral("component.script.enabled"), false) ||
+                layerBooleanProperty(layer,
+                    QStringLiteral("fracture.enabled"), false) ||
+                layerBooleanProperty(layer,
+                    QStringLiteral("component.particleEmitter.enabled"),
+                    false);
+          });
+  }();
+  storeRigidFrameCacheEntry(frame, [this, rigid2DOnlyCheckpoint](
+      RigidFrameCacheEntry& entry) {
+    entry.jointSignatures.resize(jointSignatures_.size());
+    std::size_t index = 0;
+    for (const auto& [layerId, signature] : jointSignatures_) {
+      entry.jointSignatures[index++] = {layerId, signature};
+    }
+    entry.jointAnchors.resize(jointAnchorPoints_.size());
+    index = 0;
+    for (const auto& [layerId, anchors] : jointAnchorPoints_) {
+      entry.jointAnchors[index++] =
+          {layerId, anchors.first, anchors.second};
+    }
+    entry.brokenJoints.resize(static_cast<std::size_t>(
+        layerMultiIndex_.all().size()));
+    index = 0;
+    for (const auto& layer : layerMultiIndex_.all()) {
+      if (layer && layer->isJointBroken()) {
+        entry.brokenJoints[index++].layerId = layer->id();
+      }
+    }
+    entry.brokenJoints.resize(index);
+    entry.rigid2DOnlyCheckpoint = rigid2DOnlyCheckpoint;
+  });
+}
+
+bool ArtifactAbstractComposition::Impl::restoreRigidFrameCache(
+    int64_t frame, bool rigid2DOnly)
+{
+  auto& physics = ArtifactCore::PhysicsSystem::instance();
+  const std::uint64_t currentRevision = owner_->revision();
+  if (rigidFrameCacheRevision_ != currentRevision) {
+    clearRigidFrameCache();
+    physics.invalidateCompositionRigidSnapshots(id_);
+    rigidFrameCacheRevision_ = currentRevision;
+    return false;
+  }
+  const auto* entry = findRigidFrameCacheEntry(frame);
+  if (!entry) return false;
+  if (frame < physics2DSimulationStartFrame_ &&
+      physics.canRestoreCompositionRigid2DSnapshot(id_, frame)) {
+    // Older sidecars may contain a rigid checkpoint from before the authored
+    // start boundary. Replaying also restores any 3D state without reviving
+    // that invalid 2D body configuration.
+    return false;
+  }
+  const bool restoreOnly2D = rigid2DOnly ||
+      entry->rigid2DOnlyCheckpoint;
+  const bool restoredPhysics = restoreOnly2D
+      ? physics.restoreCompositionRigid2DSnapshot(id_, frame)
+      : physics.restoreCompositionRigidSnapshot(id_, frame);
+  if (!restoredPhysics) {
+    return false;
+  }
+  jointSignatures_.clear();
+  for (const auto& signature : entry->jointSignatures) {
+    jointSignatures_.emplace(signature.layerId, signature.signature);
+  }
+  jointAnchorPoints_.clear();
+  for (const auto& anchors : entry->jointAnchors) {
+    jointAnchorPoints_.emplace(anchors.layerId,
+        std::make_pair(anchors.owner, anchors.target));
+  }
+  // Breaks that belong to later frames must not spawn particles after a
+  // seek back; the cached broken latches below reproduce them in place.
+  pendingJointBreakSpawns_.clear();
+  for (const auto& layer : layerMultiIndex_.all()) {
+    if (!layer) continue;
+    const LayerID layerId = layer->id();
+    const auto broken = std::find_if(
+        entry->brokenJoints.begin(), entry->brokenJoints.end(),
+        [&layerId](const BrokenJointSnapshot& item) {
+          return item.layerId == layerId;
+        });
+    layer->setJointBroken(
+        broken != entry->brokenJoints.end());
+    layer->clearRigidBodyContactState();
+  }
+  if (!restoreOnly2D) syncRigidBody3DTransforms();
+  return true;
 }
 
 void ArtifactAbstractComposition::Impl::resetRigidBodySimulation()
@@ -3876,17 +4433,58 @@ void ArtifactAbstractComposition::Impl::resetRigidBodySimulation()
   acousticSystem_.ResetTransientState();
   jointSignatures_.clear();
   jointTopologySignatures_.clear();
+  jointAnchorPoints_.clear();
+  pendingJointBreakSpawns_.clear();
+  clearRigidFrameCache();
+  ArtifactCore::PhysicsSystem::instance().invalidateCompositionRigidSnapshots(
+      id_);
   for (const auto& layer : layerMultiIndex_.all()) {
     if (layer) {
       layer->setJointBroken(false);
       layer->clearRigidBodyContactState();
     }
-    if (layer && !layer->is3D() &&
+    if (layer && position_.framePosition() >= physics2DSimulationStartFrame_ &&
+        !layer->is3D() &&
         (layerBooleanProperty(layer, QStringLiteral("component.collision.enabled"), false) ||
          layerBooleanProperty(layer, QStringLiteral("component.joint.enabled"), false))) {
       layer->enableRigidBodyPhysics();
     }
   }
+  rigidFrameCacheRevision_ = owner_->revision();
+}
+
+void ArtifactAbstractComposition::Impl::resetRigidBody2DSimulation()
+{
+  auto& physics = ArtifactCore::PhysicsSystem::instance();
+  if (auto world = physics.getCompositionRigidWorld(id_)) {
+    world->clear();
+  }
+  physics.invalidateCompositionRigidSnapshots(id_);
+  acousticSystem_.ResetTransientState();
+  jointSignatures_.clear();
+  jointTopologySignatures_.clear();
+  jointAnchorPoints_.clear();
+  pendingJointBreakSpawns_.clear();
+  clearRigidFrameCache();
+  for (const auto& layer : layerMultiIndex_.all()) {
+    if (!layer) continue;
+    layer->setJointBroken(false);
+    layer->clearRigidBodyContactState();
+    if (position_.framePosition() >= physics2DSimulationStartFrame_ &&
+        !layer->is3D() &&
+        (layerBooleanProperty(
+             layer, QStringLiteral("component.collision.enabled"), false) ||
+         layerBooleanProperty(
+             layer, QStringLiteral("component.joint.enabled"), false))) {
+      layer->enableRigidBodyPhysics();
+    }
+  }
+  for (const auto& layer : layerMultiIndex_.all()) {
+    if (layer) layer->goToFrame(position_.framePosition());
+  }
+  evaluateLayerCollisionPairs();
+  evaluateJointConstraints();
+  rigidFrameCacheRevision_ = owner_->revision();
 }
 
 void ArtifactAbstractComposition::Impl::resetLayerComponentSimulation()
@@ -3902,6 +4500,7 @@ void ArtifactAbstractComposition::Impl::resetLayerComponentSimulation()
   componentSimulation_.snapshotInterval = 1;
   componentSimulation_.frame = std::numeric_limits<int64_t>::min();
   componentSimulation_.valid = false;
+  componentSimulation_.authoringRevision = owner_->revision();
   jointSignatures_.clear();
   resetRigidBodySimulation();
 }
@@ -3922,6 +4521,20 @@ void ArtifactAbstractComposition::Impl::evaluateLayerComponentSimulation(
         .count();
   };
   const int64_t frameNumber = frame.framePosition();
+  const std::uint64_t currentAuthoringRevision = owner_->revision();
+  if (componentSimulation_.valid &&
+      componentSimulation_.authoringRevision != currentAuthoringRevision) {
+    for (const auto& layer : layerMultiIndex_) {
+      if (layer) layer->clearAuthoritativeComponentEvaluationState();
+    }
+    componentSimulation_.statesByLayerId.clear();
+    componentSimulation_.snapshots.clear();
+    componentSimulation_.snapshotBytes = 0;
+    componentSimulation_.snapshotInterval = 1;
+    componentSimulation_.frame = std::numeric_limits<int64_t>::min();
+    componentSimulation_.valid = false;
+    componentSimulation_.authoringRevision = currentAuthoringRevision;
+  }
   const double smokeFrameRate = std::max(
       1.0, static_cast<double>(frameRate_.framerate()));
   for (const auto& layer : layerMultiIndex_) {
@@ -3999,6 +4612,7 @@ void ArtifactAbstractComposition::Impl::evaluateLayerComponentSimulation(
         componentSimulation_.statesByLayerId = std::move(restoredStates);
         componentSimulation_.frame = frameNumber;
         componentSimulation_.valid = true;
+        componentSimulation_.authoringRevision = owner_->revision();
         return;
       }
       componentSimulation_.snapshotBytes -= std::min(
@@ -4093,7 +4707,12 @@ void ArtifactAbstractComposition::Impl::evaluateLayerComponentSimulation(
         layer, QStringLiteral("component.crowd.enabled"), false);
     const bool collisionEnabled = layerBooleanProperty(
         layer, QStringLiteral("component.collision.enabled"), false);
-    if (!crowdEnabled && !collisionEnabled) {
+    const bool hasBreakSpawn = std::any_of(
+        pendingJointBreakSpawns_.begin(), pendingJointBreakSpawns_.end(),
+        [&layer](const PendingJointBreakSpawn& spawn) {
+          return spawn.ownerLayerId == layer->id().toString();
+        });
+    if (!crowdEnabled && !collisionEnabled && !hasBreakSpawn) {
       layer->clearAuthoritativeComponentEvaluationState();
       if (profileVideoPreviewSimulation) {
         std::fprintf(stderr,
@@ -4114,7 +4733,7 @@ void ArtifactAbstractComposition::Impl::evaluateLayerComponentSimulation(
         ArtifactCore::ContainerName{"Composition.SimulationInstances"},
         cloneRenderInstancesForSimulation(layer.get(),
                                           layer->getGlobalTransform4x4()));
-    if (entry.instances.empty()) {
+    if (entry.instances.empty() && !hasBreakSpawn) {
       layer->clearAuthoritativeComponentEvaluationState();
       continue;
     }
@@ -4453,6 +5072,32 @@ void ArtifactAbstractComposition::Impl::evaluateLayerComponentSimulation(
         state.pendingParticleSpawns.push_back(std::move(spawn));
       }
     }
+    // Joint-break bursts queued during the rigid step that produced this
+    // frame (see evaluateJointBreaks). Drained once, here, mirroring the
+    // contact-driven spawns above; the authoritative consumer converts the
+    // world-space position/velocity to layer-local space.
+    for (auto it = pendingJointBreakSpawns_.begin();
+         it != pendingJointBreakSpawns_.end();) {
+      if (it->ownerLayerId != entry.layer->id().toString() ||
+          it->frame > frameNumber) {
+        ++it;
+        continue;
+      }
+      if (emitterEnabled && it->count > 0U) {
+        LayerParticleSpawnEvent spawn;
+        spawn.source.ownerLayerId = entry.layer->id().toString();
+        spawn.source.componentId = QStringLiteral("builtin.joint");
+        spawn.source.localId = 0;
+        spawn.position = QVector3D(
+            static_cast<float>(it->position.x()),
+            static_cast<float>(it->position.y()), 0.0f);
+        spawn.velocity = it->velocity;
+        spawn.count = it->count;
+        spawn.seed = it->seed;
+        state.pendingParticleSpawns.push_back(std::move(spawn));
+      }
+      it = pendingJointBreakSpawns_.erase(it);
+    }
     state.instances.reserve(entry.instances.size());
     for (std::size_t index = 0; index < entry.instances.size(); ++index) {
       LayerInstanceState instanceState;
@@ -4470,8 +5115,13 @@ void ArtifactAbstractComposition::Impl::evaluateLayerComponentSimulation(
     componentSimulation_.statesByLayerId.insert(
         entry.layer->id().toString(), std::move(state));
   }
+  if (owner_->revision() != currentAuthoringRevision) {
+    componentSimulation_.snapshots.clear();
+    componentSimulation_.snapshotBytes = 0;
+  }
   componentSimulation_.frame = frameNumber;
   componentSimulation_.valid = true;
+  componentSimulation_.authoringRevision = owner_->revision();
 }
 
  QList<ArtifactAbstractLayerPtr> ArtifactAbstractComposition::Impl::allLayer() const
@@ -5399,26 +6049,126 @@ void ArtifactAbstractComposition::resetLayerComponentSimulation()
 bool ArtifactAbstractComposition::hasAuthoritativeLayerComponentSimulation() const
 {
   return impl_->componentSimulation_.valid &&
+         impl_->componentSimulation_.authoringRevision == impl_->revision_ &&
          !impl_->componentSimulation_.statesByLayerId.isEmpty();
 }
 
 bool ArtifactAbstractComposition::usesLayerComponentSimulation() const
 {
+  if (!impl_->pendingJointBreakSpawns_.empty()) {
+    return true;
+  }
   return std::any_of(
       impl_->layerMultiIndex_.begin(), impl_->layerMultiIndex_.end(),
       [](const ArtifactAbstractLayerPtr& layer) {
         return layerBooleanProperty(
                    layer, QStringLiteral("component.crowd.enabled"), false) ||
                layerBooleanProperty(
-                   layer, QStringLiteral("component.collision.enabled"), false);
+                   layer, QStringLiteral("component.collision.enabled"), false) ||
+               layerBooleanProperty(
+                   layer, QStringLiteral("component.joint.enabled"), false);
       });
+}
+
+bool ArtifactAbstractComposition::usesRigidBodySimulation() const
+{
+  return std::any_of(
+      impl_->layerMultiIndex_.begin(), impl_->layerMultiIndex_.end(),
+      [](const ArtifactAbstractLayerPtr& layer) {
+        return layer &&
+               (layer->hasRigidBodyPhysics() ||
+                layer->hasRigidBody3DPhysics() ||
+                layerBooleanProperty(
+                    layer, QStringLiteral("component.collision.enabled"), false) ||
+                layerBooleanProperty(
+                    layer, QStringLiteral("component.joint.enabled"), false));
+      });
+}
+
+bool ArtifactAbstractComposition::hasCompleteRigidBody2DBake(
+    const std::int64_t firstFrame, const std::int64_t lastFrame) const
+{
+  auto& physics = ArtifactCore::PhysicsSystem::instance();
+  const std::uint64_t simulationWorldId =
+      impl_->runtimePhysicsWorldId_;
+  if (lastFrame < firstFrame ||
+      firstFrame < impl_->physics2DSimulationStartFrame_ ||
+      impl_->rigidFrameCacheValidCount_ == 0 ||
+      impl_->rigidFrameCacheRevision_ != impl_->revision_ ||
+      !impl_->pendingJointBreakSpawns_.empty() ||
+      std::any_of(
+          impl_->layerMultiIndex_.begin(), impl_->layerMultiIndex_.end(),
+          [](const ArtifactAbstractLayerPtr& layer) {
+            return layerBooleanProperty(
+                layer, QStringLiteral("component.crowd.enabled"), false);
+          }) ||
+      std::any_of(
+          impl_->layerMultiIndex_.begin(), impl_->layerMultiIndex_.end(),
+          [&physics, simulationWorldId](
+              const ArtifactAbstractLayerPtr& layer) {
+            if (!layer) return false;
+            return layer->hasRigidBody3DPhysics() ||
+                layer->hasSoftBodyPhysics() || layer->hasCloth3DPhysics() ||
+                layer->hasFluidSmokeComponent() ||
+                static_cast<bool>(physics.getFluidSolver(layer->id())) ||
+                static_cast<bool>(physics.getMaterialSolver(layer->id())) ||
+                static_cast<bool>(physics.getGranularMaterialSolver(
+                    simulationWorldId, layer->id())) ||
+                layerBooleanProperty(
+                    layer, QStringLiteral("component.script.enabled"),
+                    false) ||
+                layerBooleanProperty(
+                    layer, QStringLiteral("fracture.enabled"), false) ||
+                layerBooleanProperty(
+                    layer,
+                    QStringLiteral("component.particleEmitter.enabled"),
+                    false);
+          })) {
+    return false;
+  }
+
+  std::size_t visitedFrames = 0;
+  for (int64_t frame = firstFrame;; ++frame) {
+    const auto* checkpoint = impl_->findRigidFrameCacheEntry(frame);
+    if (++visitedFrames > impl_->rigidFrameCacheValidCount_ ||
+        !checkpoint || !checkpoint->rigid2DOnlyCheckpoint ||
+        !physics.canRestoreCompositionRigid2DSnapshot(id(), frame)) {
+      return false;
+    }
+    if (frame == lastFrame) return true;
+    if (frame == std::numeric_limits<int64_t>::max()) return false;
+  }
+}
+
+bool ArtifactAbstractComposition::restoreRigidBody2DBakeFrame(
+    const std::int64_t frame)
+{
+  if (frame < impl_->physics2DSimulationStartFrame_) return false;
+  const auto* checkpoint = impl_->findRigidFrameCacheEntry(frame);
+  return impl_->rigidFrameCacheRevision_ == impl_->revision_ &&
+      checkpoint && checkpoint->rigid2DOnlyCheckpoint &&
+      ArtifactCore::PhysicsSystem::instance()
+          .restoreCompositionRigid2DSnapshot(id(), frame);
 }
 
 QJsonObject ArtifactAbstractComposition::exportLayerComponentSimulationBake() const
 {
-  if (!impl_->componentSimulation_.valid) {
+  const bool componentHistoryCurrent =
+      impl_->componentSimulation_.valid &&
+      impl_->componentSimulation_.authoringRevision == impl_->revision_;
+  const auto rigidSnapshots = [this]() {
+    auto& physics = ArtifactCore::PhysicsSystem::instance();
+    if (impl_->rigidFrameCacheRevision_ != impl_->revision_) {
+      return decltype(physics.compositionRigidSnapshotFrames(id())){};
+    }
+    return physics.compositionRigidSnapshotFrames(id());
+  }();
+  if (!componentHistoryCurrent && rigidSnapshots.empty()) {
     return {};
   }
+  const int64_t bakedCurrentFrame = componentHistoryCurrent
+      ? impl_->componentSimulation_.frame
+      : impl_->position_.framePosition();
 
   const auto descriptorHash = [this]() {
     QJsonArray descriptors;
@@ -5439,9 +6189,14 @@ QJsonObject ArtifactAbstractComposition::exportLayerComponentSimulationBake() co
         QCryptographicHash::Sha256).toHex());
   };
 
-  auto snapshots = impl_->componentSimulation_.snapshots;
+  QMap<int64_t, Impl::ComponentSimulationSession::Snapshot> snapshots;
+  if (componentHistoryCurrent) {
+    snapshots = impl_->componentSimulation_.snapshots;
+  }
   Impl::ComponentSimulationSession::Snapshot current;
-  current.statesByLayerId = impl_->componentSimulation_.statesByLayerId;
+  if (componentHistoryCurrent) {
+    current.statesByLayerId = impl_->componentSimulation_.statesByLayerId;
+  }
   for (auto it = current.statesByLayerId.cbegin();
        it != current.statesByLayerId.cend(); ++it) {
     const auto layer = impl_->layerMultiIndex_.findById(LayerID(it.key()));
@@ -5454,7 +6209,7 @@ QJsonObject ArtifactAbstractComposition::exportLayerComponentSimulationBake() co
         runtime.estimatedBytes;
     current.runtimeByLayerId.insert(it.key(), std::move(runtime));
   }
-  snapshots.insert(impl_->componentSimulation_.frame, std::move(current));
+  snapshots.insert(bakedCurrentFrame, std::move(current));
   std::size_t exportedBytes = 0;
   for (auto it = snapshots.cbegin(); it != snapshots.cend(); ++it) {
     exportedBytes += it->estimatedBytes;
@@ -5463,7 +6218,7 @@ QJsonObject ArtifactAbstractComposition::exportLayerComponentSimulationBake() co
   while ((snapshots.size() > 120 || exportedBytes > kBakeByteBudget) &&
          snapshots.size() > 1) {
     auto oldest = snapshots.begin();
-    if (oldest.key() == impl_->componentSimulation_.frame) {
+    if (oldest.key() == bakedCurrentFrame) {
       ++oldest;
     }
     if (oldest == snapshots.end()) break;
@@ -5471,6 +6226,88 @@ QJsonObject ArtifactAbstractComposition::exportLayerComponentSimulationBake() co
     snapshots.erase(oldest);
   }
   if (exportedBytes > kBakeByteBudget) {
+    return {};
+  }
+
+  QJsonArray rigidFrames;
+  std::size_t rigidFrameBytes = 0;
+  bool rigidFrameBakeWithinBudget = true;
+  constexpr std::size_t kRigidFrameBakeByteBudget = 64U * 1024U * 1024U;
+  constexpr int64_t kMaximumPersistentRigidFrames = 480;
+  const int64_t latestRigidFrame = rigidSnapshots.empty()
+      ? std::numeric_limits<int64_t>::min()
+      : rigidSnapshots.back()->frame;
+  constexpr int64_t kRecentRigidFrameSpan =
+      kMaximumPersistentRigidFrames - 2;
+  const int64_t earliestRecentRigidFrame =
+      latestRigidFrame == std::numeric_limits<int64_t>::min()
+          ? latestRigidFrame
+          : (latestRigidFrame <
+                     std::numeric_limits<int64_t>::min() +
+                         kRecentRigidFrameSpan
+                 ? std::numeric_limits<int64_t>::min()
+                 : latestRigidFrame - kRecentRigidFrameSpan);
+  for (const auto& rigidSnapshot : rigidSnapshots) {
+    const bool isRecent =
+        rigidSnapshots.size() <=
+            static_cast<std::size_t>(kMaximumPersistentRigidFrames) ||
+        (latestRigidFrame != std::numeric_limits<int64_t>::min() &&
+         rigidSnapshot.frame >= earliestRecentRigidFrame);
+    const bool isCurrent =
+        rigidSnapshot.frame == bakedCurrentFrame;
+    if (!isRecent && !isCurrent) continue;
+    const auto* sidecar =
+        impl_->findRigidFrameCacheEntry(rigidSnapshot.frame);
+    if (!sidecar) continue;
+
+    QJsonObject jointSignatures;
+    for (const auto& signature : sidecar->jointSignatures) {
+      jointSignatures.insert(signature.layerId, signature.signature);
+    }
+    QJsonArray brokenJoints;
+    for (const auto& broken : sidecar->brokenJoints) {
+      brokenJoints.append(broken.layerId.toString());
+    }
+    QJsonObject jointAnchors;
+    bool validJointAnchors = true;
+    for (const auto& anchors : sidecar->jointAnchors) {
+      const QPointF& owner = anchors.owner;
+      const QPointF& target = anchors.target;
+      if (!std::isfinite(owner.x()) || !std::isfinite(owner.y()) ||
+          !std::isfinite(target.x()) || !std::isfinite(target.y())) {
+        validJointAnchors = false;
+        break;
+      }
+      jointAnchors.insert(
+          anchors.layerId,
+          QJsonArray{owner.x(), owner.y(), target.x(), target.y()});
+    }
+    if (!validJointAnchors) {
+      rigidFrameBakeWithinBudget = false;
+      break;
+    }
+
+    const QJsonObject frameObject{
+        {QStringLiteral("frame"), QString::number(rigidSnapshot.frame)},
+        {QStringLiteral("state"), physics2DSnapshotToJson(rigidSnapshot.state)},
+        {QStringLiteral("jointSignatures"), jointSignatures},
+        {QStringLiteral("brokenJoints"), brokenJoints},
+        {QStringLiteral("jointAnchors"), jointAnchors}};
+    const std::size_t frameBytes = static_cast<std::size_t>(
+        QJsonDocument(frameObject).toJson(QJsonDocument::Compact).size());
+    if (frameBytes > kRigidFrameBakeByteBudget -
+                         std::min(rigidFrameBytes,
+                                  kRigidFrameBakeByteBudget)) {
+      rigidFrameBakeWithinBudget = false;
+      break;
+    }
+    rigidFrameBytes += frameBytes;
+    rigidFrames.append(frameObject);
+  }
+  if (!rigidFrameBakeWithinBudget) {
+    rigidFrames = QJsonArray();
+  }
+  if (!componentHistoryCurrent && rigidFrames.isEmpty()) {
     return {};
   }
 
@@ -5501,9 +6338,12 @@ QJsonObject ArtifactAbstractComposition::exportLayerComponentSimulationBake() co
           {QStringLiteral("compositionId"), id().toString()},
           {QStringLiteral("descriptorHash"), descriptorHash()},
           {QStringLiteral("frameRate"), impl_->frameRate_.framerate()},
+          {QStringLiteral("physics2DSimulationStartFrame"),
+           impl_->physics2DSimulationStartFrame_},
           {QStringLiteral("currentFrame"),
-           QString::number(impl_->componentSimulation_.frame)},
-          {QStringLiteral("frames"), frames}};
+           QString::number(bakedCurrentFrame)},
+          {QStringLiteral("frames"), frames},
+          {QStringLiteral("rigidFrames"), rigidFrames}};
 }
 
 bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
@@ -5535,6 +6375,16 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
   }
   if (std::abs(bake.value(QStringLiteral("frameRate")).toDouble() -
                impl_->frameRate_.framerate()) > 0.000001) {
+    return false;
+  }
+  const QJsonValue simulationStartFrameValue =
+      bake.value(QStringLiteral("physics2DSimulationStartFrame"));
+  if (!simulationStartFrameValue.isDouble() ||
+      simulationStartFrameValue.toInteger() !=
+          impl_->physics2DSimulationStartFrame_) {
+    // Component contacts, fracture and particle events may depend on the
+    // rigid-body trajectory, so importing only their history across a changed
+    // 2D simulation boundary would combine states from different evaluations.
     return false;
   }
 
@@ -5588,6 +6438,112 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
                                    .toString().toLongLong(&currentOk);
   const auto current = snapshots.constFind(currentFrame);
   if (!currentOk || current == snapshots.cend()) return false;
+
+  ArtifactCore::NamedVector<ArtifactCore::Physics2DFrameSnapshot>
+      rigidFrames{ArtifactCore::ContainerName{
+          "Composition.Rigid2DFrameSnapshots"}};
+  std::map<int64_t, Impl::RigidFrameCacheEntry> rigidFrameSidecars;
+  std::size_t rigidFrameBytes = 0;
+  constexpr std::size_t kRigidFrameBakeByteBudget = 64U * 1024U * 1024U;
+  const QJsonValue rigidFramesValue = bake.value(QStringLiteral("rigidFrames"));
+  if (!rigidFramesValue.isUndefined() && !rigidFramesValue.isArray()) {
+    return false;
+  }
+  if (rigidFramesValue.isArray()) {
+    const QJsonArray rigidFrameArray = rigidFramesValue.toArray();
+    if (rigidFrameArray.size() > 480) return false;
+    for (const auto& frameValue : rigidFrameArray) {
+      if (!frameValue.isObject()) return false;
+      const QJsonObject frameObject = frameValue.toObject();
+      bool frameOk = false;
+      const int64_t frame = frameObject.value(QStringLiteral("frame"))
+                                .toString().toLongLong(&frameOk);
+      if (!frameOk ||
+          frame < impl_->physics2DSimulationStartFrame_ ||
+          (!rigidFrames.empty() && frame <= rigidFrames.back()->frame) ||
+          rigidFrameSidecars.contains(frame)) {
+        return false;
+      }
+      const std::size_t frameBytes = static_cast<std::size_t>(
+          QJsonDocument(frameObject).toJson(QJsonDocument::Compact).size());
+      if (frameBytes > kRigidFrameBakeByteBudget -
+                           std::min(rigidFrameBytes,
+                                    kRigidFrameBakeByteBudget)) {
+        return false;
+      }
+      rigidFrameBytes += frameBytes;
+      ArtifactCore::Physics2DSnapshot state;
+      if (!physics2DSnapshotFromJson(
+              frameObject.value(QStringLiteral("state")).toObject(), state)) {
+        return false;
+      }
+      for (std::size_t bodyIndex = 0; bodyIndex < state.bodies.size();
+           ++bodyIndex) {
+        const auto& body = state.bodies[bodyIndex];
+        const bool validType =
+            body.type == ArtifactCore::RigidBody2D::Type::Static ||
+            body.type == ArtifactCore::RigidBody2D::Type::Kinematic ||
+            body.type == ArtifactCore::RigidBody2D::Type::Dynamic;
+        if (body.bodyIndex != bodyIndex || !validType) return false;
+      }
+
+      Impl::RigidFrameCacheEntry sidecar;
+      const QJsonValue signaturesValue =
+          frameObject.value(QStringLiteral("jointSignatures"));
+      if (!signaturesValue.isObject()) return false;
+      const QJsonObject signatures = signaturesValue.toObject();
+      for (auto it = signatures.begin(); it != signatures.end(); ++it) {
+        if (!it.value().isString()) return false;
+        sidecar.jointSignatures.append(
+            {it.key(), it.value().toString()});
+      }
+
+      const QJsonValue brokenValue =
+          frameObject.value(QStringLiteral("brokenJoints"));
+      if (!brokenValue.isArray()) return false;
+      const QJsonArray brokenJoints = brokenValue.toArray();
+      for (const auto& brokenLayerValue : brokenJoints) {
+        if (!brokenLayerValue.isString() ||
+            brokenLayerValue.toString().isEmpty() ||
+            std::find_if(sidecar.brokenJoints.begin(),
+                sidecar.brokenJoints.end(),
+                [&brokenLayerValue](const Impl::BrokenJointSnapshot& item) {
+                  return item.layerId ==
+                      LayerID(brokenLayerValue.toString());
+                }) != sidecar.brokenJoints.end()) {
+          return false;
+        }
+        sidecar.brokenJoints.append(
+            {LayerID(brokenLayerValue.toString())});
+      }
+
+      const QJsonValue anchorsValue =
+          frameObject.value(QStringLiteral("jointAnchors"));
+      if (!anchorsValue.isObject()) return false;
+      const QJsonObject anchors = anchorsValue.toObject();
+      for (auto it = anchors.begin(); it != anchors.end(); ++it) {
+        const QJsonArray points = it.value().toArray();
+        if (points.size() != 4 || !points[0].isDouble() ||
+            !points[1].isDouble() || !points[2].isDouble() ||
+            !points[3].isDouble()) {
+          return false;
+        }
+        const QPointF owner(points[0].toDouble(), points[1].toDouble());
+        const QPointF target(points[2].toDouble(), points[3].toDouble());
+        if (!std::isfinite(owner.x()) || !std::isfinite(owner.y()) ||
+            !std::isfinite(target.x()) || !std::isfinite(target.y())) {
+          return false;
+        }
+        sidecar.jointAnchors.append({it.key(), owner, target});
+      }
+
+      rigidFrames.push_back(
+          ArtifactCore::Physics2DFrameSnapshot{frame, std::move(state)});
+      sidecar.rigid2DOnlyCheckpoint = true;
+      rigidFrameSidecars.emplace(frame, std::move(sidecar));
+    }
+  }
+
   QHash<QString, LayerEvaluationState> restoredStates;
   for (auto it = current->statesByLayerId.cbegin();
        it != current->statesByLayerId.cend(); ++it) {
@@ -5612,6 +6568,76 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
   impl_->componentSimulation_.frame = currentFrame;
   impl_->componentSimulation_.valid = true;
   impl_->position_ = FramePosition(currentFrame);
+  if (!rigidFrames.empty()) {
+    // Rebuild the authored body/joint topology before installing persistent
+    // checkpoints. The current checkpoint is then restored so the reopened
+    // project displays the same simulated pose immediately.
+    auto& physics = ArtifactCore::PhysicsSystem::instance();
+    if (auto world = physics.getCompositionRigidWorld(id())) {
+      world->clear();
+    }
+    physics.invalidateCompositionRigid2DSnapshots(id());
+    impl_->clearRigidFrameCache();
+    impl_->jointSignatures_.clear();
+    impl_->jointTopologySignatures_.clear();
+    impl_->jointAnchorPoints_.clear();
+    impl_->pendingJointBreakSpawns_.clear();
+    for (const auto& layer : impl_->layerMultiIndex_.all()) {
+      if (layer) {
+        layer->setJointBroken(false);
+        layer->clearRigidBodyContactState();
+      }
+    }
+    for (const auto& layer : impl_->layerMultiIndex_.all()) {
+      if (layer) layer->goToFrame(currentFrame);
+    }
+    impl_->evaluateLayerCollisionPairs();
+    impl_->evaluateJointConstraints();
+    if (!physics.importCompositionRigidSnapshotFrames(
+            id(), rigidFrames, currentFrame)) {
+      return false;
+    }
+    const std::size_t maxCachedFrames = std::max<std::size_t>(
+        1, physics.physicsTimelineSettings().maxCachedFrames);
+    impl_->prepareRigidFrameCache(maxCachedFrames);
+    std::size_t excessFrames = rigidFrameSidecars.size() > maxCachedFrames
+        ? rigidFrameSidecars.size() - maxCachedFrames
+        : 0;
+    for (auto& [frame, sidecar] : rigidFrameSidecars) {
+      if (excessFrames > 0 && frame != currentFrame) {
+        --excessFrames;
+        continue;
+      }
+      impl_->storeRigidFrameCacheEntry(frame,
+          [&sidecar, frame](Impl::RigidFrameCacheEntry& entry) {
+            entry.frame = frame;
+            entry.jointSignatures.resize(sidecar.jointSignatures.size());
+            for (std::size_t index = 0;
+                 index < sidecar.jointSignatures.size(); ++index) {
+              entry.jointSignatures[index] = sidecar.jointSignatures[index];
+            }
+            entry.brokenJoints.resize(sidecar.brokenJoints.size());
+            for (std::size_t index = 0;
+                 index < sidecar.brokenJoints.size(); ++index) {
+              entry.brokenJoints[index] = sidecar.brokenJoints[index];
+            }
+            entry.jointAnchors.resize(sidecar.jointAnchors.size());
+            for (std::size_t index = 0;
+                 index < sidecar.jointAnchors.size(); ++index) {
+              entry.jointAnchors[index] = sidecar.jointAnchors[index];
+            }
+            entry.rigid2DOnlyCheckpoint = sidecar.rigid2DOnlyCheckpoint;
+          });
+    }
+    impl_->rigidFrameCacheRevision_ = impl_->revision_;
+    if (impl_->findRigidFrameCacheEntry(currentFrame) &&
+        !impl_->restoreRigidFrameCache(currentFrame, true)) {
+      physics.invalidateCompositionRigid2DSnapshots(id());
+      impl_->clearRigidFrameCache();
+      return false;
+    }
+  }
+  impl_->componentSimulation_.authoringRevision = impl_->revision_;
   return true;
 }
 
@@ -5619,6 +6645,7 @@ bool ArtifactAbstractComposition::hasLayerComponentSimulationSnapshot(
     std::int64_t frame) const
 {
   return impl_->componentSimulation_.valid &&
+      impl_->componentSimulation_.authoringRevision == impl_->revision_ &&
       (impl_->componentSimulation_.frame == frame ||
        impl_->componentSimulation_.snapshots.contains(frame));
 }
@@ -5627,7 +6654,8 @@ std::optional<qint64>
 ArtifactAbstractComposition::layerComponentSimulationSnapshotAtOrBefore(
     std::int64_t frame) const
 {
-  if (!impl_->componentSimulation_.valid) {
+  if (!impl_->componentSimulation_.valid ||
+      impl_->componentSimulation_.authoringRevision != impl_->revision_) {
     return {};
   }
   if (impl_->componentSimulation_.frame <= frame) {
@@ -5712,6 +6740,30 @@ FrameRange ArtifactAbstractComposition::frameRange() const
   {
    return impl_->frameRange_;
   }
+
+std::int64_t ArtifactAbstractComposition::physics2DSimulationStartFrame() const
+{
+    return impl_->physics2DSimulationStartFrame_;
+}
+
+void ArtifactAbstractComposition::setPhysics2DSimulationStartFrame(
+    const std::int64_t frame)
+{
+    const FrameRange range = impl_->frameRange_.normalized();
+    const std::int64_t clampedFrame = std::clamp(
+        frame, range.start().framePosition(), range.end().framePosition());
+    if (impl_->physics2DSimulationStartFrame_ == clampedFrame) {
+        return;
+    }
+    const std::int64_t previousFrame =
+        impl_->position_.framePosition();
+    impl_->physics2DSimulationStartFrame_ = clampedFrame;
+    impl_->resetRigidBody2DSimulation();
+    if (previousFrame > clampedFrame) {
+        impl_->goToFrame(clampedFrame);
+    }
+    Q_EMIT changed();
+}
 
 FrameRate ArtifactAbstractComposition::frameRate() const
   {
@@ -6646,10 +7698,17 @@ void ArtifactAbstractComposition::setFrameRange(const FrameRange& range)
         return;
     }
     impl_->frameRange_ = normalized;
+    const std::int64_t clampedSimulationStart = std::clamp(
+        impl_->physics2DSimulationStartFrame_,
+        normalized.start().framePosition(), normalized.end().framePosition());
+    const bool simulationStartChanged =
+        clampedSimulationStart != impl_->physics2DSimulationStartFrame_;
+    impl_->physics2DSimulationStartFrame_ = clampedSimulationStart;
     impl_->workAreaRange_.clip(impl_->frameRange_);
     if (!impl_->workAreaRange_.isValid() || impl_->workAreaRange_.isEmpty()) {
         impl_->workAreaRange_ = impl_->frameRange_;
     }
+    if (simulationStartChanged) impl_->resetRigidBody2DSimulation();
     Q_EMIT changed();
 }
 
@@ -8345,6 +9404,8 @@ QJsonDocument ArtifactAbstractComposition::toJson() const{
     obj["colorPipelineVersion"] = impl_->colorPipelineVersion_;
     obj["frameRange"] = impl_->frameRange_.toJson();
     obj["workAreaRange"] = impl_->workAreaRange_.toJson();
+    obj["physics2DSimulationStartFrame"] =
+        impl_->physics2DSimulationStartFrame_;
     obj["currentFrame"] = impl_->position_.framePosition();
     obj["frameRate"] = impl_->frameRate_.framerate();
     obj["dropFrame"] = impl_->frameRate_.hasDropframe();
@@ -8503,6 +9564,9 @@ ArtifactCompositionPtr ArtifactAbstractComposition::fromJson(const QJsonDocument
     if (obj.contains("frameRange") && obj["frameRange"].isObject()) {
         comp->setFrameRange(FrameRange::fromJson(obj["frameRange"].toObject()));
     }
+    comp->setPhysics2DSimulationStartFrame(
+        obj.value("physics2DSimulationStartFrame").toInteger(
+            comp->frameRange().start().framePosition()));
     if (obj.contains("workAreaRange") && obj["workAreaRange"].isObject()) {
         comp->setWorkAreaRange(FrameRange::fromJson(obj["workAreaRange"].toObject()));
     }
@@ -8881,6 +9945,9 @@ void ArtifactAbstractComposition::Impl::advanceRigidBody3DFrame(
   auto& physics = ArtifactCore::PhysicsSystem::instance();
   for (const auto& layer : layerMultiIndex_.all()) {
     if (!layer || !layer->hasRigidBody3DPhysics()) continue;
+    // Kinematic targets are frame inputs. Evaluate the layer at the boundary
+    // this fixed step will produce before reading its authored transform.
+    layer->goToFrame(position_.framePosition() + 1);
     if (layer->parentLayer()) {
       if (physics.compositionHasRigidBody3D(id_, layer->id())) {
         physics.removeCompositionRigidBody3D(id_, layer->id());
@@ -8913,15 +9980,52 @@ void ArtifactAbstractComposition::Impl::advanceRigidBody3DFrame(
     if (layer->rigidBody3DUsesSphereCollider()) {
       const float radius = std::max(
           halfExtents.x(), std::max(halfExtents.y(), halfExtents.z()));
-      physics.addCompositionRigidBody3DSphere(
-          id_, layer->id(), position, radius, rotation);
+      LayerPhysicsBridge::addCompositionRigidBody3DSphere(
+          id_, layer->id(), position, radius, rotation,
+          layer->rigidBody3DDensity(),
+          layer->rigidBody3DFriction(), layer->rigidBody3DRestitution(),
+          layer->rigidBody3DLinearDamping(),
+          layer->rigidBody3DAngularDamping(),
+          layer->rigidBody3DGravityFactor(),
+          layer->rigidBody3DContinuousCollisionDetection(),
+          layer->rigidBody3DMode(), layer->rigidBody3DCollisionLayer(),
+          layer->rigidBody3DCollisionMask(), layer->rigidBody3DSensor());
     } else {
-      physics.addCompositionRigidBody3DBox(
-          id_, layer->id(), position, halfExtents, rotation);
+      LayerPhysicsBridge::addCompositionRigidBody3DBox(
+          id_, layer->id(), position, halfExtents, rotation,
+          layer->rigidBody3DDensity(),
+          layer->rigidBody3DFriction(), layer->rigidBody3DRestitution(),
+          layer->rigidBody3DLinearDamping(),
+          layer->rigidBody3DAngularDamping(),
+          layer->rigidBody3DGravityFactor(),
+          layer->rigidBody3DContinuousCollisionDetection(),
+          layer->rigidBody3DMode(), layer->rigidBody3DCollisionLayer(),
+          layer->rigidBody3DCollisionMask(), layer->rigidBody3DSensor());
     }
   }
 
   if (!physics.compositionHasRigidBodies3D(id_)) return;
+  for (const auto& layer : layerMultiIndex_.all()) {
+    if (!layer || !layer->hasRigidBody3DPhysics() || layer->parentLayer() ||
+        layer->rigidBody3DMode() == Physics3DBodyMode::Dynamic ||
+        !physics.compositionHasRigidBody3D(id_, layer->id())) {
+      continue;
+    }
+    const auto& transform = layer->transform3D();
+    const QVector3D position(
+        transform.positionX() / kArtifactUnitsPerMeter,
+        transform.positionY() / kArtifactUnitsPerMeter,
+        transform.positionZ() / kArtifactUnitsPerMeter);
+    const QVector3D rotation(transform.rotationX(), transform.rotationY(),
+                             transform.rotationZ());
+    if (!std::isfinite(position.x()) || !std::isfinite(position.y()) ||
+        !std::isfinite(position.z()) || !std::isfinite(rotation.x()) ||
+        !std::isfinite(rotation.y()) || !std::isfinite(rotation.z())) {
+      continue;
+    }
+    physics.setCompositionRigidBody3DBodyTransform(
+        id_, layer->id(), position, rotation, deltaSeconds);
+  }
   physics.updateCompositionRigidWorld3D(id_, deltaSeconds);
   syncRigidBody3DTransforms();
   physics.captureCompositionRigidSnapshot(
@@ -8935,6 +10039,23 @@ void ArtifactAbstractComposition::Impl::syncRigidBody3DTransforms()
   if (!physics.compositionHasRigidBodies3D(id_)) return;
   for (const auto& layer : layerMultiIndex_.all()) {
     if (!layer || !layer->hasRigidBody3DPhysics()) continue;
+    if (layer->rigidBody3DMode() != Physics3DBodyMode::Dynamic) {
+      const auto& authoredTransform = layer->transform3D();
+      const QVector3D position(
+          authoredTransform.positionX() / kArtifactUnitsPerMeter,
+          authoredTransform.positionY() / kArtifactUnitsPerMeter,
+          authoredTransform.positionZ() / kArtifactUnitsPerMeter);
+      const QVector3D rotation(authoredTransform.rotationX(),
+                               authoredTransform.rotationY(),
+                               authoredTransform.rotationZ());
+      if (std::isfinite(position.x()) && std::isfinite(position.y()) &&
+          std::isfinite(position.z()) && std::isfinite(rotation.x()) &&
+          std::isfinite(rotation.y()) && std::isfinite(rotation.z())) {
+        physics.setCompositionRigidBody3DBodyTransform(
+            id_, layer->id(), position, rotation, 0.0f);
+      }
+      continue;
+    }
     ArtifactCore::Physics3DBodyPose state;
     if (!physics.compositionRigidBody3DState(id_, layer->id(), state)) continue;
     auto& transform = layer->transform3D();

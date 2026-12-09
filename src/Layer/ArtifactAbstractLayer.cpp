@@ -332,6 +332,30 @@ void ArtifactAbstractLayerImpl::syncBuiltinComponentDescriptors() {
       collisionDisplayColor_.name(QColor::HexArgb);
   componentHost_.upsert(std::move(collision));
 
+  const bool rigidBody3DEnabled =
+      physicsComponent_.authoring().solverKind ==
+      PhysicsSolverKind::RigidBody3D;
+  auto rigidBody3D =
+      makeRigidBody3DComponentDescriptor(rigidBody3DEnabled);
+  rigidBody3D.settings[QStringLiteral("motionType")] =
+      static_cast<int>(physicsComponent_.authoring().rigidBody3DMode);
+  rigidBody3D.settings[QStringLiteral("friction")] =
+      static_cast<double>(physicsComponent_.settings().rigidBody3DFriction);
+  rigidBody3D.settings[QStringLiteral("restitution")] =
+      static_cast<double>(
+          physicsComponent_.settings().rigidBody3DRestitution);
+  rigidBody3D.settings[QStringLiteral("density")] =
+      static_cast<double>(physicsComponent_.settings().rigidBody3DDensity);
+  rigidBody3D.settings[QStringLiteral("linearDamping")] = static_cast<double>(
+      physicsComponent_.settings().rigidBody3DLinearDamping);
+  rigidBody3D.settings[QStringLiteral("angularDamping")] = static_cast<double>(
+      physicsComponent_.settings().rigidBody3DAngularDamping);
+  rigidBody3D.settings[QStringLiteral("gravityFactor")] = static_cast<double>(
+      physicsComponent_.settings().rigidBody3DGravityFactor);
+  rigidBody3D.settings[QStringLiteral("continuousCollisionDetection")] =
+      physicsComponent_.settings().rigidBody3DContinuousCollisionDetection;
+  componentHost_.upsert(std::move(rigidBody3D));
+
   auto joint = makeJointComponentDescriptor(jointComponentEnabled_);
   joint.settings[QStringLiteral("type")] = jointType_;
   joint.settings[QStringLiteral("targetLayer")] = jointTargetLayerName_;
@@ -552,6 +576,74 @@ void ArtifactAbstractLayerImpl::syncBuiltinBoolsFromHost() {
   fluidComponentEnabled_ = boolFromHost(QStringLiteral("artifact.component.fluid"));
   pyroComponentEnabled_ = boolFromHost(QStringLiteral("artifact.component.pyro"));
   scriptComponentEnabled_ = boolFromHost(QStringLiteral("artifact.component.script"));
+  if (auto* rigidBody3D = componentHost_.findByType(
+          QStringLiteral("artifact.component.rigid-body-3d"))) {
+    if (rigidBody3D->enabled) {
+      physicsComponent_.authoring().solverKind =
+          PhysicsSolverKind::RigidBody3D;
+    } else if (physicsComponent_.authoring().solverKind ==
+               PhysicsSolverKind::RigidBody3D) {
+      physicsComponent_.authoring().solverKind = PhysicsSolverKind::Disabled;
+    }
+    if (rigidBody3D->settings.contains(QStringLiteral("motionType"))) {
+      physicsComponent_.authoring().rigidBody3DMode =
+          static_cast<Physics3DBodyMode>(std::clamp(
+              rigidBody3D->settings.value(QStringLiteral("motionType")).toInt(),
+              static_cast<int>(Physics3DBodyMode::Dynamic),
+              static_cast<int>(Physics3DBodyMode::Kinematic)));
+    }
+    if (rigidBody3D->settings.contains(QStringLiteral("friction"))) {
+      physicsComponent_.settings().rigidBody3DFriction =
+          finiteClampedValue(
+              rigidBody3D->settings.value(QStringLiteral("friction"))
+                  .toDouble(),
+              physicsComponent_.settings().rigidBody3DFriction, 0.0, 1.0);
+    }
+    if (rigidBody3D->settings.contains(QStringLiteral("restitution"))) {
+      physicsComponent_.settings().rigidBody3DRestitution =
+          finiteClampedValue(
+              rigidBody3D->settings.value(QStringLiteral("restitution"))
+                  .toDouble(),
+              physicsComponent_.settings().rigidBody3DRestitution, 0.0,
+              1.0);
+    }
+    if (rigidBody3D->settings.contains(QStringLiteral("density"))) {
+      physicsComponent_.settings().rigidBody3DDensity = finiteClampedValue(
+          rigidBody3D->settings.value(QStringLiteral("density")).toDouble(),
+          physicsComponent_.settings().rigidBody3DDensity, 1.0, 10000.0);
+    }
+    if (rigidBody3D->settings.contains(QStringLiteral("linearDamping"))) {
+      physicsComponent_.settings().rigidBody3DLinearDamping =
+          finiteClampedValue(
+              rigidBody3D->settings.value(QStringLiteral("linearDamping"))
+                  .toDouble(),
+              physicsComponent_.settings().rigidBody3DLinearDamping, 0.0,
+              1.0);
+    }
+    if (rigidBody3D->settings.contains(QStringLiteral("angularDamping"))) {
+      physicsComponent_.settings().rigidBody3DAngularDamping =
+          finiteClampedValue(
+              rigidBody3D->settings.value(QStringLiteral("angularDamping"))
+                  .toDouble(),
+              physicsComponent_.settings().rigidBody3DAngularDamping, 0.0,
+              1.0);
+    }
+    if (rigidBody3D->settings.contains(QStringLiteral("gravityFactor"))) {
+      physicsComponent_.settings().rigidBody3DGravityFactor =
+          finiteClampedValue(
+              rigidBody3D->settings.value(QStringLiteral("gravityFactor"))
+                  .toDouble(),
+              physicsComponent_.settings().rigidBody3DGravityFactor, 0.0,
+              2.0);
+    }
+    if (rigidBody3D->settings.contains(
+            QStringLiteral("continuousCollisionDetection"))) {
+      physicsComponent_.settings().rigidBody3DContinuousCollisionDetection =
+          rigidBody3D->settings
+              .value(QStringLiteral("continuousCollisionDetection"))
+              .toBool();
+    }
+  }
   if (auto* d = componentHost_.findByType(QStringLiteral("artifact.component.fracture"))) {
     fractureEnabled_ = d->enabled;
   }
@@ -840,6 +932,10 @@ void ArtifactAbstractLayer::changed() {
   const auto publish = [this]() {
     const auto *comp = dynamic_cast<const ArtifactAbstractComposition *>(
         compositionObject());
+    if (comp) {
+      const_cast<ArtifactAbstractComposition*>(comp)
+          ->noteLayerChanged();
+    }
     ArtifactCore::globalEventBus().publish(LayerChangedEvent{
         comp ? comp->id().toString() : QString{}, id().toString(),
         LayerChangedEvent::ChangeType::Modified});
@@ -1492,6 +1588,62 @@ bool ArtifactAbstractLayer::hasRigidBody3DPhysics() const {
           PhysicsSolverKind::RigidBody3D;
 }
 
+Physics3DBodyMode ArtifactAbstractLayer::rigidBody3DMode() const {
+  return impl_ ? impl_->physicsComponent_.authoring().rigidBody3DMode
+               : Physics3DBodyMode::Dynamic;
+}
+
+float ArtifactAbstractLayer::rigidBody3DFriction() const {
+  return impl_ ? impl_->physicsComponent_.settings().rigidBody3DFriction
+               : 0.7f;
+}
+
+float ArtifactAbstractLayer::rigidBody3DRestitution() const {
+  return impl_ ? impl_->physicsComponent_.settings().rigidBody3DRestitution
+               : 0.0f;
+}
+
+float ArtifactAbstractLayer::rigidBody3DDensity() const {
+  return impl_ ? impl_->physicsComponent_.settings().rigidBody3DDensity
+               : 1.0f;
+}
+
+float ArtifactAbstractLayer::rigidBody3DLinearDamping() const {
+  return impl_ ? impl_->physicsComponent_.settings().rigidBody3DLinearDamping
+               : 0.0f;
+}
+
+float ArtifactAbstractLayer::rigidBody3DAngularDamping() const {
+  return impl_ ? impl_->physicsComponent_.settings().rigidBody3DAngularDamping
+               : 0.02f;
+}
+
+float ArtifactAbstractLayer::rigidBody3DGravityFactor() const {
+  return impl_ ? impl_->physicsComponent_.settings().rigidBody3DGravityFactor
+               : 1.0f;
+}
+
+bool ArtifactAbstractLayer::rigidBody3DContinuousCollisionDetection() const {
+  return impl_ && impl_->physicsComponent_.settings()
+                      .rigidBody3DContinuousCollisionDetection;
+}
+
+std::uint8_t ArtifactAbstractLayer::rigidBody3DCollisionLayer() const {
+  return impl_ ? impl_->physicsComponent_.settings()
+                    .rigidBody3DCollisionLayer
+               : 0;
+}
+
+std::uint16_t ArtifactAbstractLayer::rigidBody3DCollisionMask() const {
+  return impl_ ? impl_->physicsComponent_.settings()
+                    .rigidBody3DCollisionMask
+               : 0xFFFF;
+}
+
+bool ArtifactAbstractLayer::rigidBody3DSensor() const {
+  return impl_ && impl_->physicsComponent_.settings().rigidBody3DSensor;
+}
+
 QVector3D ArtifactAbstractLayer::rigidBody3DHalfExtents() const {
   return {};
 }
@@ -1610,6 +1762,12 @@ void ArtifactAbstractLayer::disableCloth3DPhysics() {
 }
 
 void ArtifactAbstractLayer::enableRigidBodyPhysics() {
+  if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+          impl_->composition_.data());
+      composition && currentTimelineFrame(this) <
+          composition->physics2DSimulationStartFrame()) {
+    return;
+  }
   if (hasRigidBody3DPhysics()) disableRigidBody3DPhysics();
   impl_->physicsComponent_.authoring().solverKind =
       PhysicsSolverKind::RigidBody2D;
@@ -1651,6 +1809,7 @@ void ArtifactAbstractLayer::enableRigidBody3DPhysics() {
   disableMaterialPhysics();
   impl_->physicsComponent_.authoring().solverKind =
       PhysicsSolverKind::RigidBody3D;
+  impl_->syncBuiltinComponentDescriptors();
 
   auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
       impl_->composition_.data());
@@ -1676,10 +1835,28 @@ void ArtifactAbstractLayer::enableRigidBody3DPhysics() {
     const float radius = std::max(
         halfExtents.x(), std::max(halfExtents.y(), halfExtents.z()));
     LayerPhysics::addCompositionRigidBody3DSphere(
-        composition->id(), id(), position, radius, rotation);
+        composition->id(), id(), position, radius, rotation,
+        impl_->physicsComponent_.settings().rigidBody3DDensity,
+        impl_->physicsComponent_.settings().rigidBody3DFriction,
+        impl_->physicsComponent_.settings().rigidBody3DRestitution,
+        impl_->physicsComponent_.settings().rigidBody3DLinearDamping,
+        impl_->physicsComponent_.settings().rigidBody3DAngularDamping,
+        impl_->physicsComponent_.settings().rigidBody3DGravityFactor,
+        impl_->physicsComponent_.settings()
+            .rigidBody3DContinuousCollisionDetection,
+        impl_->physicsComponent_.authoring().rigidBody3DMode);
   } else {
     LayerPhysics::addCompositionRigidBody3DBox(
-        composition->id(), id(), position, halfExtents, rotation);
+        composition->id(), id(), position, halfExtents, rotation,
+        impl_->physicsComponent_.settings().rigidBody3DDensity,
+        impl_->physicsComponent_.settings().rigidBody3DFriction,
+        impl_->physicsComponent_.settings().rigidBody3DRestitution,
+        impl_->physicsComponent_.settings().rigidBody3DLinearDamping,
+        impl_->physicsComponent_.settings().rigidBody3DAngularDamping,
+        impl_->physicsComponent_.settings().rigidBody3DGravityFactor,
+        impl_->physicsComponent_.settings()
+            .rigidBody3DContinuousCollisionDetection,
+        impl_->physicsComponent_.authoring().rigidBody3DMode);
   }
 }
 
@@ -1694,6 +1871,7 @@ void ArtifactAbstractLayer::disableRigidBody3DPhysics() {
     impl_->physicsComponent_.authoring().solverKind =
         PhysicsSolverKind::Disabled;
   }
+  impl_->syncBuiltinComponentDescriptors();
 }
 
 void ArtifactAbstractLayer::disableRigidBodyPhysics() {
@@ -2127,6 +2305,144 @@ bool ArtifactAbstractLayer::setCollision2DEditState(
   if (hasRigidBodyPhysics()) syncRigidBodyPhysicsToBounds();
   notifyLayerMutation(this, LayerDirtyFlag::Effect, LayerDirtyReason::PropertyChanged);
   return true;
+}
+
+bool ArtifactAbstractLayer::jointComponentEnabled() const {
+  return impl_->jointComponentEnabled_;
+}
+
+int ArtifactAbstractLayer::jointComponentType() const {
+  return impl_->jointType_;
+}
+
+QPointF ArtifactAbstractLayer::jointOwnerAnchorOffset() const {
+  return QPointF(impl_->jointOwnerAnchorX_, impl_->jointOwnerAnchorY_);
+}
+
+QPointF ArtifactAbstractLayer::jointTargetAnchorOffset() const {
+  return QPointF(impl_->jointTargetAnchorX_, impl_->jointTargetAnchorY_);
+}
+
+ArtifactAbstractLayerPtr ArtifactAbstractLayer::jointTargetLayer() const {
+  const QString targetName = impl_->jointTargetLayerName_.trimmed();
+  if (targetName.isEmpty()) return {};
+  auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+      compositionObject());
+  if (!composition) return {};
+  ArtifactAbstractLayerPtr result;
+  const auto layers = composition->allLayer();
+  for (const auto& candidate : layers) {
+    if (candidate && candidate.get() != this &&
+        candidate->id().toString() == targetName) {
+      result = candidate;
+      break;
+    }
+  }
+  if (!result) {
+    for (const auto& candidate : layers) {
+      if (candidate && candidate.get() != this &&
+          candidate->layerName() == targetName) {
+        if (result) return {};  // ambiguous name, mirrors evaluation
+        result = candidate;
+      }
+    }
+  }
+  if (result && result->is3D()) return {};
+  return result;
+}
+
+bool ArtifactAbstractLayer::placementSourcePoints(
+    const QString& targetLayerId, int sourceKind,
+    ArtifactCore::NamedVector<QPointF>& outPoints,
+    ArtifactCore::NamedVector<QPointF>& outTangents) const {
+  const QString reference = targetLayerId.trimmed();
+  const ArtifactAbstractLayer* source = this;
+  if (!reference.isEmpty() && reference != id().toString()) {
+    auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+        compositionObject());
+    if (!composition) return false;
+    const ArtifactAbstractLayer* resolved = nullptr;
+    const auto layers = composition->allLayer();
+    for (const auto& candidate : layers) {
+      if (candidate && candidate->id().toString() == reference) {
+        resolved = candidate.get();
+        break;
+      }
+    }
+    if (!resolved) {
+      for (const auto& candidate : layers) {
+        if (candidate && candidate->layerName() == reference) {
+          if (resolved) return false;  // ambiguous name, mirrors joint target
+          resolved = candidate.get();
+        }
+      }
+    }
+    if (!resolved) return false;
+    source = resolved;
+  }
+
+  const QTransform globalTransform = source->getGlobalTransform();
+  const auto appendGroup = [&](const ArtifactCore::NamedVector<QPointF>& localPoints,
+                               bool closed) {
+    const std::size_t count = localPoints.size();
+    for (std::size_t i = 0; i < count; ++i) {
+      const QPointF local = localPoints[i];
+      if (!std::isfinite(local.x()) || !std::isfinite(local.y())) {
+        continue;
+      }
+      QPointF tangent(1.0, 0.0);
+      if (count > 1) {
+        QPointF next = localPoints[std::min(count - 1, i + 1)];
+        QPointF previous = localPoints[i == 0 ? 0 : i - 1];
+        if (closed && count > 2) {
+          next = localPoints[(i + 1) % count];
+          previous = localPoints[(i + count - 1) % count];
+        }
+        tangent = next - previous;
+        if (!std::isfinite(tangent.x()) || !std::isfinite(tangent.y()) ||
+            tangent.isNull()) {
+          tangent = QPointF(1.0, 0.0);
+        }
+      }
+      const QPointF compositionPoint = globalTransform.map(local);
+      const QPointF compositionTangent =
+          globalTransform.map(local + tangent) - compositionPoint;
+      outPoints.push_back(compositionPoint);
+      outTangents.push_back(compositionTangent);
+    }
+  };
+  const auto collectOutline = [&]() {
+    appendGroup(source->collisionOutlineLocalPoints(), true);
+  };
+  const auto collectMasks = [&]() {
+    for (int maskIndex = 0; maskIndex < source->maskCount(); ++maskIndex) {
+      const LayerMask* layerMask = source->maskView(maskIndex);
+      if (!layerMask || !layerMask->isEnabled()) {
+        continue;
+      }
+      for (int pathIndex = 0; pathIndex < layerMask->maskPathCount();
+           ++pathIndex) {
+        const MaskPath maskPath = layerMask->maskPath(pathIndex);
+        ArtifactCore::NamedVector<QPointF> vertices{
+            ArtifactCore::ContainerName{"Layer.PlacementMaskPoints"}};
+        for (int vertexIndex = 0; vertexIndex < maskPath.vertexCount();
+             ++vertexIndex) {
+          vertices.push_back(maskPath.vertex(vertexIndex).position);
+        }
+        appendGroup(vertices, maskPath.isClosed());
+      }
+    }
+  };
+
+  if (sourceKind == 1) {
+    collectMasks();
+  } else {
+    collectOutline();
+    if (sourceKind == 2 && outPoints.empty()) {
+      collectMasks();
+    }
+  }
+  return !outPoints.empty();
 }
 
 NamedVector<TwoPointFiveDRenderPass>
@@ -3568,12 +3884,23 @@ void ArtifactAbstractLayer::setAuthoritativeComponentEvaluationState(
   }
   impl_->authoritativeComponentState_ = state;
   impl_->authoritativeComponentFrame_ = frame;
+  const auto* composition = dynamic_cast<const ArtifactAbstractComposition*>(
+      compositionObject());
+  impl_->authoritativeComponentRevision_ =
+      composition ? composition->revision() : 0;
 }
 
 ArtifactCore::Optional<LayerEvaluationState>
 ArtifactAbstractLayer::authoritativeComponentEvaluationState() const {
   if (!impl_->authoritativeComponentState_ ||
       impl_->authoritativeComponentFrame_ != impl_->currentFrame_) {
+    return {};
+  }
+  const auto* composition = dynamic_cast<const ArtifactAbstractComposition*>(
+      compositionObject());
+  if ((composition && impl_->authoritativeComponentRevision_ !=
+                           composition->revision()) ||
+      (!composition && impl_->authoritativeComponentRevision_ != 0)) {
     return {};
   }
   return impl_->authoritativeComponentState_;
@@ -3583,6 +3910,7 @@ void ArtifactAbstractLayer::clearAuthoritativeComponentEvaluationState() {
   impl_->authoritativeComponentState_.reset();
   impl_->authoritativeComponentFrame_ =
       std::numeric_limits<int64_t>::min();
+  impl_->authoritativeComponentRevision_ = 0;
 }
 
 LayerComponentRuntimeSnapshot

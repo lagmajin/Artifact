@@ -834,6 +834,32 @@ bool CompositionRenderController::cancelGizmoInteraction() {
     return true;
   }
 
+  // Cancel an in-progress joint anchor drag, restoring pre-drag offsets.
+  if (impl_->jointAnchorDragMode_ != 0) {
+    if (auto layer = impl_->jointAnchorDragLayer_.lock()) {
+      layer->setLayerPropertyValue(
+          QStringLiteral("component.joint.ownerAnchorX"),
+          impl_->jointOwnerAnchorBefore_.x());
+      layer->setLayerPropertyValue(
+          QStringLiteral("component.joint.ownerAnchorY"),
+          impl_->jointOwnerAnchorBefore_.y());
+      layer->setLayerPropertyValue(
+          QStringLiteral("component.joint.targetAnchorX"),
+          impl_->jointTargetAnchorBefore_.x());
+      layer->setLayerPropertyValue(
+          QStringLiteral("component.joint.targetAnchorY"),
+          impl_->jointTargetAnchorBefore_.y());
+      impl_->publishLayerModified(layer, true);
+    }
+    impl_->jointAnchorDragMode_ = 0;
+    impl_->jointAnchorDragLayer_.reset();
+    impl_->hoveredJointAnchor_ = 0;
+    impl_->invalidateOverlayComposite();
+    finishViewportInteraction();
+    markRenderDirty();
+    return true;
+  }
+
   if (impl_->gizmoSession_.owner == GizmoOwner::Transform2D &&
       impl_->gizmo_->cancelInteraction()) {
     impl_->invalidateBaseComposite();

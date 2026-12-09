@@ -22,8 +22,6 @@ export module Artifact.Render.FrameCache;
 import Frame.Position;
 import Memory.SharedPtr;
 
-W_REGISTER_ARGTYPE(ArtifactCore::FramePosition)
-
 export namespace Artifact {
 
 struct FrameRange {

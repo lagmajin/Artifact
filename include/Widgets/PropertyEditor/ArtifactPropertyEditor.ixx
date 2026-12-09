@@ -511,6 +511,7 @@ public:
     QString propertyName() const;
     void setExpressionHandler(std::function<void()> handler);
     void setExpressionReferenceDropHandler(std::function<void(const QString&)> handler);
+    void setLayerReferenceDropHandler(std::function<void(const QString&)> handler);
     void setExpanded(bool expanded);
     bool isExpanded() const;
     void setInlineEditorWidget(QWidget* editorWidget);
@@ -571,6 +572,7 @@ private:
     
     std::function<void()> expressionHandler_;
     std::function<void(const QString&)> expressionReferenceDropHandler_;
+    std::function<void(const QString&)> layerReferenceDropHandler_;
     std::function<void()> resetHandler_;
     std::function<void()> cancelHandler_;
     std::function<void()> auxActionHandler_;

@@ -7,10 +7,25 @@ module Artifact.Layer.PhysicsBridge;
 import Physics.System;
 import Physics.Mpm2D;
 import Core.Simulation.Pyro;
+import Artifact.Layer.Physics;
 
 namespace Artifact::LayerPhysicsBridge {
 
 using namespace ArtifactCore;
+
+namespace {
+Physics3DBodyMotionType toCoreMotionType(const Physics3DBodyMode mode) {
+  switch (mode) {
+  case Physics3DBodyMode::Static:
+    return Physics3DBodyMotionType::Static;
+  case Physics3DBodyMode::Kinematic:
+    return Physics3DBodyMotionType::Kinematic;
+  case Physics3DBodyMode::Dynamic:
+  default:
+    return Physics3DBodyMotionType::Dynamic;
+  }
+}
+} // namespace
 
 SharedPtr<Physics2D> rigidWorld(const LayerID& layerId) {
   return PhysicsSystem::instance().getRigidWorld(layerId);
@@ -46,18 +61,69 @@ bool compositionHasRigidBody3D(const CompositionID& compositionId,
 bool addCompositionRigidBody3DBox(
     const CompositionID& compositionId, const LayerID& layerId,
     const QVector3D& positionMeters, const QVector3D& halfExtentsMeters,
-    const QVector3D& rotationDegrees) {
+    const QVector3D& rotationDegrees, float density, float friction,
+    float restitution, float linearDamping, float angularDamping,
+    float gravityFactor, bool continuousCollisionDetection,
+    Physics3DBodyMode motionType, std::uint8_t collisionLayer,
+    std::uint16_t collisionMask, bool sensor) {
   return PhysicsSystem::instance().addCompositionRigidBody3DBox(
       compositionId, layerId, positionMeters, halfExtentsMeters,
-      rotationDegrees);
+      rotationDegrees, density, friction, restitution,
+      continuousCollisionDetection, toCoreMotionType(motionType),
+      linearDamping, angularDamping, gravityFactor, collisionLayer,
+      collisionMask, sensor);
 }
 
 bool addCompositionRigidBody3DSphere(
     const CompositionID& compositionId, const LayerID& layerId,
     const QVector3D& positionMeters, float radiusMeters,
-    const QVector3D& rotationDegrees) {
+    const QVector3D& rotationDegrees, float density, float friction,
+    float restitution, float linearDamping, float angularDamping,
+    float gravityFactor, bool continuousCollisionDetection,
+    Physics3DBodyMode motionType, std::uint8_t collisionLayer,
+    std::uint16_t collisionMask, bool sensor) {
   return PhysicsSystem::instance().addCompositionRigidBody3DSphere(
-      compositionId, layerId, positionMeters, radiusMeters, rotationDegrees);
+      compositionId, layerId, positionMeters, radiusMeters, rotationDegrees,
+      density, friction, restitution, continuousCollisionDetection,
+      toCoreMotionType(motionType), linearDamping, angularDamping,
+      gravityFactor, collisionLayer, collisionMask, sensor);
+}
+
+bool setCompositionRigidBody3DMaterial(
+    const CompositionID& compositionId, const LayerID& layerId,
+    float friction, float restitution) {
+  return PhysicsSystem::instance().setCompositionRigidBody3DMaterial(
+      compositionId, layerId, friction, restitution);
+}
+
+bool setCompositionRigidBody3DDynamics(
+    const CompositionID& compositionId, const LayerID& layerId,
+    float density, float linearDamping, float angularDamping,
+    float gravityFactor, bool continuousCollisionDetection) {
+  return PhysicsSystem::instance().setCompositionRigidBody3DDynamics(
+      compositionId, layerId, density, linearDamping, angularDamping,
+      gravityFactor, continuousCollisionDetection);
+}
+
+bool setCompositionRigidBody3DCollision(
+    const CompositionID& compositionId, const LayerID& layerId,
+    std::uint8_t collisionLayer, std::uint16_t collisionMask, bool sensor) {
+  return PhysicsSystem::instance().setCompositionRigidBody3DCollision(
+      compositionId, layerId, collisionLayer, collisionMask, sensor);
+}
+
+void copyCompositionRigidBody3DContactSnapshot(
+    const CompositionID& compositionId, Physics3DContactSnapshot& output) {
+  PhysicsSystem::instance().copyCompositionRigidBody3DContactSnapshot(
+      compositionId, output);
+}
+
+bool setCompositionRigidBody3DBodyTransform(
+    const CompositionID& compositionId, const LayerID& layerId,
+    const QVector3D& positionMeters, const QVector3D& rotationDegrees,
+    float deltaSeconds) {
+  return PhysicsSystem::instance().setCompositionRigidBody3DBodyTransform(
+      compositionId, layerId, positionMeters, rotationDegrees, deltaSeconds);
 }
 
 void removeCompositionRigidBody3D(const CompositionID& compositionId,

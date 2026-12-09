@@ -1670,6 +1670,17 @@ void CompositionRenderController::Impl::drawViewportOverlayPass(
                                            shapeState);
       }
 
+      // Joint anchor handles on top of the selection overlay. Offsets live
+      // on the selected layer; the target handle follows its resolved layer.
+      if (selectedLayer->jointComponentEnabled() && !selectedLayer->is3D()) {
+        ::Artifact::JointAnchorOverlayState jointState;
+        jointState.hovered = hoveredJointAnchor_;
+        jointState.dragging = jointAnchorDragMode_;
+        ::Artifact::drawJointAnchorOverlay(
+            renderer_.get(), selectedLayer, selectedLayer->jointTargetLayer(),
+            jointState);
+      }
+
       // Keep the active layer's gizmo path above, while also showing the
       // selection overlay for every selected 3D layer. This makes the Phase 2
       // wireframe feedback useful for multi-selection without changing gizmo
@@ -4188,6 +4199,15 @@ void CompositionRenderController::Impl::drawSelectionEditingOverlay(
         ArtifactCore::ProfileScope _profG3D(
 
             "Gizmo3D", ArtifactCore::ProfileCategory::Render);
+
+        // Picking and drag updates use the camera pair captured when the
+        // gesture began. Keep drawing on that same pair for the full gesture
+        // so the active gizmo cannot diverge from its input coordinates.
+        if (gizmoUndoSnapshotValid_ && gizmo3D_->isDragging()) {
+          gizmo3DCameraMatricesValid_ = true;
+          gizmo3DViewMatrix_ = gizmoDragViewMatrix_;
+          gizmo3DProjectionMatrix_ = gizmoDragProjectionMatrix_;
+        }
 
         const QMatrix4x4& viewForGizmoSpace = gizmo3DCameraMatricesValid_
             ? gizmo3DViewMatrix_

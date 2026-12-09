@@ -233,8 +233,21 @@ ArtifactSolidFillType ArtifactSolidImageLayer::fillType() const {
 }
 
 void ArtifactSolidImageLayer::setFillType(const ArtifactSolidFillType fillType) {
-  impl_->fillType_ = static_cast<ArtifactSolidFillType>(std::clamp(
-      static_cast<int>(fillType), 0, 5));
+  const int type = static_cast<int>(fillType);
+  if (type <= 0) {
+    impl_->fillType_ = ArtifactSolidFillType::Solid;
+  } else if (type == 2) {
+    impl_->fillType_ = ArtifactSolidFillType::RadialGradient;
+  } else if (type == 3) {
+    impl_->fillType_ = ArtifactSolidFillType::ConicalGradient;
+  } else if (type == 4) {
+    impl_->fillType_ = ArtifactSolidFillType::RepeatingGradient;
+  } else if (type == 5) {
+    impl_->fillType_ = ArtifactSolidFillType::MirroredGradient;
+  } else {
+    // 1 (LinearGradient) and unknown/future values normalize to Linear.
+    impl_->fillType_ = ArtifactSolidFillType::LinearGradient;
+  }
 }
 
 bool ArtifactSolidImageLayer::isGradientEnabled() const {

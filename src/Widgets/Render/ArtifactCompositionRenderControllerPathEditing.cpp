@@ -728,6 +728,205 @@ bool CompositionRenderController::isEditingShapeParam() const {
   return impl_ && impl_->shapeParamDragMode_ != 0;
 }
 
+namespace {
+
+// Nearest joint anchor handle under the viewport point, in canvas space.
+// Mode encoding matches JointAnchorOverlayState: 1 = owner, 2 = target.
+int jointAnchorHitMode(ArtifactIRenderer *renderer,
+                       const ArtifactAbstractLayerPtr &owner,
+                       const QPointF &viewportPos) {
+  if (!renderer || !owner) {
+    return 0;
+  }
+  const auto cPos = renderer->viewportToCanvas(
+      {static_cast<float>(viewportPos.x()),
+       static_cast<float>(viewportPos.y())});
+  const QPointF canvasPoint(cPos.x, cPos.y);
+  const float zoom = std::max(0.001f, renderer->getZoom());
+  const float hitRadius = 12.0f / zoom;
+  int bestMode = 0;
+  float bestDistSq = hitRadius * hitRadius;
+  const auto consider = [&](const ArtifactAbstractLayerPtr &layer,
+                            const QPointF &offset, int mode) {
+    if (!layer) {
+      return;
+    }
+    const QPointF handleCanvas = layer->getGlobalTransform().map(
+        layer->localBounds().center() + offset);
+    const float dx = static_cast<float>(handleCanvas.x() - canvasPoint.x());
+    const float dy = static_cast<float>(handleCanvas.y() - canvasPoint.y());
+    const float distSq = dx * dx + dy * dy;
+    if (distSq <= bestDistSq) {
+      bestDistSq = distSq;
+      bestMode = mode;
+    }
+  };
+  consider(owner, owner->jointOwnerAnchorOffset(), 1);
+  consider(owner->jointTargetLayer(), owner->jointTargetAnchorOffset(), 2);
+  return bestMode;
+}
+
+} // namespace
+
+bool CompositionRenderController::beginJointAnchorDrag(
+    ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPoint) {
+  const QPointF viewportPos =
+      qPointFromScreenPhysicalPoint(viewportPoint);
+  if (!impl_ || !impl_->renderer_) {
+    return false;
+  }
+  auto comp = impl_->previewPipeline_.composition();
+  auto selectedLayer = (!impl_->selectedLayerId_.isNil() && comp)
+                           ? comp->layerById(impl_->selectedLayerId_)
+                           : ArtifactAbstractLayerPtr{};
+  if (!selectedLayer || selectedLayer->isLocked() ||
+      selectedLayer->isSelectionLocked() || selectedLayer->is3D() ||
+      !selectedLayer->jointComponentEnabled()) {
+    return false;
+  }
+  const int mode =
+      jointAnchorHitMode(impl_->renderer_.get(), selectedLayer, viewportPos);
+  if (mode == 0) {
+    return false;
+  }
+  impl_->jointAnchorDragMode_ = mode;
+  impl_->jointAnchorDragLayer_ = selectedLayer;
+  impl_->jointOwnerAnchorBefore_ = selectedLayer->jointOwnerAnchorOffset();
+  impl_->jointTargetAnchorBefore_ = selectedLayer->jointTargetAnchorOffset();
+  impl_->hoveredJointAnchor_ = mode;
+  markRenderDirty();
+  return true;
+}
+
+void CompositionRenderController::updateJointAnchorDrag(
+    ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPoint) {
+  const QPointF viewportPos =
+      qPointFromScreenPhysicalPoint(viewportPoint);
+  if (!impl_ || !impl_->renderer_ || impl_->jointAnchorDragMode_ == 0) {
+    return;
+  }
+  auto owner = impl_->jointAnchorDragLayer_.lock();
+  if (!owner) {
+    return;
+  }
+  ArtifactAbstractLayerPtr handleLayer = owner;
+  if (impl_->jointAnchorDragMode_ == 2) {
+    handleLayer = owner->jointTargetLayer();
+    if (!handleLayer) {
+      return;
+    }
+  }
+  const auto cPos = impl_->renderer_->viewportToCanvas(
+      {static_cast<float>(viewportPos.x()),
+       static_cast<float>(viewportPos.y())});
+  bool invertible = false;
+  const QTransform invTransform =
+      handleLayer->getGlobalTransform().inverted(&invertible);
+  if (!invertible) {
+    return;
+  }
+  const QPointF local = invTransform.map(QPointF(cPos.x, cPos.y));
+  QPointF offset = local - handleLayer->localBounds().center();
+  if (!std::isfinite(offset.x()) || !std::isfinite(offset.y())) {
+    return;
+  }
+  offset.setX(std::clamp(offset.x(), -100000.0, 100000.0));
+  offset.setY(std::clamp(offset.y(), -100000.0, 100000.0));
+  if (impl_->jointAnchorDragMode_ == 1) {
+    owner->setLayerPropertyValue(
+        QStringLiteral("component.joint.ownerAnchorX"), offset.x());
+    owner->setLayerPropertyValue(
+        QStringLiteral("component.joint.ownerAnchorY"), offset.y());
+  } else {
+    owner->setLayerPropertyValue(
+        QStringLiteral("component.joint.targetAnchorX"), offset.x());
+    owner->setLayerPropertyValue(
+        QStringLiteral("component.joint.targetAnchorY"), offset.y());
+  }
+  markRenderDirty();
+}
+
+void CompositionRenderController::updateJointAnchorHover(
+    ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPoint) {
+  const QPointF viewportPos =
+      qPointFromScreenPhysicalPoint(viewportPoint);
+  if (!impl_ || !impl_->renderer_ || impl_->jointAnchorDragMode_ != 0) {
+    return;
+  }
+  auto comp = impl_->previewPipeline_.composition();
+  auto selectedLayer = (!impl_->selectedLayerId_.isNil() && comp)
+                           ? comp->layerById(impl_->selectedLayerId_)
+                           : ArtifactAbstractLayerPtr{};
+  int mode = 0;
+  if (selectedLayer && !selectedLayer->isLocked() &&
+      !selectedLayer->isSelectionLocked() && !selectedLayer->is3D() &&
+      selectedLayer->jointComponentEnabled()) {
+    mode = jointAnchorHitMode(impl_->renderer_.get(), selectedLayer,
+                              viewportPos);
+  }
+  if (mode == impl_->hoveredJointAnchor_) {
+    return;
+  }
+  impl_->hoveredJointAnchor_ = mode;
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+}
+
+void CompositionRenderController::endJointAnchorDrag() {
+  if (!impl_ || impl_->jointAnchorDragMode_ == 0) {
+    return;
+  }
+  impl_->jointAnchorDragMode_ = 0;
+  impl_->hoveredJointAnchor_ = 0;
+  auto layer = impl_->jointAnchorDragLayer_.lock();
+  impl_->jointAnchorDragLayer_.reset();
+  if (!layer) {
+    impl_->invalidateOverlayComposite();
+    markRenderDirty();
+    return;
+  }
+  const QPointF afterOwner = layer->jointOwnerAnchorOffset();
+  const QPointF afterTarget = layer->jointTargetAnchorOffset();
+  const bool changed =
+      std::abs(afterOwner.x() - impl_->jointOwnerAnchorBefore_.x()) > 0.001 ||
+      std::abs(afterOwner.y() - impl_->jointOwnerAnchorBefore_.y()) > 0.001 ||
+      std::abs(afterTarget.x() - impl_->jointTargetAnchorBefore_.x()) > 0.001 ||
+      std::abs(afterTarget.y() - impl_->jointTargetAnchorBefore_.y()) > 0.001;
+  if (changed) {
+    auto *mgr = UndoManager::instance();
+    bool pushed = false;
+    if (mgr) {
+      pushed = mgr->push(std::make_unique<JointAnchorUndoCommand>(
+          layer, impl_->jointOwnerAnchorBefore_,
+          impl_->jointTargetAnchorBefore_, afterOwner, afterTarget));
+    }
+    if (!pushed && mgr) {
+      layer->setLayerPropertyValue(
+          QStringLiteral("component.joint.ownerAnchorX"),
+          impl_->jointOwnerAnchorBefore_.x());
+      layer->setLayerPropertyValue(
+          QStringLiteral("component.joint.ownerAnchorY"),
+          impl_->jointOwnerAnchorBefore_.y());
+      layer->setLayerPropertyValue(
+          QStringLiteral("component.joint.targetAnchorX"),
+          impl_->jointTargetAnchorBefore_.x());
+      layer->setLayerPropertyValue(
+          QStringLiteral("component.joint.targetAnchorY"),
+          impl_->jointTargetAnchorBefore_.y());
+      layer->setDirty(LayerDirtyFlag::Property);
+      layer->changed();
+    } else {
+      impl_->publishLayerModified(layer, true);
+    }
+  }
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+}
+
+bool CompositionRenderController::isEditingJointAnchor() const {
+  return impl_ && impl_->jointAnchorDragMode_ != 0;
+}
+
 bool CompositionRenderController::beginShapePolygonDrag(
     ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPoint) {
   const QPointF viewportPos =

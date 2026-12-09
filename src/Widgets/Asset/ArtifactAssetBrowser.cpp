@@ -4096,6 +4096,12 @@ if (detectedAssetType != ArtifactCore::AssetType::Unknown &&
     case ArtifactCore::MeshImporter::Backend::Usda:
       importerName = QStringLiteral("USDA");
       break;
+    case ArtifactCore::MeshImporter::Backend::Usdc:
+      importerName = QStringLiteral("OpenUSD (USDC)");
+      break;
+    case ArtifactCore::MeshImporter::Backend::Usdz:
+      importerName = QStringLiteral("OpenUSD (USDZ)");
+      break;
     case ArtifactCore::MeshImporter::Backend::Stl:
       importerName = QStringLiteral("STL");
       break;

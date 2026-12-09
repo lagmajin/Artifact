@@ -851,6 +851,15 @@ void handleMouseMove(ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos)
       ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);
   void endShapeParamDrag();
   bool isEditingShapeParam() const;
+  // Joint anchor handles (owner/target offsets on the selected layer).
+  bool beginJointAnchorDrag(
+      ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);
+  void updateJointAnchorDrag(
+      ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);
+  void updateJointAnchorHover(
+      ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);
+  void endJointAnchorDrag();
+  bool isEditingJointAnchor() const;
   // F2: custom polygon vertex drag/insert.
   bool beginShapePolygonDrag(
       ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);
