@@ -491,6 +491,9 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
       static_cast<double>(impl_->jointStiffness_);
   componentsObj["jointDamping"] =
       static_cast<double>(impl_->jointDamping_);
+  componentsObj["jointSpringEnabled"] = impl_->jointSpringEnabled_;
+  componentsObj["jointSpringTargetAngle"] =
+      static_cast<double>(impl_->jointSpringTargetAngle_);
   componentsObj["jointAngleLimitEnabled"] = impl_->jointAngleLimitEnabled_;
   componentsObj["jointLowerAngle"] = static_cast<double>(impl_->jointLowerAngle_);
   componentsObj["jointUpperAngle"] = static_cast<double>(impl_->jointUpperAngle_);
@@ -1327,6 +1330,11 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
         impl_->jointDamping_ = static_cast<float>(finiteClamped(
             componentsObj.value(QStringLiteral("jointDamping")).toDouble(0.7),
             0.7, 0.0, 10.0));
+        impl_->jointSpringEnabled_ = componentsObj.value(
+            QStringLiteral("jointSpringEnabled")).toBool(false);
+        impl_->jointSpringTargetAngle_ = static_cast<float>(finiteClamped(
+            componentsObj.value(QStringLiteral("jointSpringTargetAngle"))
+                .toDouble(0.0), 0.0, -360.0, 360.0));
         impl_->jointAngleLimitEnabled_ = componentsObj.value(
             QStringLiteral("jointAngleLimitEnabled")).toBool(false);
         impl_->jointLowerAngle_ = static_cast<float>(finiteClamped(

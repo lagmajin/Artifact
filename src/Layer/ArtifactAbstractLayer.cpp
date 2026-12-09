@@ -345,6 +345,9 @@ void ArtifactAbstractLayerImpl::syncBuiltinComponentDescriptors() {
       static_cast<double>(jointStiffness_);
   joint.settings[QStringLiteral("damping")] =
       static_cast<double>(jointDamping_);
+  joint.settings[QStringLiteral("springEnabled")] = jointSpringEnabled_;
+  joint.settings[QStringLiteral("springTargetAngle")] =
+      static_cast<double>(jointSpringTargetAngle_);
   joint.settings[QStringLiteral("angleLimitEnabled")] = jointAngleLimitEnabled_;
   joint.settings[QStringLiteral("lowerAngle")] = static_cast<double>(jointLowerAngle_);
   joint.settings[QStringLiteral("upperAngle")] = static_cast<double>(jointUpperAngle_);

@@ -1459,10 +1459,11 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
       impl_->jointTargetLayerName_, 1));
   auto addJointFloat = [&](const QString& path, const float value,
                            const int priority, const double minimum,
-                           const double maximum) {
+                           const double maximum, bool animatable = false) {
     auto property = makeProp(path, PropertyType::Float,
                              static_cast<double>(value), priority);
     property->setHardRange(minimum, maximum);
+    if (animatable) property->setAnimatable(true);
     jointGroup.addProperty(property);
   };
   addJointFloat(QStringLiteral("component.joint.ownerAnchorX"),
@@ -1474,38 +1475,53 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
   addJointFloat(QStringLiteral("component.joint.targetAnchorY"),
                 impl_->jointTargetAnchorY_, 5, -100000.0, 100000.0);
   addJointFloat(QStringLiteral("component.joint.length"),
-                impl_->jointLength_, 6, 0.0, 100000.0);
+                impl_->jointLength_, 6, 0.0, 100000.0, true);
+  auto springEnabled = makeProp(
+      QStringLiteral("component.joint.springEnabled"), PropertyType::Boolean,
+      impl_->jointSpringEnabled_, 7);
+  springEnabled->setAnimatable(true);
+  springEnabled->setTooltip(QStringLiteral(
+      "Enable the angular spring on hinges or the axial spring on sliders."));
+  jointGroup.addProperty(springEnabled);
   addJointFloat(QStringLiteral("component.joint.stiffness"),
-                impl_->jointStiffness_, 7, 0.0, 120.0);
+                impl_->jointStiffness_, 8, 0.0, 120.0, true);
   addJointFloat(QStringLiteral("component.joint.damping"),
-                impl_->jointDamping_, 8, 0.0, 10.0);
-  jointGroup.addProperty(makeProp(
+                impl_->jointDamping_, 9, 0.0, 10.0, true);
+  addJointFloat(QStringLiteral("component.joint.springTargetAngle"),
+                impl_->jointSpringTargetAngle_, 10, -360.0, 360.0, true);
+  auto angleLimitEnabled = makeProp(
       QStringLiteral("component.joint.angleLimitEnabled"),
-      PropertyType::Boolean, impl_->jointAngleLimitEnabled_, 9));
+      PropertyType::Boolean, impl_->jointAngleLimitEnabled_, 11);
+  angleLimitEnabled->setAnimatable(true);
+  jointGroup.addProperty(angleLimitEnabled);
   addJointFloat(QStringLiteral("component.joint.lowerAngle"),
-                impl_->jointLowerAngle_, 10, -360.0, 360.0);
+                impl_->jointLowerAngle_, 12, -360.0, 360.0, true);
   addJointFloat(QStringLiteral("component.joint.upperAngle"),
-                impl_->jointUpperAngle_, 11, -360.0, 360.0);
+                impl_->jointUpperAngle_, 13, -360.0, 360.0, true);
   addJointFloat(QStringLiteral("component.joint.axisX"),
-                impl_->jointAxisX_, 12, -1.0, 1.0);
+                impl_->jointAxisX_, 14, -1.0, 1.0);
   addJointFloat(QStringLiteral("component.joint.axisY"),
-                impl_->jointAxisY_, 13, -1.0, 1.0);
-  jointGroup.addProperty(makeProp(
+                impl_->jointAxisY_, 15, -1.0, 1.0);
+  auto linearLimitEnabled = makeProp(
       QStringLiteral("component.joint.linearLimitEnabled"),
-      PropertyType::Boolean, impl_->jointLinearLimitEnabled_, 14));
+      PropertyType::Boolean, impl_->jointLinearLimitEnabled_, 16);
+  linearLimitEnabled->setAnimatable(true);
+  jointGroup.addProperty(linearLimitEnabled);
   addJointFloat(QStringLiteral("component.joint.lowerLimit"),
-                impl_->jointLowerLimit_, 15, -100000.0, 100000.0);
+                impl_->jointLowerLimit_, 17, -100000.0, 100000.0, true);
   addJointFloat(QStringLiteral("component.joint.upperLimit"),
-                impl_->jointUpperLimit_, 16, -100000.0, 100000.0);
-  jointGroup.addProperty(makeProp(QStringLiteral("component.joint.motorEnabled"),
-                                  PropertyType::Boolean,
-                                  impl_->jointMotorEnabled_, 17));
+                impl_->jointUpperLimit_, 18, -100000.0, 100000.0, true);
+  auto motorEnabled = makeProp(QStringLiteral("component.joint.motorEnabled"),
+                               PropertyType::Boolean,
+                               impl_->jointMotorEnabled_, 19);
+  motorEnabled->setAnimatable(true);
+  jointGroup.addProperty(motorEnabled);
   addJointFloat(QStringLiteral("component.joint.motorSpeed"),
-                impl_->jointMotorSpeed_, 18, -100000.0, 100000.0);
+                impl_->jointMotorSpeed_, 20, -100000.0, 100000.0, true);
   addJointFloat(QStringLiteral("component.joint.motorForce"),
-                impl_->jointMotorForce_, 19, 0.0, 1000000.0);
+                impl_->jointMotorForce_, 21, 0.0, 1000000.0, true);
   addJointFloat(QStringLiteral("component.joint.breakForce"),
-                impl_->jointBreakForce_, 20, 0.0, 1000000.0);
+                impl_->jointBreakForce_, 22, 0.0, 1000000.0, true);
   groups.push_back(std::move(jointGroup));
 
   // Pyro component. Unlike the fluid component, the pyro settings are exposed

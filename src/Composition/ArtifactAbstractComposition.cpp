@@ -102,6 +102,7 @@ import Animation.Value;
 import Math.Interpolate;
 import Audio.Modulation.Router;
 import Physics.System;
+import Physics2D;
 import Physics.Mpm2D;
 import Artifact.Layer.PhysicsBridge;
 import Artifact.Acoustic.System;
@@ -697,6 +698,33 @@ float layerAnimatedFloatPropertyAtFrame(
   bool ok = false;
   const float result = value.toFloat(&ok);
   return ok && std::isfinite(result) ? result : fallback;
+}
+
+bool layerAnimatedBooleanPropertyAtFrame(
+    const ArtifactAbstractLayerPtr& layer, const QString& propertyPath,
+    int64_t frame, bool fallback = false)
+{
+  if (!layer) return fallback;
+  const auto property = layer->getProperty(propertyPath);
+  if (!property) return fallback;
+  const ArtifactCore::RationalTime time(
+      frame, layer->compositionFrameRate());
+  if (property->hasExpression() || property->hasEnvelopes() ||
+      property->hasExternalOverride()) {
+    ArtifactCore::ExpressionEvaluator evaluator;
+    const QVariant value = property->evaluateValue(time, &evaluator);
+    return value.isValid() ? value.toBool() : fallback;
+  }
+  ArtifactCore::KeyFrameInterpolationSegment segment;
+  if (property->keyFrameInterpolationSegment(time, segment)) {
+    return (segment.alpha >= 1.0 ? segment.endValue : segment.startValue)
+        .toBool();
+  }
+  QVariant value;
+  if (property->keyFrameBoundaryValue(time, value)) {
+    return value.toBool();
+  }
+  return property->getValue().toBool();
 }
 
 QString layerStringProperty(const ArtifactAbstractLayerPtr& layer,
@@ -2443,7 +2471,26 @@ class ArtifactAbstractComposition::Impl {
     ArtifactCore::MpmCollider2D collisionColliderScratch_;
     ArtifactCore::NamedVector<QPointF> collisionOutlineScratch_{
         ArtifactCore::ContainerName{"Composition.MpmCollisionOutline"}};
+    struct JointTopologySignature {
+      int type = 0;
+      LayerID target;
+      QPointF ownerOffset;
+      QPointF targetOffset;
+      QVector2D axis;
+      bool dynamicTarget = false;
+
+      bool operator==(const JointTopologySignature& other) const
+      {
+        return type == other.type && target == other.target &&
+               ownerOffset == other.ownerOffset &&
+               targetOffset == other.targetOffset && axis == other.axis &&
+               dynamicTarget == other.dynamicTarget;
+      }
+    };
     std::map<QString, QString> jointSignatures_;
+    // Runtime comparison uses values instead of formatting a QString every
+    // fixed step. jointSignatures_ remains the compact serialized sidecar.
+    std::map<QString, JointTopologySignature> jointTopologySignatures_;
 
     // Asset usage tracking
     QVector<ArtifactCore::AssetID> getUsedAssets() const;
@@ -3370,7 +3417,11 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
     if (!enabled && layer->hasRigidBodyPhysics()) layer->disableRigidBodyPhysics();
   }
   auto world = physics.getCompositionRigidWorld(id_);
-  if (!world) { jointSignatures_.clear(); return; }
+  if (!world) {
+    jointSignatures_.clear();
+    jointTopologySignatures_.clear();
+    return;
+  }
 
   // PERF fast path (provably equivalent): no joints, no bodies, no cached
   // signatures. Enable/disable/sync above already ran, so newly created
@@ -3382,7 +3433,7 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
   // A stale signature with an empty world also falls through and self-heals
   // via the erase in that branch.
   if (world->getJoints().empty() && !world->hasBodies() &&
-      jointSignatures_.empty()) {
+      jointSignatures_.empty() && jointTopologySignatures_.empty()) {
     return;
   }
 
@@ -3392,6 +3443,8 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
         !layerMultiIndex_.findById(body->ownerLayerId)) {
       world->removeLayerJoint(body->ownerLayerId);
       world->removeBody(body);
+      jointTopologySignatures_.erase(
+          body->ownerLayerId.toString());
     }
   }
   const auto bodies = world->getBodies();
@@ -3435,6 +3488,7 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
       world->removeLayerJoint(owner->id());
       if (proxy) world->removeBody(proxy);
       jointSignatures_.erase(ownerKey);
+      jointTopologySignatures_.erase(ownerKey);
       continue;
     }
 
@@ -3455,6 +3509,8 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
         !std::isfinite(static_cast<float>(targetPoint.x())) ||
         !std::isfinite(static_cast<float>(targetPoint.y()))) {
       world->removeLayerJoint(owner->id());
+      jointSignatures_.erase(ownerKey);
+      jointTopologySignatures_.erase(ownerKey);
       continue;
     }
     const bool dynamicTarget = static_cast<bool>(endpoint);
@@ -3482,66 +3538,105 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
     }
     const QVector2D ownerAnchor = primary->worldToLocalPoint(QVector2D(ownerPoint));
     const QVector2D targetAnchor = endpoint->worldToLocalPoint(QVector2D(targetPoint));
-    const int type = layerIntProperty(owner, QStringLiteral("component.joint.type"), 0);
-    const float length = layerFloatProperty(owner, QStringLiteral("component.joint.length"), 0.0f);
-    const float stiffness = layerFloatProperty(owner, QStringLiteral("component.joint.stiffness"), 5.0f);
-    const float damping = layerFloatProperty(owner, QStringLiteral("component.joint.damping"), 0.7f);
-    const bool angleLimit = layerBooleanProperty(owner, QStringLiteral("component.joint.angleLimitEnabled"), false);
-    const float lower = layerFloatProperty(owner, QStringLiteral("component.joint.lowerAngle"), -45.0f);
-    const float upper = layerFloatProperty(owner, QStringLiteral("component.joint.upperAngle"), 45.0f);
+    const int type = std::clamp(layerIntProperty(
+        owner, QStringLiteral("component.joint.type"), 0), 0, 7);
+    const int64_t frame = position_.framePosition();
+    const float length = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.length"), frame, 0.0f);
+    const float stiffness = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.stiffness"), frame, 5.0f);
+    const float damping = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.damping"), frame, 0.7f);
+    const bool springEnabled = layerAnimatedBooleanPropertyAtFrame(
+        owner, QStringLiteral("component.joint.springEnabled"), frame, false);
+    const float springTargetAngle = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.springTargetAngle"), frame, 0.0f);
+    const bool angleLimit = layerAnimatedBooleanPropertyAtFrame(
+        owner, QStringLiteral("component.joint.angleLimitEnabled"), frame, false);
+    const float lower = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.lowerAngle"), frame, -45.0f);
+    const float upper = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.upperAngle"), frame, 45.0f);
     const QVector2D axis(
         layerFloatProperty(owner, QStringLiteral("component.joint.axisX"), 1.0f),
         layerFloatProperty(owner, QStringLiteral("component.joint.axisY"), 0.0f));
-    const bool linearLimit = layerBooleanProperty(owner,
-        QStringLiteral("component.joint.linearLimitEnabled"), false);
-    const float lowerLimit = layerFloatProperty(owner,
-        QStringLiteral("component.joint.lowerLimit"), -100.0f);
-    const float upperLimit = layerFloatProperty(owner,
-        QStringLiteral("component.joint.upperLimit"), 100.0f);
-    const bool motor = layerBooleanProperty(owner,
-        QStringLiteral("component.joint.motorEnabled"), false);
-    const float motorSpeed = layerFloatProperty(owner,
-        QStringLiteral("component.joint.motorSpeed"), 0.0f);
-    const float motorForce = layerFloatProperty(owner,
-        QStringLiteral("component.joint.motorForce"), 100.0f);
-    const QString signature = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
-        .arg(type).arg(length).arg(stiffness).arg(damping).arg(target->id().toString())
-        .arg(angleLimit ? 1 : 0).arg(lower).arg(upper) +
-        QStringLiteral("|%1|%2|%3|%4|%5")
-        .arg(ownerOffset.x()).arg(ownerOffset.y())
-        .arg(targetOffset.x()).arg(targetOffset.y()).arg(dynamicTarget ? 1 : 0) +
-        QStringLiteral("|%1|%2|%3|%4|%5|%6|%7|%8")
-        .arg(axis.x()).arg(axis.y()).arg(linearLimit ? 1 : 0)
-        .arg(lowerLimit).arg(upperLimit).arg(motor ? 1 : 0)
-        .arg(motorSpeed).arg(motorForce);
-    const auto known = jointSignatures_.find(ownerKey);
-    if (!world->hasLayerJoint(owner->id()) || known == jointSignatures_.end() ||
-        known->second != signature) {
+    const bool linearLimit = layerAnimatedBooleanPropertyAtFrame(
+        owner, QStringLiteral("component.joint.linearLimitEnabled"), frame, false);
+    const float lowerLimit = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.lowerLimit"), frame, -100.0f);
+    const float upperLimit = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.upperLimit"), frame, 100.0f);
+    const bool motor = layerAnimatedBooleanPropertyAtFrame(
+        owner, QStringLiteral("component.joint.motorEnabled"), frame, false);
+    const float motorSpeed = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.motorSpeed"), frame, 0.0f);
+    const float motorForce = layerAnimatedFloatPropertyAtFrame(
+        owner, QStringLiteral("component.joint.motorForce"), frame, 100.0f);
+    const JointTopologySignature topology{
+        type, target->id(), ownerOffset, targetOffset, axis, dynamicTarget};
+    const auto knownTopology = jointTopologySignatures_.find(ownerKey);
+    if (!world->hasLayerJoint(owner->id()) ||
+        knownTopology == jointTopologySignatures_.end() ||
+        knownTopology->second != topology) {
       world->removeLayerJoint(owner->id());
-      if (type == 5) {
-        world->setLayerJoint(owner->id(), world->addPrismaticJointWithLocalAnchors(
-            primary, endpoint, ownerAnchor, targetAnchor, axis, linearLimit,
-            lowerLimit, upperLimit, motor, motorSpeed, motorForce));
-      } else if (type == 6) {
-        world->setLayerJoint(owner->id(), world->addWheelJointWithLocalAnchors(
-            primary, endpoint, ownerAnchor, targetAnchor, axis,
-            stiffness > 0.0f, stiffness, damping, linearLimit,
-            lowerLimit, upperLimit, motor, motorSpeed, motorForce));
-      } else if (type == 7) {
-        world->setLayerJoint(owner->id(), world->addWeldJointWithLocalAnchors(
-            primary, endpoint, ownerAnchor, targetAnchor,
-            stiffness, stiffness, damping));
-      } else if (type == 1 || type == 2) {
-        world->setLayerJoint(owner->id(), world->addRevoluteJointWithLocalAnchors(
-            primary, endpoint, ownerAnchor, targetAnchor, angleLimit, lower, upper,
-            type == 2 && motor, motorSpeed, motorForce));
-      } else {
-        world->setLayerJoint(owner->id(), world->addDistanceJoint(
+      const auto createJoint = [&]() {
+        if (type == 5) {
+          return world->addPrismaticJointWithLocalAnchors(
+              primary, endpoint, ownerAnchor, targetAnchor, axis, linearLimit,
+              lowerLimit, upperLimit, motor, motorSpeed, motorForce);
+        } else if (type == 6) {
+          return world->addWheelJointWithLocalAnchors(
+              primary, endpoint, ownerAnchor, targetAnchor, axis,
+              stiffness > 0.0f, stiffness, damping, linearLimit,
+              lowerLimit, upperLimit, motor, motorSpeed, motorForce);
+        } else if (type == 7) {
+          return world->addWeldJointWithLocalAnchors(
+              primary, endpoint, ownerAnchor, targetAnchor,
+              stiffness, stiffness, damping);
+        } else if (type == 1 || type == 2) {
+          return world->addRevoluteJointWithLocalAnchors(
+              primary, endpoint, ownerAnchor, targetAnchor, angleLimit, lower,
+              upper, type == 2 && motor, motorSpeed, motorForce);
+        }
+        return world->addDistanceJoint(
             primary, endpoint, std::max(0.0f, length), damping, stiffness,
-            type == 3, type == 4, ownerAnchor, targetAnchor));
+            type == 3, type == 4, ownerAnchor, targetAnchor);
+      };
+      const auto jointId = createJoint();
+      world->setLayerJoint(owner->id(), jointId, type);
+      if (world->hasLayerJoint(owner->id())) {
+        jointTopologySignatures_[ownerKey] = topology;
+        jointSignatures_[ownerKey] =
+            QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
+                .arg(type).arg(target->id().toString())
+                .arg(ownerOffset.x()).arg(ownerOffset.y())
+                .arg(targetOffset.x()).arg(targetOffset.y())
+                .arg(axis.x()).arg(axis.y()) +
+            QStringLiteral("|%1").arg(dynamicTarget ? 1 : 0);
+      } else {
+        jointSignatures_.erase(ownerKey);
+        jointTopologySignatures_.erase(ownerKey);
       }
-      if (world->hasLayerJoint(owner->id())) jointSignatures_[ownerKey] = signature;
-      else jointSignatures_.erase(ownerKey);
+    }
+
+    ArtifactCore::Physics2DJointSettings settings;
+    settings.type = type;
+    settings.length = length;
+    settings.springHertz = stiffness;
+    settings.dampingRatio = damping;
+    settings.springEnabled = springEnabled;
+    settings.springTargetAngleDegrees = springTargetAngle;
+    settings.angleLimitEnabled = angleLimit;
+    settings.lowerAngleDegrees = lower;
+    settings.upperAngleDegrees = upper;
+    settings.linearLimitEnabled = linearLimit;
+    settings.lowerTranslation = lowerLimit;
+    settings.upperTranslation = upperLimit;
+    settings.motorEnabled = motor;
+    settings.motorSpeed = motorSpeed;
+    settings.motorForce = motorForce;
+    if (world->hasLayerJoint(owner->id())) {
+      world->updateLayerJointSettings(owner->id(), settings);
     }
   }
 }
@@ -3625,14 +3720,16 @@ void ArtifactAbstractComposition::Impl::evaluateJointBreaks()
   for (const auto& layer : layerMultiIndex_.all()) {
     if (!layer || layer->isJointBroken() || !layerBooleanProperty(
             layer, QStringLiteral("component.joint.enabled"), false)) continue;
-    const float threshold = layerFloatProperty(
-        layer, QStringLiteral("component.joint.breakForce"), 0.0f);
+    const float threshold = layerAnimatedFloatPropertyAtFrame(
+        layer, QStringLiteral("component.joint.breakForce"),
+        position_.framePosition(), 0.0f);
     if (threshold <= 0.0f || !world->hasLayerJoint(layer->id())) continue;
     const float force = world->layerJointForce(layer->id());
     if (std::isfinite(force) && force >= threshold) {
       world->removeLayerJoint(layer->id());
       layer->setJointBroken(true);
       jointSignatures_.erase(layer->id().toString());
+      jointTopologySignatures_.erase(layer->id().toString());
     }
   }
 }
@@ -3647,6 +3744,7 @@ void ArtifactAbstractComposition::Impl::resetRigidBodySimulation()
   ArtifactCore::PhysicsSystem::instance().clearCompositionRigidWorld3D(id_);
   acousticSystem_.ResetTransientState();
   jointSignatures_.clear();
+  jointTopologySignatures_.clear();
   for (const auto& layer : layerMultiIndex_.all()) {
     if (layer) {
       layer->setJointBroken(false);

@@ -250,6 +250,8 @@ public:
     float jointLength_ = 0.0f;   // 0 = capture the enable-time separation
     float jointStiffness_ = 5.0f; // b2 hertz (spring frequency)
     float jointDamping_ = 0.7f;   // b2 damping ratio
+    bool jointSpringEnabled_ = false;
+    float jointSpringTargetAngle_ = 0.0f;
     bool jointAngleLimitEnabled_ = false;
     float jointLowerAngle_ = -45.0f;
     float jointUpperAngle_ = 45.0f;

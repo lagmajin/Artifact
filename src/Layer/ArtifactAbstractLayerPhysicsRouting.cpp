@@ -367,6 +367,14 @@ impl_->jointTargetAnchorY_ = finiteClampedValue(value.toDouble(), impl_->jointTa
                           LayerDirtyReason::PropertyChanged);
       return true;
     }
+    if (propertyPath == QStringLiteral("component.joint.springEnabled")) {
+      impl_->jointSpringEnabled_ = value.toBool();
+      impl_->jointBroken_ = false;
+      impl_->syncBuiltinComponentDescriptors();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      return true;
+    }
     if (propertyPath == QStringLiteral("component.joint.angleLimitEnabled")) {
 impl_->jointAngleLimitEnabled_ = value.toBool();
       impl_->jointBroken_ = false;
@@ -404,6 +412,7 @@ impl_->jointAngleLimitEnabled_ = value.toBool();
     };
     if (setJointFloat(QStringLiteral("component.joint.axisX"), impl_->jointAxisX_, -1.0, 1.0) ||
         setJointFloat(QStringLiteral("component.joint.axisY"), impl_->jointAxisY_, -1.0, 1.0) ||
+        setJointFloat(QStringLiteral("component.joint.springTargetAngle"), impl_->jointSpringTargetAngle_, -360.0, 360.0) ||
         setJointFloat(QStringLiteral("component.joint.lowerLimit"), impl_->jointLowerLimit_, -100000.0, 100000.0) ||
         setJointFloat(QStringLiteral("component.joint.upperLimit"), impl_->jointUpperLimit_, -100000.0, 100000.0) ||
         setJointFloat(QStringLiteral("component.joint.motorSpeed"), impl_->jointMotorSpeed_, -100000.0, 100000.0) ||
