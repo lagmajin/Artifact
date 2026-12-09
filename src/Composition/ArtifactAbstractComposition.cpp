@@ -3516,7 +3516,7 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
       }
     } else if (previousType != ArtifactCore::RigidBody2D::Type::Dynamic) {
       body->setTransform(QVector2D(center), angle);
-      if (frame > 0) {
+      if (frame > std::numeric_limits<int64_t>::min()) {
         const QTransform previous = layer->getGlobalTransformAt(frame - 1);
         const QPointF previousCenter = previous.map(
             compositionCollisionLocalBounds(layer).center());
