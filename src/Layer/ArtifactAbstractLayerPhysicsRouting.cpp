@@ -270,7 +270,7 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.type")) {
-      impl_->jointType_ = std::clamp(value.toInt(), 0, 5);
+      impl_->jointType_ = std::clamp(value.toInt(), 0, 7);
       impl_->jointBroken_ = false;
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,

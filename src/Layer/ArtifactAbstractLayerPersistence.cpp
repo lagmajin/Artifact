@@ -1307,7 +1307,7 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
         impl_->jointComponentEnabled_ = componentsObj.value(
             QStringLiteral("jointEnabled")).toBool(false);
         impl_->jointType_ = std::clamp(
-            componentsObj.value(QStringLiteral("jointType")).toInt(0), 0, 5);
+            componentsObj.value(QStringLiteral("jointType")).toInt(0), 0, 7);
         impl_->jointTargetLayerName_ = componentsObj.value(
             QStringLiteral("jointTargetLayer")).toString();
         impl_->jointTargetAnchorY_ = static_cast<float>(finiteClamped(

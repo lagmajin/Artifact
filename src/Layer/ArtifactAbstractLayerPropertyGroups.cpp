@@ -1312,6 +1312,7 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
   componentGroup.addProperty(makeProp(QStringLiteral("component.crowd.enabled"), PropertyType::Boolean, impl_->crowdComponentEnabled_, -88));
   componentGroup.addProperty(makeProp(QStringLiteral("component.particleEmitter.enabled"), PropertyType::Boolean, impl_->particleEmitterComponentEnabled_, -87));
   componentGroup.addProperty(makeProp(QStringLiteral("component.fluid.enabled"), PropertyType::Boolean, impl_->fluidComponentEnabled_, -86));
+  componentGroup.addProperty(makeProp(QStringLiteral("component.joint.enabled"), PropertyType::Boolean, impl_->jointComponentEnabled_, -85));
   groups.push_back(std::move(componentGroup));
 
   PropertyGroup fluidGroup(QStringLiteral("Fluid"));
@@ -1441,6 +1442,71 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
       QStringLiteral("component.fluid.liquidFoamColor"), PropertyType::Color,
       ArtifactCore::toQColor(impl_->liquidFoamColor_), 17));
   groups.push_back(std::move(liquidGroup));
+
+  // Joint component (layer-to-layer constraints). The routed setters,
+  // descriptor settings and explicit persistence already existed; these
+  // persistent properties seed the cache/rows so the Components surface,
+  // evaluation reads and the viewport anchor editor share one source.
+  PropertyGroup jointGroup(QStringLiteral("Joint"));
+  auto jointType = makeProp(QStringLiteral("component.joint.type"),
+                            PropertyType::Integer, impl_->jointType_, 0);
+  jointType->setHardRange(0, 7);
+  jointType->setTooltip(QStringLiteral(
+      "0=Distance, 1=Pin, 2=Hinge, 3=Spring, 4=Rope, 5=Slider, 6=Wheel, 7=Weld"));
+  jointGroup.addProperty(jointType);
+  jointGroup.addProperty(makeProp(
+      QStringLiteral("component.joint.targetLayer"), PropertyType::String,
+      impl_->jointTargetLayerName_, 1));
+  auto addJointFloat = [&](const QString& path, const float value,
+                           const int priority, const double minimum,
+                           const double maximum) {
+    auto property = makeProp(path, PropertyType::Float,
+                             static_cast<double>(value), priority);
+    property->setHardRange(minimum, maximum);
+    jointGroup.addProperty(property);
+  };
+  addJointFloat(QStringLiteral("component.joint.ownerAnchorX"),
+                impl_->jointOwnerAnchorX_, 2, -100000.0, 100000.0);
+  addJointFloat(QStringLiteral("component.joint.ownerAnchorY"),
+                impl_->jointOwnerAnchorY_, 3, -100000.0, 100000.0);
+  addJointFloat(QStringLiteral("component.joint.targetAnchorX"),
+                impl_->jointTargetAnchorX_, 4, -100000.0, 100000.0);
+  addJointFloat(QStringLiteral("component.joint.targetAnchorY"),
+                impl_->jointTargetAnchorY_, 5, -100000.0, 100000.0);
+  addJointFloat(QStringLiteral("component.joint.length"),
+                impl_->jointLength_, 6, 0.0, 100000.0);
+  addJointFloat(QStringLiteral("component.joint.stiffness"),
+                impl_->jointStiffness_, 7, 0.0, 120.0);
+  addJointFloat(QStringLiteral("component.joint.damping"),
+                impl_->jointDamping_, 8, 0.0, 10.0);
+  jointGroup.addProperty(makeProp(
+      QStringLiteral("component.joint.angleLimitEnabled"),
+      PropertyType::Boolean, impl_->jointAngleLimitEnabled_, 9));
+  addJointFloat(QStringLiteral("component.joint.lowerAngle"),
+                impl_->jointLowerAngle_, 10, -360.0, 360.0);
+  addJointFloat(QStringLiteral("component.joint.upperAngle"),
+                impl_->jointUpperAngle_, 11, -360.0, 360.0);
+  addJointFloat(QStringLiteral("component.joint.axisX"),
+                impl_->jointAxisX_, 12, -1.0, 1.0);
+  addJointFloat(QStringLiteral("component.joint.axisY"),
+                impl_->jointAxisY_, 13, -1.0, 1.0);
+  jointGroup.addProperty(makeProp(
+      QStringLiteral("component.joint.linearLimitEnabled"),
+      PropertyType::Boolean, impl_->jointLinearLimitEnabled_, 14));
+  addJointFloat(QStringLiteral("component.joint.lowerLimit"),
+                impl_->jointLowerLimit_, 15, -100000.0, 100000.0);
+  addJointFloat(QStringLiteral("component.joint.upperLimit"),
+                impl_->jointUpperLimit_, 16, -100000.0, 100000.0);
+  jointGroup.addProperty(makeProp(QStringLiteral("component.joint.motorEnabled"),
+                                  PropertyType::Boolean,
+                                  impl_->jointMotorEnabled_, 17));
+  addJointFloat(QStringLiteral("component.joint.motorSpeed"),
+                impl_->jointMotorSpeed_, 18, -100000.0, 100000.0);
+  addJointFloat(QStringLiteral("component.joint.motorForce"),
+                impl_->jointMotorForce_, 19, 0.0, 1000000.0);
+  addJointFloat(QStringLiteral("component.joint.breakForce"),
+                impl_->jointBreakForce_, 20, 0.0, 1000000.0);
+  groups.push_back(std::move(jointGroup));
 
   // Pyro component. Unlike the fluid component, the pyro settings are exposed
   // here as well: a PyroSimulation with default settings is an inert volume, so

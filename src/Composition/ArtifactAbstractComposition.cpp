@@ -3519,12 +3519,21 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
         known->second != signature) {
       world->removeLayerJoint(owner->id());
       if (type == 5) {
-        world->setLayerJoint(owner->id(), world->addPrismaticJoint(
-            primary, endpoint, QVector2D(ownerPoint), axis, linearLimit,
+        world->setLayerJoint(owner->id(), world->addPrismaticJointWithLocalAnchors(
+            primary, endpoint, ownerAnchor, targetAnchor, axis, linearLimit,
             lowerLimit, upperLimit, motor, motorSpeed, motorForce));
+      } else if (type == 6) {
+        world->setLayerJoint(owner->id(), world->addWheelJointWithLocalAnchors(
+            primary, endpoint, ownerAnchor, targetAnchor, axis,
+            stiffness > 0.0f, stiffness, damping, linearLimit,
+            lowerLimit, upperLimit, motor, motorSpeed, motorForce));
+      } else if (type == 7) {
+        world->setLayerJoint(owner->id(), world->addWeldJointWithLocalAnchors(
+            primary, endpoint, ownerAnchor, targetAnchor,
+            stiffness, stiffness, damping));
       } else if (type == 1 || type == 2) {
-        world->setLayerJoint(owner->id(), world->addRevoluteJoint(
-            primary, endpoint, QVector2D(targetPoint), angleLimit, lower, upper,
+        world->setLayerJoint(owner->id(), world->addRevoluteJointWithLocalAnchors(
+            primary, endpoint, ownerAnchor, targetAnchor, angleLimit, lower, upper,
             type == 2 && motor, motorSpeed, motorForce));
       } else {
         world->setLayerJoint(owner->id(), world->addDistanceJoint(

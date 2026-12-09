@@ -243,7 +243,7 @@ public:
     float collisionFloorY_ = 0.0f;
     bool collisionCompositionBounds_ = false;
     bool jointComponentEnabled_ = false;
-    int jointType_ = 0; // 0=Distance, 1=Pin, 2=Hinge, 3=Spring, 4=Rope, 5=Slider
+    int jointType_ = 0; // 0=Distance, 1=Pin, 2=Hinge, 3=Spring, 4=Rope, 5=Slider, 6=Wheel, 7=Weld
     float jointOwnerAnchorX_ = 0, jointOwnerAnchorY_ = 0;
     float jointTargetAnchorX_ = 0, jointTargetAnchorY_ = 0;
     QString jointTargetLayerName_;

@@ -784,6 +784,114 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(i.fluidComponentEnabled_);
         }}},
+      {QStringLiteral("component.joint.enabled"),
+       {PropertyType::Boolean, -85,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.jointComponentEnabled_);
+        }}},
+      {QStringLiteral("component.joint.type"),
+       {PropertyType::Integer, 0,
+        [](const ArtifactAbstractLayerImpl& i) { return QVariant(i.jointType_); }}},
+      {QStringLiteral("component.joint.targetLayer"),
+       {PropertyType::String, 1,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.jointTargetLayerName_);
+        }}},
+      {QStringLiteral("component.joint.ownerAnchorX"),
+       {PropertyType::Float, 2,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointOwnerAnchorX_));
+        }}},
+      {QStringLiteral("component.joint.ownerAnchorY"),
+       {PropertyType::Float, 3,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointOwnerAnchorY_));
+        }}},
+      {QStringLiteral("component.joint.targetAnchorX"),
+       {PropertyType::Float, 4,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointTargetAnchorX_));
+        }}},
+      {QStringLiteral("component.joint.targetAnchorY"),
+       {PropertyType::Float, 5,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointTargetAnchorY_));
+        }}},
+      {QStringLiteral("component.joint.length"),
+       {PropertyType::Float, 6,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointLength_));
+        }}},
+      {QStringLiteral("component.joint.stiffness"),
+       {PropertyType::Float, 7,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointStiffness_));
+        }}},
+      {QStringLiteral("component.joint.damping"),
+       {PropertyType::Float, 8,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointDamping_));
+        }}},
+      {QStringLiteral("component.joint.angleLimitEnabled"),
+       {PropertyType::Boolean, 9,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.jointAngleLimitEnabled_);
+        }}},
+      {QStringLiteral("component.joint.lowerAngle"),
+       {PropertyType::Float, 10,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointLowerAngle_));
+        }}},
+      {QStringLiteral("component.joint.upperAngle"),
+       {PropertyType::Float, 11,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointUpperAngle_));
+        }}},
+      {QStringLiteral("component.joint.axisX"),
+       {PropertyType::Float, 12,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointAxisX_));
+        }}},
+      {QStringLiteral("component.joint.axisY"),
+       {PropertyType::Float, 13,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointAxisY_));
+        }}},
+      {QStringLiteral("component.joint.linearLimitEnabled"),
+       {PropertyType::Boolean, 14,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.jointLinearLimitEnabled_);
+        }}},
+      {QStringLiteral("component.joint.lowerLimit"),
+       {PropertyType::Float, 15,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointLowerLimit_));
+        }}},
+      {QStringLiteral("component.joint.upperLimit"),
+       {PropertyType::Float, 16,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointUpperLimit_));
+        }}},
+      {QStringLiteral("component.joint.motorEnabled"),
+       {PropertyType::Boolean, 17,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.jointMotorEnabled_);
+        }}},
+      {QStringLiteral("component.joint.motorSpeed"),
+       {PropertyType::Float, 18,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointMotorSpeed_));
+        }}},
+      {QStringLiteral("component.joint.motorForce"),
+       {PropertyType::Float, 19,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointMotorForce_));
+        }}},
+      {QStringLiteral("component.joint.breakForce"),
+       {PropertyType::Float, 20,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.jointBreakForce_));
+        }}},
       {QStringLiteral("component.fluid.mode"),
        {PropertyType::Integer, 0,
         [](const ArtifactAbstractLayerImpl& i) { return QVariant(i.fluidMode_); }}},
