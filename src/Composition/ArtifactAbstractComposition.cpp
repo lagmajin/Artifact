@@ -3635,6 +3635,8 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
     settings.motorEnabled = motor;
     settings.motorSpeed = motorSpeed;
     settings.motorForce = motorForce;
+    settings.collideConnected = layerBooleanProperty(
+        owner, QStringLiteral("component.joint.collideConnected"), false);
     if (world->hasLayerJoint(owner->id())) {
       world->updateLayerJointSettings(owner->id(), settings);
     }

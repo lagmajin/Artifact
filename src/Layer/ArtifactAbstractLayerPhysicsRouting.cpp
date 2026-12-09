@@ -420,10 +420,13 @@ impl_->jointAngleLimitEnabled_ = value.toBool();
         setJointFloat(QStringLiteral("component.joint.breakForce"), impl_->jointBreakForce_, 0.0, 1000000.0) ||
         setJointFloat(QStringLiteral("component.joint.breakTorque"), impl_->jointBreakTorque_, 0.0, 1000000.0)) return true;
     if (propertyPath == QStringLiteral("component.joint.linearLimitEnabled") ||
-        propertyPath == QStringLiteral("component.joint.motorEnabled")) {
+        propertyPath == QStringLiteral("component.joint.motorEnabled") ||
+        propertyPath == QStringLiteral("component.joint.collideConnected")) {
       if (propertyPath == QStringLiteral("component.joint.linearLimitEnabled"))
         impl_->jointLinearLimitEnabled_ = value.toBool();
-      else impl_->jointMotorEnabled_ = value.toBool();
+      else if (propertyPath == QStringLiteral("component.joint.motorEnabled"))
+        impl_->jointMotorEnabled_ = value.toBool();
+      else impl_->jointCollideConnected_ = value.toBool();
       impl_->jointBroken_ = false;
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect, LayerDirtyReason::PropertyChanged);

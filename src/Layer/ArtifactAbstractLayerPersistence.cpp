@@ -506,6 +506,8 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
   componentsObj["jointMotorSpeed"] = static_cast<double>(impl_->jointMotorSpeed_);
   componentsObj["jointMotorForce"] = static_cast<double>(impl_->jointMotorForce_);
   componentsObj["jointBreakForce"] = static_cast<double>(impl_->jointBreakForce_);
+  componentsObj["jointBreakTorque"] = static_cast<double>(impl_->jointBreakTorque_);
+  componentsObj["jointCollideConnected"] = impl_->jointCollideConnected_;
   componentsObj["crowdEnabled"] = impl_->crowdComponentEnabled_;
   componentsObj["crowdCohesion"] =
       static_cast<double>(impl_->crowdCohesion_);
@@ -1363,6 +1365,8 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
             componentsObj.value(QStringLiteral("jointBreakForce")).toDouble(0.0), 0.0, 0.0, 1000000.0));
         impl_->jointBreakTorque_ = static_cast<float>(finiteClamped(
             componentsObj.value(QStringLiteral("jointBreakTorque")).toDouble(0.0), 0.0, 0.0, 1000000.0));
+        impl_->jointCollideConnected_ = componentsObj.value(
+            QStringLiteral("jointCollideConnected")).toBool(false);
         impl_->jointBroken_ = false;
         impl_->crowdComponentEnabled_ =
             componentsObj.value(QStringLiteral("crowdEnabled")).toBool(false);

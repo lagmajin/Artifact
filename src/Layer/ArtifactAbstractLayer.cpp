@@ -361,6 +361,7 @@ void ArtifactAbstractLayerImpl::syncBuiltinComponentDescriptors() {
   joint.settings[QStringLiteral("motorForce")] = static_cast<double>(jointMotorForce_);
   joint.settings[QStringLiteral("breakForce")] = static_cast<double>(jointBreakForce_);
   joint.settings[QStringLiteral("breakTorque")] = static_cast<double>(jointBreakTorque_);
+  joint.settings[QStringLiteral("collideConnected")] = jointCollideConnected_;
   componentHost_.upsert(std::move(joint));
 
   auto fracture = makeFractureComponentDescriptor(fractureEnabled_);
