@@ -1,6 +1,7 @@
 module;
 
 #include <cstdint>
+#include <QVector3D>
 
 export module Artifact.Layer.PhysicsBridge;
 
@@ -29,6 +30,20 @@ ArtifactCore::SharedPtr<ArtifactCore::Physics2D>
 compositionRigidWorld(const ArtifactCore::CompositionID& compositionId);
 ArtifactCore::SharedPtr<ArtifactCore::Physics2D>
 ensureCompositionRigidWorld(const ArtifactCore::CompositionID& compositionId);
+bool compositionHasRigidBody3D(
+    const ArtifactCore::CompositionID& compositionId,
+    const ArtifactCore::LayerID& layerId);
+bool addCompositionRigidBody3DBox(
+    const ArtifactCore::CompositionID& compositionId,
+    const ArtifactCore::LayerID& layerId, const QVector3D& positionMeters,
+    const QVector3D& halfExtentsMeters, const QVector3D& rotationDegrees);
+bool addCompositionRigidBody3DSphere(
+    const ArtifactCore::CompositionID& compositionId,
+    const ArtifactCore::LayerID& layerId, const QVector3D& positionMeters,
+    float radiusMeters, const QVector3D& rotationDegrees);
+void removeCompositionRigidBody3D(
+    const ArtifactCore::CompositionID& compositionId,
+    const ArtifactCore::LayerID& layerId);
 
 ArtifactCore::SharedPtr<ArtifactCore::SoftBodySolver>
 softBody(const ArtifactCore::LayerID& layerId);

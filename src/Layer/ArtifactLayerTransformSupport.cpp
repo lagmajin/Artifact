@@ -114,7 +114,21 @@ QMatrix4x4 ArtifactAbstractLayer::getGlobalTransform4x4() const {
 QMatrix4x4 ArtifactAbstractLayer::getLocalTransform4x4At(
     const RationalTime& time) const {
   if (is3D()) {
-    const auto snapshot = transform3D().snapshotAt(time);
+    auto snapshot = transform3D().snapshotAt(time);
+    const int64_t requestedFrame = time.toFrameCount(
+        ArtifactCore::FrameRate::storageScaleForFps(
+            effectiveLayerFrameRate(this)));
+    if (hasRigidBody3DPhysics() &&
+        requestedFrame == currentTimelineFrame(this)) {
+      const auto physicsPose = transform3D().snapshot();
+      snapshot.positionX = physicsPose.positionX;
+      snapshot.positionY = physicsPose.positionY;
+      snapshot.positionZ = physicsPose.positionZ;
+      snapshot.rotation = physicsPose.rotation;
+      snapshot.rotationX = physicsPose.rotationX;
+      snapshot.rotationY = physicsPose.rotationY;
+      snapshot.rotationZ = physicsPose.rotationZ;
+    }
     const CelestialOrbitMotion orbit = celestialOrbitMotionAt(time);
     QMatrix4x4 result;
     // Orbit displacement is in parent space. Point the body along the

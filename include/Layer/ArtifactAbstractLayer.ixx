@@ -525,6 +525,7 @@ public:
    bool hasCloth3DPhysics() const;
    ClothDeformationMesh3D cloth3DDeformationMesh() const;
    bool hasRigidBodyPhysics() const;
+   bool hasRigidBody3DPhysics() const;
   bool hasFluidSmokeComponent() const;
   void resetFluidSmokeSimulation();
   void advanceFluidSmokeSimulation(std::int64_t frame,
@@ -559,6 +560,12 @@ public:
   void disableMaterialPhysics();
   void enableRigidBodyPhysics();
   void disableRigidBodyPhysics();
+   void enableRigidBody3DPhysics();
+   void disableRigidBody3DPhysics();
+   // Proxy dimensions are expressed in model-local Artifact units. A zero
+   // extent means that this layer type does not provide a rigid 3D proxy.
+   virtual QVector3D rigidBody3DHalfExtents() const;
+   virtual bool rigidBody3DUsesSphereCollider() const;
   void syncRigidBodyPhysicsToBounds();
   void syncKinematicRigidBodyToAuthoredTransform();
   bool beginRigidBodyMouseDrag(const QPointF& canvasPosition);

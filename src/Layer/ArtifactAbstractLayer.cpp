@@ -1364,6 +1364,9 @@ void ArtifactAbstractLayer::setComposition(QObject *comp) {
       }
     }
   }
+  if (transformTimeScale.has_value() && hasRigidBody3DPhysics()) {
+    enableRigidBody3DPhysics();
+  }
 }
 
 void ArtifactAbstractLayer::setComposition(void *comp) {
@@ -1478,6 +1481,20 @@ bool ArtifactAbstractLayer::hasRigidBodyPhysics() const {
   return false;
 }
 
+bool ArtifactAbstractLayer::hasRigidBody3DPhysics() const {
+  return is3D() && impl_ &&
+      impl_->physicsComponent_.authoring().solverKind ==
+          PhysicsSolverKind::RigidBody3D;
+}
+
+QVector3D ArtifactAbstractLayer::rigidBody3DHalfExtents() const {
+  return {};
+}
+
+bool ArtifactAbstractLayer::rigidBody3DUsesSphereCollider() const {
+  return false;
+}
+
 const FractureState& ArtifactAbstractLayer::fractureState() const {
   return impl_->fractureState_;
 }
@@ -1588,6 +1605,7 @@ void ArtifactAbstractLayer::disableCloth3DPhysics() {
 }
 
 void ArtifactAbstractLayer::enableRigidBodyPhysics() {
+  if (hasRigidBody3DPhysics()) disableRigidBody3DPhysics();
   impl_->physicsComponent_.authoring().solverKind =
       PhysicsSolverKind::RigidBody2D;
   auto world = LayerPhysics::rigidWorld(id());
@@ -1610,6 +1628,67 @@ void ArtifactAbstractLayer::enableRigidBodyPhysics() {
     world->setGravity(0.0f, impl_->physicsComponent_.settings().gravityY);
   }
   syncRigidBodyPhysicsToBounds();
+}
+
+void ArtifactAbstractLayer::enableRigidBody3DPhysics() {
+  if (!is3D() || hasParent()) return;
+  const QVector3D modelHalfExtents = rigidBody3DHalfExtents();
+  if (!std::isfinite(modelHalfExtents.x()) ||
+      !std::isfinite(modelHalfExtents.y()) ||
+      !std::isfinite(modelHalfExtents.z()) ||
+      modelHalfExtents.x() <= 0.0f || modelHalfExtents.y() <= 0.0f ||
+      modelHalfExtents.z() <= 0.0f) {
+    return;
+  }
+  if (hasRigidBodyPhysics()) disableRigidBodyPhysics();
+  if (hasSoftBodyPhysics()) disableSoftBodyPhysics();
+  if (hasCloth3DPhysics()) disableCloth3DPhysics();
+  disableMaterialPhysics();
+  impl_->physicsComponent_.authoring().solverKind =
+      PhysicsSolverKind::RigidBody3D;
+
+  auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+      impl_->composition_.data());
+  if (!composition) return;
+  if (LayerPhysics::compositionHasRigidBody3D(composition->id(), id())) return;
+
+  constexpr float kArtifactUnitsPerMeter = 100.0f;
+  const auto& transform = transform3D();
+  const QVector3D scale(std::abs(transform.scaleX()),
+                        std::abs(transform.scaleY()),
+                        std::abs(transform.scaleZ()));
+  const QVector3D halfExtents(
+      modelHalfExtents.x() * scale.x() / kArtifactUnitsPerMeter,
+      modelHalfExtents.y() * scale.y() / kArtifactUnitsPerMeter,
+      modelHalfExtents.z() * scale.z() / kArtifactUnitsPerMeter);
+  const QVector3D position(
+      transform.positionX() / kArtifactUnitsPerMeter,
+      transform.positionY() / kArtifactUnitsPerMeter,
+      transform.positionZ() / kArtifactUnitsPerMeter);
+  const QVector3D rotation(transform.rotationX(), transform.rotationY(),
+                           transform.rotationZ());
+  if (rigidBody3DUsesSphereCollider()) {
+    const float radius = std::max(
+        halfExtents.x(), std::max(halfExtents.y(), halfExtents.z()));
+    LayerPhysics::addCompositionRigidBody3DSphere(
+        composition->id(), id(), position, radius, rotation);
+  } else {
+    LayerPhysics::addCompositionRigidBody3DBox(
+        composition->id(), id(), position, halfExtents, rotation);
+  }
+}
+
+void ArtifactAbstractLayer::disableRigidBody3DPhysics() {
+  if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+          impl_->composition_.data());
+      composition) {
+    LayerPhysics::removeCompositionRigidBody3D(composition->id(), id());
+  }
+  if (impl_->physicsComponent_.authoring().solverKind ==
+      PhysicsSolverKind::RigidBody3D) {
+    impl_->physicsComponent_.authoring().solverKind =
+        PhysicsSolverKind::Disabled;
+  }
 }
 
 void ArtifactAbstractLayer::disableRigidBodyPhysics() {

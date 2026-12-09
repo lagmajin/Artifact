@@ -732,6 +732,23 @@ FixedGeometry3D Artifact3DLayer::fixedGeometry() const
   return impl_->fixedGeometry_;
 }
 
+QVector3D Artifact3DLayer::rigidBody3DHalfExtents() const
+{
+  const QVector3D dimensions =
+      impl_->mesh_.boundingBoxMax() - impl_->mesh_.boundingBoxMin();
+  if (!std::isfinite(dimensions.x()) || !std::isfinite(dimensions.y()) ||
+      !std::isfinite(dimensions.z()) || dimensions.x() <= 0.0f ||
+      dimensions.y() <= 0.0f || dimensions.z() <= 0.0f) {
+    return {};
+  }
+  return dimensions * 0.5f;
+}
+
+bool Artifact3DLayer::rigidBody3DUsesSphereCollider() const
+{
+  return impl_->fixedGeometry_ == FixedGeometry3D::Sphere;
+}
+
 QString Artifact3DLayer::sourcePath() const { return impl_->sourcePath_; }
 
 QUuid Artifact3DLayer::sourceAssetId() const { return impl_->sourceAssetId_; }

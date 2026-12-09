@@ -2451,6 +2451,8 @@ class ArtifactAbstractComposition::Impl {
   void evaluateJointConstraints();
   void evaluateRigidBodyContacts();
   void evaluateJointBreaks();
+  void advanceRigidBody3DFrame(float deltaSeconds);
+  void syncRigidBody3DTransforms();
   void resetRigidBodySimulation();
   void evaluateLayerComponentSimulation(const FramePosition& frame,
                                         bool interactive);
@@ -2852,6 +2854,9 @@ void ArtifactAbstractComposition::Impl::invalidateThumbnailCache()
 void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
 {
    auto removedLayer = layerMultiIndex_.findById(id);
+   if (removedLayer && removedLayer->hasRigidBody3DPhysics()) {
+     removedLayer->disableRigidBody3DPhysics();
+   }
    // Safe Detachment: Clear parent link of any layer that refers to this ID
     for (auto& layer : layerMultiIndex_) {
        if (layer->parentLayerId() == id) {
@@ -2940,7 +2945,15 @@ void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
         if (advancedFrames <= 0) {
             physics.resetSoftBodiesToRestState();
         }
-        resetRigidBodySimulation();
+        // Deterministic rigid seek: restore the cached frame when this
+        // composition previously stepped through it. A miss (never stepped,
+        // topology changed, cache evicted) falls back to restarting the
+        // rigid simulation from the authored pose at the target frame.
+        if (!physics.restoreCompositionRigidSnapshot(id_, nextFrame)) {
+            resetRigidBodySimulation();
+        } else {
+            syncRigidBody3DTransforms();
+        }
         evaluateLayerCollisionPairs();
         evaluateJointConstraints();
         return;
@@ -2966,6 +2979,7 @@ void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
         evaluateLayerCollisionPairs();
         evaluateJointConstraints();
         physics.updateCompositionRigidWorld(id_, fixedDeltaSeconds);
+        advanceRigidBody3DFrame(fixedDeltaSeconds);
         evaluateRigidBodyContacts();
         acousticSystem_.Update(fixedDeltaSeconds);
         evaluateJointBreaks();
@@ -3087,6 +3101,10 @@ bool ArtifactAbstractComposition::Impl::replayGranularMaterialToFrame(
     for (auto& layer : layerMultiIndex_) {
         if (layer) layer->goToFrame(frame);
     }
+    // Explicit frame evaluation writes keyed transforms after setFramePosition
+    // may have restored a cached rigid state. Reapply the authoritative 3D
+    // body state so a cached seek is visible on the target frame itself.
+    syncRigidBody3DTransforms();
     auto& physics = ArtifactCore::PhysicsSystem::instance();
     physics.restoreSoftBodySnapshots(frame);
     const bool granularReplaySucceeded = replayGranularMaterialToFrame(frame);
@@ -3616,6 +3634,7 @@ void ArtifactAbstractComposition::Impl::resetRigidBodySimulation()
   if (auto world = ArtifactCore::PhysicsSystem::instance().getCompositionRigidWorld(id_)) {
     world->clear();
   }
+  ArtifactCore::PhysicsSystem::instance().clearCompositionRigidWorld3D(id_);
   acousticSystem_.ResetTransientState();
   jointSignatures_.clear();
   for (const auto& layer : layerMultiIndex_.all()) {
@@ -4881,6 +4900,8 @@ bool CompositionStateVariant::hasOverride(const LayerID& layerId,
     CompositionRegistry::global().unregisterComposition(
         impl_->settings_.compositionName(), this);
    ArtifactCore::PhysicsSystem::instance().unregisterCompositionRigidWorld(
+       impl_->id_);
+   ArtifactCore::PhysicsSystem::instance().unregisterCompositionRigidWorld3D(
        impl_->id_);
    ArtifactCore::PhysicsSystem::instance().unregisterGranularMaterialWorld(
        impl_->runtimePhysicsWorldId_);
@@ -8613,5 +8634,81 @@ QImage ArtifactAbstractComposition::getThumbnailAtFrame(int64_t frameNumber,
     fallback.fill(QColor(24, 24, 24, 255));
     return fallback;
 }
+
+void ArtifactAbstractComposition::Impl::advanceRigidBody3DFrame(
+    const float deltaSeconds)
+{
+  constexpr float kArtifactUnitsPerMeter = 100.0f;
+  auto& physics = ArtifactCore::PhysicsSystem::instance();
+  for (const auto& layer : layerMultiIndex_.all()) {
+    if (!layer || !layer->hasRigidBody3DPhysics()) continue;
+    if (layer->parentLayer()) {
+      if (physics.compositionHasRigidBody3D(id_, layer->id())) {
+        physics.removeCompositionRigidBody3D(id_, layer->id());
+      }
+      continue;
+    }
+    if (physics.compositionHasRigidBody3D(id_, layer->id())) continue;
+
+    const QVector3D modelHalfExtents = layer->rigidBody3DHalfExtents();
+    const auto& transform = layer->transform3D();
+    const QVector3D scale(std::abs(transform.scaleX()),
+                          std::abs(transform.scaleY()),
+                          std::abs(transform.scaleZ()));
+    const QVector3D halfExtents(
+        modelHalfExtents.x() * scale.x() / kArtifactUnitsPerMeter,
+        modelHalfExtents.y() * scale.y() / kArtifactUnitsPerMeter,
+        modelHalfExtents.z() * scale.z() / kArtifactUnitsPerMeter);
+    const QVector3D position(
+        transform.positionX() / kArtifactUnitsPerMeter,
+        transform.positionY() / kArtifactUnitsPerMeter,
+        transform.positionZ() / kArtifactUnitsPerMeter);
+    const QVector3D rotation(transform.rotationX(), transform.rotationY(),
+                             transform.rotationZ());
+    if (!std::isfinite(position.x()) || !std::isfinite(position.y()) ||
+        !std::isfinite(position.z()) || !std::isfinite(halfExtents.x()) ||
+        !std::isfinite(halfExtents.y()) || !std::isfinite(halfExtents.z())) {
+      continue;
+    }
+
+    if (layer->rigidBody3DUsesSphereCollider()) {
+      const float radius = std::max(
+          halfExtents.x(), std::max(halfExtents.y(), halfExtents.z()));
+      physics.addCompositionRigidBody3DSphere(
+          id_, layer->id(), position, radius, rotation);
+    } else {
+      physics.addCompositionRigidBody3DBox(
+          id_, layer->id(), position, halfExtents, rotation);
+    }
+  }
+
+  if (!physics.compositionHasRigidBodies3D(id_)) return;
+  physics.updateCompositionRigidWorld3D(id_, deltaSeconds);
+  syncRigidBody3DTransforms();
+  physics.captureCompositionRigidSnapshot(
+      id_, position_.framePosition() + 1);
+}
+
+void ArtifactAbstractComposition::Impl::syncRigidBody3DTransforms()
+{
+  constexpr float kArtifactUnitsPerMeter = 100.0f;
+  auto& physics = ArtifactCore::PhysicsSystem::instance();
+  if (!physics.compositionHasRigidBodies3D(id_)) return;
+  for (const auto& layer : layerMultiIndex_.all()) {
+    if (!layer || !layer->hasRigidBody3DPhysics()) continue;
+    ArtifactCore::Physics3DBodyPose state;
+    if (!physics.compositionRigidBody3DState(id_, layer->id(), state)) continue;
+    auto& transform = layer->transform3D();
+    transform.setCurrentPosition(
+        state.positionMeters.x() * kArtifactUnitsPerMeter,
+        state.positionMeters.y() * kArtifactUnitsPerMeter);
+    transform.setCurrentPositionZ(
+        state.positionMeters.z() * kArtifactUnitsPerMeter);
+    transform.setCurrentRotationX(state.rotationDegrees.x());
+    transform.setCurrentRotationY(state.rotationDegrees.y());
+    transform.setCurrentRotationZ(state.rotationDegrees.z());
+  }
+}
+
 
 };

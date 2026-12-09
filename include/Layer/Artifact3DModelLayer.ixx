@@ -9,6 +9,7 @@ module;
 #include <QRectF>
 #include <QMatrix4x4>
 #include <QVector>
+#include <QVector3D>
 
 export module Artifact.Layers.Model3D;
 
@@ -72,6 +73,8 @@ export namespace Artifact {
     void clearBlendShapeWeightOverride(int shapeIndex);
     void setFixedGeometry(FixedGeometry3D geometry);
     FixedGeometry3D fixedGeometry() const;
+    QVector3D rigidBody3DHalfExtents() const override;
+    bool rigidBody3DUsesSphereCollider() const override;
 
    // Render mode
     ModelRenderMode renderMode() const;

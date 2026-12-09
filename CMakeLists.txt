@@ -3710,6 +3710,9 @@ if(ARTIFACT_DEPLOY_DIR)
             $<TARGET_RUNTIME_DLLS:Artifact>
             ${_artifact_pix_runtime}
             "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/../docs/THIRD_PARTY_NOTICES.md"
+            "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/THIRD_PARTY_NOTICES.md"
         COMMENT "Copying Artifact executable and runtime DLLs to ARTIFACT_DEPLOY_DIR"
         COMMAND_EXPAND_LISTS
         VERBATIM
