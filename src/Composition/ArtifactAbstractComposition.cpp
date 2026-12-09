@@ -3456,73 +3456,6 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
     const bool enabled = layerBooleanProperty(layer, QStringLiteral("component.collision.enabled"), false) ||
                          layerBooleanProperty(layer, QStringLiteral("component.joint.enabled"), false);
     if (enabled && !layer->hasRigidBodyPhysics()) layer->enableRigidBodyPhysics();
-    if (enabled) {
-      const int frame = static_cast<int>(std::llround(position_.framePosition()));
-      const int bodyType = layerAnimatedIntegerPropertyAtFrame(
-          layer, QStringLiteral("component.collision.bodyType"), frame, 0);
-      auto world = physics.getCompositionRigidWorld(id_);
-      ArtifactCore::SharedPtr<ArtifactCore::RigidBody2D> body;
-      if (world) {
-        for (const auto& candidate : world->getBodies()) {
-          if (candidate && candidate->cloneIndex == -1 &&
-              candidate->ownerLayerId == layer->id()) {
-            body = candidate;
-            break;
-          }
-        }
-      }
-      if (body) {
-        const auto previousType = body->type();
-        const auto nextType = bodyType == 1
-            ? ArtifactCore::RigidBody2D::Type::Static
-            : (bodyType == 2 ? ArtifactCore::RigidBody2D::Type::Kinematic
-                             : ArtifactCore::RigidBody2D::Type::Dynamic);
-        const float fps = static_cast<float>(std::max(
-            1.0, layer->compositionFrameRate().framerate()));
-        const QTransform authored = layer->getGlobalTransformAt(frame);
-        const QPointF center = authored.map(
-            compositionCollisionLocalBounds(layer).center());
-        const float angle = static_cast<float>(std::atan2(
-            authored.m12(), authored.m11()));
-        if (previousType != nextType) {
-          body->setType(nextType);
-        }
-        if (nextType != ArtifactCore::RigidBody2D::Type::Dynamic) {
-          body->setTransform(QVector2D(center), angle);
-          if (nextType == ArtifactCore::RigidBody2D::Type::Kinematic) {
-            const QTransform next = layer->getGlobalTransformAt(frame + 1);
-            const QPointF nextCenter = next.map(
-                compositionCollisionLocalBounds(layer).center());
-            const float nextAngle = static_cast<float>(std::atan2(
-                next.m12(), next.m11()));
-            constexpr float twoPi = 6.2831853071795864769f;
-            body->setLinearVelocity(QVector2D(
-                static_cast<float>((nextCenter.x() - center.x()) * fps),
-                static_cast<float>((nextCenter.y() - center.y()) * fps)));
-            body->setAngularVelocity(std::remainder(
-                nextAngle - angle, twoPi) * fps);
-          } else {
-            body->setLinearVelocity({0.0f, 0.0f});
-            body->setAngularVelocity(0.0f);
-          }
-        } else if (previousType != ArtifactCore::RigidBody2D::Type::Dynamic) {
-          body->setTransform(QVector2D(center), angle);
-          if (frame > 0) {
-            const QTransform previous = layer->getGlobalTransformAt(frame - 1);
-            const QPointF previousCenter = previous.map(
-                compositionCollisionLocalBounds(layer).center());
-            const float previousAngle = static_cast<float>(std::atan2(
-                previous.m12(), previous.m11()));
-            constexpr float twoPi = 6.2831853071795864769f;
-            body->setLinearVelocity(QVector2D(
-                static_cast<float>((center.x() - previousCenter.x()) * fps),
-                static_cast<float>((center.y() - previousCenter.y()) * fps)));
-            body->setAngularVelocity(std::remainder(
-                angle - previousAngle, twoPi) * fps);
-          }
-        }
-      }
-    }
     if (!enabled && layer->hasRigidBodyPhysics()) layer->disableRigidBodyPhysics();
   }
   auto world = physics.getCompositionRigidWorld(id_);
@@ -3530,6 +3463,73 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
     jointSignatures_.clear();
     jointTopologySignatures_.clear();
     return;
+  }
+  auto bodies = world->getBodies();
+  for (const auto& layer : layers) {
+    if (!layer || layer->is3D()) continue;
+    const bool enabled = layerBooleanProperty(
+        layer, QStringLiteral("component.collision.enabled"), false) ||
+        layerBooleanProperty(layer, QStringLiteral("component.joint.enabled"), false);
+    if (!enabled) continue;
+    const int64_t frame = position_.framePosition();
+    const int bodyType = layerAnimatedIntegerPropertyAtFrame(
+        layer, QStringLiteral("component.collision.bodyType"), frame, 0);
+    ArtifactCore::SharedPtr<ArtifactCore::RigidBody2D> body;
+    for (const auto& candidate : bodies) {
+      if (candidate && candidate->cloneIndex == -1 &&
+          candidate->ownerLayerId == layer->id()) {
+        body = candidate;
+        break;
+      }
+    }
+    if (!body) continue;
+    const auto previousType = body->type();
+    const auto nextType = bodyType == 1
+        ? ArtifactCore::RigidBody2D::Type::Static
+        : (bodyType == 2 ? ArtifactCore::RigidBody2D::Type::Kinematic
+                         : ArtifactCore::RigidBody2D::Type::Dynamic);
+    const float fps = static_cast<float>(std::max(
+        1.0, layer->compositionFrameRate().framerate()));
+    const QTransform authored = layer->getGlobalTransformAt(frame);
+    const QPointF center = authored.map(
+        compositionCollisionLocalBounds(layer).center());
+    const float angle = static_cast<float>(std::atan2(
+        authored.m12(), authored.m11()));
+    if (previousType != nextType) body->setType(nextType);
+    if (nextType != ArtifactCore::RigidBody2D::Type::Dynamic) {
+      body->setTransform(QVector2D(center), angle);
+      if (nextType == ArtifactCore::RigidBody2D::Type::Kinematic) {
+        const QTransform next = layer->getGlobalTransformAt(frame + 1);
+        const QPointF nextCenter = next.map(
+            compositionCollisionLocalBounds(layer).center());
+        const float nextAngle = static_cast<float>(std::atan2(
+            next.m12(), next.m11()));
+        constexpr float twoPi = 6.2831853071795864769f;
+        body->setLinearVelocity(QVector2D(
+            static_cast<float>((nextCenter.x() - center.x()) * fps),
+            static_cast<float>((nextCenter.y() - center.y()) * fps)));
+        body->setAngularVelocity(std::remainder(
+            nextAngle - angle, twoPi) * fps);
+      } else {
+        body->setLinearVelocity({0.0f, 0.0f});
+        body->setAngularVelocity(0.0f);
+      }
+    } else if (previousType != ArtifactCore::RigidBody2D::Type::Dynamic) {
+      body->setTransform(QVector2D(center), angle);
+      if (frame > 0) {
+        const QTransform previous = layer->getGlobalTransformAt(frame - 1);
+        const QPointF previousCenter = previous.map(
+            compositionCollisionLocalBounds(layer).center());
+        const float previousAngle = static_cast<float>(std::atan2(
+            previous.m12(), previous.m11()));
+        constexpr float twoPi = 6.2831853071795864769f;
+        body->setLinearVelocity(QVector2D(
+            static_cast<float>((center.x() - previousCenter.x()) * fps),
+            static_cast<float>((center.y() - previousCenter.y()) * fps)));
+        body->setAngularVelocity(std::remainder(
+            angle - previousAngle, twoPi) * fps);
+      }
+    }
   }
 
   // PERF fast path (provably equivalent): no joints, no bodies, no cached
@@ -3556,7 +3556,7 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
           body->ownerLayerId.toString());
     }
   }
-  const auto bodies = world->getBodies();
+  bodies = world->getBodies();
   const auto findBody = [&](const LayerID& layerId, bool proxy) {
     ArtifactCore::SharedPtr<ArtifactCore::RigidBody2D> result;
     for (const auto& body : bodies) {
