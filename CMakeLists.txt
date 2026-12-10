@@ -2788,6 +2788,23 @@ target_link_libraries(Artifact PRIVATE ArtifactAppRuntime)
 target_link_libraries(ArtifactUiTest PRIVATE ArtifactAppRuntime)
 add_dependencies(ArtifactUiTest Artifact)
 
+# Python wrapper edits should be copied into the runtime directory without
+# recompiling Artifact's C++ targets. The application also reads the source
+# copy directly in a development checkout.
+set(_artifact_python_api_script
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Export/Python/artifact_api.py")
+set(_artifact_python_api_directory
+    "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/scripts/internal")
+add_custom_target(ArtifactPythonAPIScripts
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+        "${_artifact_python_api_directory}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${_artifact_python_api_script}"
+        "${_artifact_python_api_directory}/artifact_api.py"
+    DEPENDS "${_artifact_python_api_script}"
+    VERBATIM)
+add_dependencies(Artifact ArtifactPythonAPIScripts)
+
 # Strict MSVC-cl only flags
 if(ARTIFACT_COMPILER_MSVC_CL)
     target_compile_options(Artifact PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
@@ -3705,11 +3722,16 @@ add_custom_command(TARGET Artifact POST_BUILD
 if(ARTIFACT_DEPLOY_DIR)
     add_custom_command(TARGET Artifact POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/scripts/internal"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "$<TARGET_FILE:Artifact>"
             $<TARGET_RUNTIME_DLLS:Artifact>
             ${_artifact_pix_runtime}
             "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${_artifact_python_api_script}"
+            "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/scripts/internal/artifact_api.py"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/../docs/THIRD_PARTY_NOTICES.md"
             "${ARTIFACT_DEPLOY_DIR}/$<CONFIG>/THIRD_PARTY_NOTICES.md"

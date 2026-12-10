@@ -14,18 +14,27 @@ module;
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonValue>
+#include <QCoreApplication>
+#include <QDebug>
+#include <QDir>
+#include <QFileInfo>
+#include <QUuid>
+#include <QStringList>
 module Artifact.PythonAPI;
 
 import Script.Python.Engine;
 import Artifact.Service.Project;
 import Artifact.Service.Playback;
 import Artifact.Project.Manager;
+import Artifact.Project.Items;
 import Artifact.Layer.InitParams;
 import Artifact.Layer.Abstract;
+import Artifact.Layers.FixedGeometry3D;
 import Artifact.Service.Effect;
 import Artifact.AI.WorkspaceAutomationQueueAccess;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Composition.Abstract;
+import Utils.Id;
 import Artifact.Effect.Abstract;
 import Artifact.Project.Settings;
 import Property.Group;
@@ -66,6 +75,85 @@ QString toQString(const std::string& value)
 {
     return QString::fromStdString(value);
 }
+
+FootageItem* findFootageItemById(ArtifactProjectService* service,
+                                 const QString& source)
+{
+    if (!service || source.isEmpty()) return nullptr;
+    const auto project = service->getCurrentProjectSharedPtr();
+    if (!project) return nullptr;
+
+    const QUuid assetId = QUuid::fromString(source);
+    const auto findInTree = [&](auto&& self, ProjectItem* item) -> FootageItem* {
+        if (!item) return nullptr;
+        if (item->type() == eProjectItemType::Footage) {
+            auto* footage = static_cast<FootageItem*>(item);
+            if ((!assetId.isNull() && footage->assetId == assetId) ||
+                footage->id.toString().compare(source, Qt::CaseInsensitive) == 0) {
+                return footage;
+            }
+        }
+        for (auto* child : item->children) {
+            if (auto* found = self(self, child)) return found;
+        }
+        return nullptr;
+    };
+
+    for (auto* root : project->projectItems()) {
+        if (auto* found = findInTree(findInTree, root)) return found;
+    }
+    return nullptr;
+}
+
+QString resolveMediaSourcePath(ArtifactProjectService* service,
+                               const QString& source,
+                               FootageItem** resolvedAsset = nullptr)
+{
+    if (resolvedAsset) *resolvedAsset = nullptr;
+    if (source.isEmpty()) return {};
+
+    const QFileInfo directPath(source);
+    if (directPath.isFile()) return directPath.absoluteFilePath();
+
+    auto* asset = findFootageItemById(service, source);
+    if (!asset) return {};
+    if (resolvedAsset) *resolvedAsset = asset;
+    if (!asset->filePath.isEmpty()) {
+        return QFileInfo(asset->filePath).absoluteFilePath();
+    }
+    return asset->sequencePaths.isEmpty()
+               ? QString()
+               : QFileInfo(asset->sequencePaths.front()).absoluteFilePath();
+}
+
+void registerPublicApiWrappers(ArtifactCore::PythonEngine& python)
+{
+    const QString sourceWrapperPath =
+        QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath())
+            .filePath(QStringLiteral("artifact_api.py"));
+    const QString deployedWrapperPath =
+        QDir(QCoreApplication::applicationDirPath())
+            .filePath(QStringLiteral("scripts/internal/artifact_api.py"));
+
+    const QStringList wrapperPaths{sourceWrapperPath, deployedWrapperPath};
+    for (const QString& wrapperPath : wrapperPaths) {
+        if (!QFileInfo::exists(wrapperPath)) {
+            continue;
+        }
+        if (python.executeFile(wrapperPath.toStdString())) {
+            return;
+        }
+        qWarning().noquote()
+            << QStringLiteral("[PythonAPI] Failed to load wrappers from %1: %2")
+                   .arg(wrapperPath,
+                        QString::fromStdString(python.getLastError()));
+        return;
+    }
+
+    qWarning().noquote()
+        << QStringLiteral("[PythonAPI] Wrapper file was not found. Checked %1 and %2")
+               .arg(sourceWrapperPath, deployedWrapperPath);
+}
 }
 
 void ArtifactPythonAPI::registerAll() {
@@ -74,6 +162,7 @@ void ArtifactPythonAPI::registerAll() {
     registerEffectAPI();
     registerRenderAPI();
     registerUtilityAPI();
+    registerPublicApiWrappers(ArtifactCore::PythonEngine::instance());
 }
 
 void ArtifactPythonAPI::registerProjectAPI() {
@@ -131,34 +220,6 @@ void ArtifactPythonAPI::registerProjectAPI() {
         return result.success ? "OK" : ("ERROR: " + result.errorMessage).toStdString();
     });
 
-    std::string code = R"(
-import artifact
-import json
-
-# Project API
-def _project_new(name="Untitled"):
-    return artifact._native_project_new(name) == "OK"
-
-def _project_open(path):
-    """Open a project file"""
-    return artifact._native_project_open(path) == "OK"
-
-def _project_save(path=None):
-    """Save current project"""
-    args = [] if path is None else [path]
-    return artifact._native_project_save(*args) == "OK"
-
-def _project_info():
-    """Get current project information"""
-    return json.loads(artifact._native_project_info())
-
-artifact.project_new = _project_new
-artifact.project_open = _project_open
-artifact.project_save = _project_save
-artifact.project_info = _project_info
-artifact.project_current_comp_id = lambda: artifact._native_current_comp_id()
-)";
-    py.execute(code);
 }
 
 void ArtifactPythonAPI::registerLayerAPI() {
@@ -200,20 +261,142 @@ void ArtifactPythonAPI::registerLayerAPI() {
     py.registerFunction("_native_create_layer", [](const std::vector<std::string>& args) -> std::string {
         auto* service = ArtifactProjectService::instance();
         if (!service || !service->hasProject()) return "ERROR: no project";
+        const auto targetComposition = service->currentComposition().lock();
+        if (!targetComposition) return "ERROR: no current composition";
+
         const QString name = args.empty() || toQString(args[0]).trimmed().isEmpty()
                                  ? QStringLiteral("Layer") : toQString(args[0]).trimmed();
         const QString type = args.size() > 1 ? toQString(args[1]).trimmed().toLower()
                                              : QStringLiteral("solid");
+        const QString source = args.size() > 2 ? toQString(args[2]).trimmed()
+                                               : QString();
+        const QString geometry = args.size() > 3 ? toQString(args[3]).trimmed().toLower()
+                                                 : QString();
+        const QString compositionId = args.size() > 4
+                                          ? toQString(args[4]).trimmed()
+                                          : QString();
+        const auto addWithParams = [&](const ArtifactLayerInitParams& params) {
+            const auto layerCountBefore = targetComposition->allLayer().size();
+            service->addLayerToCurrentComposition(params);
+            const auto current = service->currentComposition().lock();
+            return current && current->id() == targetComposition->id() &&
+                   current->allLayer().size() > layerCountBefore;
+        };
+
         if (type == QStringLiteral("solid")) {
-            service->addLayerToCurrentComposition(ArtifactSolidLayerInitParams(name));
+            return addWithParams(ArtifactSolidLayerInitParams(name))
+                       ? "OK" : "ERROR: layer creation failed";
         } else if (type == QStringLiteral("text")) {
-            service->addLayerToCurrentComposition(ArtifactTextLayerInitParams(name));
+            return addWithParams(ArtifactTextLayerInitParams(name))
+                       ? "OK" : "ERROR: layer creation failed";
         } else if (type == QStringLiteral("null")) {
-            service->addLayerToCurrentComposition(ArtifactNullLayerInitParams(name));
+            return addWithParams(ArtifactNullLayerInitParams(name))
+                       ? "OK" : "ERROR: layer creation failed";
+        } else if (type == QStringLiteral("image")) {
+            if (source.isEmpty()) return "ERROR: image source path or asset id is required";
+            FootageItem* sourceAsset = nullptr;
+            const QString sourcePath = resolveMediaSourcePath(service, source,
+                                                               &sourceAsset);
+            const QFileInfo sourceInfo(sourcePath);
+            if (!sourceInfo.isFile()) return "ERROR: image source file not found";
+            ArtifactImageInitParams params(name);
+            params.setImagePath(sourceInfo.absoluteFilePath());
+            if (sourceAsset && sourceAsset->isSequence &&
+                sourceAsset->sequencePaths.size() > 1) {
+                params.setSequencePaths(sourceAsset->sequencePaths);
+                params.setSequenceFrameRate(sourceAsset->frameRate);
+            }
+            if (sourceAsset) {
+                params.setPsdSubimageIndex(sourceAsset->subimageIndex);
+                params.setInputColorSpace(sourceAsset->inputColorSpace);
+                params.setInputTransferFunction(sourceAsset->inputTransferFunction);
+            }
+            return addWithParams(params) ? "OK" : "ERROR: image layer creation failed";
+        } else if (type == QStringLiteral("shape") || type == QStringLiteral("svg")) {
+            if (source.isEmpty()) return "ERROR: shape source path is required";
+            const QFileInfo sourceInfo(source);
+            if (!sourceInfo.isFile()) return "ERROR: shape source file not found";
+            ArtifactSvgInitParams params(name);
+            params.setSvgPath(sourceInfo.absoluteFilePath());
+            return addWithParams(params) ? "OK" : "ERROR: shape layer creation failed";
+        } else if (type == QStringLiteral("audio")) {
+            if (source.isEmpty()) return "ERROR: audio source path or asset id is required";
+            const QString sourcePath = resolveMediaSourcePath(service, source);
+            const QFileInfo sourceInfo(sourcePath);
+            if (!sourceInfo.isFile()) return "ERROR: audio source file not found";
+            ArtifactAudioInitParams params(name);
+            params.setAudioPath(sourceInfo.absoluteFilePath());
+            return addWithParams(params) ? "OK" : "ERROR: audio layer creation failed";
+        } else if (type == QStringLiteral("3d") ||
+                   type == QStringLiteral("model3d") ||
+                   type == QStringLiteral("3d_model")) {
+            if (!geometry.isEmpty()) {
+                if (!source.isEmpty()) {
+                    return "ERROR: choose a 3D model path or fixed geometry";
+                }
+                FixedGeometry3D fixedGeometry{};
+                if (geometry == QStringLiteral("plane")) {
+                    fixedGeometry = FixedGeometry3D::Plane;
+                } else if (geometry == QStringLiteral("box") ||
+                           geometry == QStringLiteral("cube")) {
+                    fixedGeometry = FixedGeometry3D::Cube;
+                } else if (geometry == QStringLiteral("sphere")) {
+                    fixedGeometry = FixedGeometry3D::Sphere;
+                } else if (geometry == QStringLiteral("cylinder")) {
+                    fixedGeometry = FixedGeometry3D::Cylinder;
+                } else if (geometry == QStringLiteral("cone")) {
+                    fixedGeometry = FixedGeometry3D::Cone;
+                } else if (geometry == QStringLiteral("torus")) {
+                    fixedGeometry = FixedGeometry3D::Torus;
+                } else if (geometry == QStringLiteral("capsule")) {
+                    fixedGeometry = FixedGeometry3D::Capsule;
+                } else if (geometry == QStringLiteral("pyramid")) {
+                    fixedGeometry = FixedGeometry3D::Pyramid;
+                } else {
+                    return "ERROR: unsupported 3D geometry";
+                }
+                return addWithParams(
+                           ArtifactFixedGeometry3DLayerInitParams(name, fixedGeometry))
+                           ? "OK" : "ERROR: 3D layer creation failed";
+            }
+            if (source.isEmpty()) {
+                return "ERROR: 3D model path, asset id, or geometry is required";
+            }
+            const QString sourcePath = resolveMediaSourcePath(service, source);
+            const QFileInfo sourceInfo(sourcePath);
+            if (!sourceInfo.isFile()) return "ERROR: 3D model file not found";
+            ArtifactModel3DLayerInitParams params(name);
+            params.setModelPath(sourceInfo.absoluteFilePath());
+            return addWithParams(params) ? "OK" : "ERROR: 3D layer creation failed";
+        } else if (type == QStringLiteral("composition") ||
+                   type == QStringLiteral("precomp")) {
+            if (!source.isEmpty() && !compositionId.isEmpty() &&
+                source != compositionId) {
+                return "ERROR: choose composition_id or source";
+            }
+            const QString sourceId = compositionId.isEmpty() ? source : compositionId;
+            if (sourceId.isEmpty()) return "ERROR: source composition id is required";
+            const ArtifactCore::CompositionID sourceCompositionId(sourceId);
+            if (sourceCompositionId.isNil()) {
+                return "ERROR: source composition id is invalid";
+            }
+            const auto sourceResult = service->findComposition(sourceCompositionId);
+            if (!sourceResult.success || !sourceResult.ptr.lock()) {
+                return "ERROR: source composition not found";
+            }
+            if (!service->addCompositionLayerToCurrentComposition(sourceCompositionId)) {
+                return "ERROR: composition layer creation failed or would create a cycle";
+            }
+            auto* selection = ArtifactLayerSelectionManager::instance();
+            const auto newLayer = selection ? selection->currentLayer()
+                                            : ArtifactAbstractLayerPtr{};
+            if (newLayer && !service->renameLayerInCurrentComposition(newLayer->id(), name)) {
+                return "ERROR: composition layer rename failed";
+            }
+            return "OK";
         } else {
             return "ERROR: unsupported layer type";
         }
-        return "OK";
     });
 
     py.registerFunction("_native_delete_layer", [](const std::vector<std::string>& args) -> std::string {
@@ -551,77 +734,6 @@ void ArtifactPythonAPI::registerLayerAPI() {
                std::to_string(endFrame);
     });
 
-    std::string code = R"(
-import artifact
-import json
-
-# Layer API
-def _get_layers():
-    """Get all layer names in current composition"""
-    return json.loads(artifact._native_get_layers())
-
-def _get_selected_layers():
-    """Get selected layer names"""
-    return json.loads(artifact._native_get_selected_layers())
-
-def _create_layer(name, layer_type="solid"):
-    """Create a new layer"""
-    return artifact._native_create_layer(name, layer_type) == "OK"
-
-def _delete_layer(name):
-    """Delete a layer by name"""
-    return artifact._native_delete_layer(name) == "OK"
-
-def _duplicate_layer(name, new_name=None):
-    """Duplicate a layer"""
-    return artifact._native_duplicate_layer(name, "" if new_name is None else new_name) == "OK"
-
-def _set_layer_property(layer_name, property_name, value):
-    return artifact._native_set_layer_property(layer_name, property_name, str(value)) == "OK"
-
-def _get_layer_property(layer_name, property_name):
-    value = artifact._native_get_layer_property(layer_name, property_name)
-    if value in ("true", "false"):
-        return value == "true"
-    try:
-        parsed = json.loads(value)
-        return parsed.get("value") if isinstance(parsed, dict) else parsed
-    except Exception:
-        return None
-
-def _move_layer(layer_name, index):
-    return artifact._native_move_layer(layer_name, index) == "OK"
-
-def _clean_selected_layers(clear_parent=True, clear_effects=True, clear_markers=True,
-                           clear_expressions=True, clear_labels=True,
-                           preserve_locked_layers=True):
-    return artifact._native_clean_selected_layers(clear_parent, clear_effects, clear_markers,
-                                                  clear_expressions, clear_labels,
-                                                  preserve_locked_layers)
-
-def _rename_selected_layers(prefix="", base_name="Layer", suffix="", start_index=1, padding=0,
-                           rename_selected_only=True):
-    return artifact._native_rename_selected_layers(prefix, base_name, suffix, start_index, padding,
-                                                   rename_selected_only)
-
-def _trim_comp_to_content(trim_mode="selectedLayers", padding_frames=0, sync_work_area=True,
-                          respect_locked_layers=True):
-    return artifact._native_trim_comp_to_content(trim_mode, padding_frames, sync_work_area,
-                                                 respect_locked_layers)
-
-artifact.get_layers = _get_layers
-artifact.get_selected_layers = _get_selected_layers
-artifact.create_layer = _create_layer
-artifact.delete_layer = _delete_layer
-artifact.duplicate_layer = _duplicate_layer
-artifact.set_layer_property = _set_layer_property
-artifact.get_layer_property = _get_layer_property
-artifact.move_layer = _move_layer
-artifact.clean_selected_layers = _clean_selected_layers
-artifact.rename_selected_layers = _rename_selected_layers
-artifact.trim_comp_to_content = _trim_comp_to_content
-)";
-    py.execute(code);
 }
 
 void ArtifactPythonAPI::registerEffectAPI() {
@@ -726,41 +838,6 @@ void ArtifactPythonAPI::registerEffectAPI() {
         return "null";
     });
 
-    std::string code = R"(
-import artifact
-import json
-
-# Effect API
-def _add_effect(layer_name, effect_type):
-    return artifact._native_add_effect(layer_name, effect_type) == "OK"
-
-def _remove_effect(layer_name, effect_index):
-    effects = _get_effects(layer_name)
-    if not isinstance(effect_index, int) or effect_index < 0 or effect_index >= len(effects):
-        return False
-    return artifact._native_remove_effect(layer_name, effects[effect_index]["id"]) == "OK"
-
-def _get_effects(layer_name):
-    return json.loads(artifact._native_get_effects(layer_name))
-
-def _set_effect_param(layer_name, effect_index, param_name, value):
-    return artifact._native_set_effect_param(layer_name, effect_index, param_name, str(value)) == "OK"
-
-def _get_effect_param(layer_name, effect_index, param_name):
-    result = json.loads(artifact._native_get_effect_param(layer_name, effect_index, param_name))
-    return result.get("value") if isinstance(result, dict) else None
-
-def _get_available_effects():
-    return json.loads(artifact._native_available_effects())
-
-artifact.add_effect = _add_effect
-artifact.remove_effect = _remove_effect
-artifact.get_effects = _get_effects
-artifact.set_effect_param = _set_effect_param
-artifact.get_effect_param = _get_effect_param
-artifact.get_available_effects = _get_available_effects
-)";
-    py.execute(code);
 }
 
 void ArtifactPythonAPI::registerRenderAPI() {
@@ -827,63 +904,6 @@ void ArtifactPythonAPI::registerRenderAPI() {
         return "OK";
     });
 
-    std::string code = R"(
-import artifact
-
-# Render API
-_render_settings = {}
-
-def _render(start=0, end=None, output_path=None, format="png"):
-    start = _render_settings.get("start", start)
-    end = _render_settings.get("end", end)
-    output_path = _render_settings.get("output_path", output_path)
-    format = _render_settings.get("format", format)
-    args = [str(start), "" if end is None else str(end), "" if output_path is None else output_path, format]
-    return artifact._native_render(*args) == "OK"
-
-def _render_current_frame(output_path=None):
-    frame = artifact.current_frame()
-    path = "" if output_path is None else output_path
-    format = "png"
-    if path:
-        suffix = path.lower().rsplit(".", 1)[-1] if "." in path else ""
-        if suffix in ("exr", "jpg", "jpeg", "tif", "tiff", "bmp", "webp"):
-            format = suffix
-    return artifact._native_render(str(frame), str(frame + 1), path, format) == "OK"
-
-def _set_render_settings(**kwargs):
-    supported = ("start", "end", "output_path", "format")
-    for key, value in kwargs.items():
-        if key not in supported:
-            return False
-        _render_settings[key] = value
-    return True
-
-def _play():
-    return artifact._native_play() == "OK"
-
-def _pause():
-    return artifact._native_pause() == "OK"
-
-def _stop():
-    return artifact._native_stop() == "OK"
-
-def _current_frame():
-    return int(artifact._native_current_frame())
-
-def _set_current_frame(frame):
-    return artifact._native_set_current_frame(frame) == "OK"
-
-artifact.render = _render
-artifact.render_current_frame = _render_current_frame
-artifact.set_render_settings = _set_render_settings
-artifact.play = _play
-artifact.pause = _pause
-artifact.stop = _stop
-artifact.current_frame = _current_frame
-artifact.set_current_frame = _set_current_frame
-)";
-    py.execute(code);
 }
 
 void ArtifactPythonAPI::registerUtilityAPI() {
@@ -915,45 +935,6 @@ void ArtifactPythonAPI::registerUtilityAPI() {
         return QJsonDocument(names).toJson(QJsonDocument::Compact).toStdString();
     });
 
-    std::string code = R"(
-import artifact
-import json
-import time
-
-# Utility API
-def _log(message, level="info"):
-    prefix = {"info": "[INFO]", "warn": "[WARN]", "error": "[ERROR]", "debug": "[DEBUG]"}
-    print(f"{prefix.get(level, '[LOG]')} {message}")
-
-def _for_each_frame(start, end, callback):
-    for frame in range(start, end + 1):
-        if not artifact.set_current_frame(frame):
-            return False
-        callback(frame)
-    return True
-
-class _Environment:
-    """Read-only access to ARTIFACT_* variables inherited by the application."""
-    def get(self, name, default=None):
-        if not isinstance(name, str) or not name.startswith("ARTIFACT_"):
-            return default
-        result = json.loads(artifact._native_environment_get(name))
-        return result.get("value", default) if result.get("present") else default
-
-    def has(self, name):
-        if not isinstance(name, str) or not name.startswith("ARTIFACT_"):
-            return False
-        return bool(json.loads(artifact._native_environment_get(name)).get("present"))
-
-    def names(self):
-        return json.loads(artifact._native_environment_names())
-
-artifact.environment = _Environment()
-
-artifact.log = _log
-artifact.for_each_frame = _for_each_frame
-)";
-    py.execute(code);
 }
 
 } // namespace Artifact
