@@ -12,6 +12,10 @@ module;
 #include <QRectF>
 #include <QtGlobal>
 
+namespace Diligent {
+struct ITextureView;
+}
+
 module Artifact.Widgets.CompositionRenderController:ChannelPresentation;
 
 import Artifact.Widgets.CompositionRenderController;

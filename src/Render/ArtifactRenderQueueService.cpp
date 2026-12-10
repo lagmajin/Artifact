@@ -104,6 +104,7 @@ import Core.Parallel;
 import Image.ImageF32x4_RGBA;
 import Image.MultiChannelImage;
 import Image.Cryptomatte.Pixel;
+import Image.Cryptomatte.Image;
 import Image.DeepImageBuffer;
 import Image.OpenEXR;
 import CvUtils;
@@ -1621,9 +1622,9 @@ namespace Artifact
                 result.addDiagnostic(makePreflightDiagnostic(
                     ArtifactCore::DiagnosticSeverity::Warning,
                     ArtifactCore::DiagnosticCategory::Configuration,
-                    QStringLiteral("Velocity AOV currently exports 3D motion only"),
-                    QStringLiteral("This job requests Velocity.X/Y. The current render path exports 3D object motion and active 3D camera motion from previous/current frame transforms, but does not include 2D layer vectors yet."),
-                    QStringLiteral("Use Velocity for current 3D motion today, or extend the render path for 2D layer vectors"),
+                    QStringLiteral("Velocity AOV covers 3D and transform-based 2D motion"),
+                    QStringLiteral("This job requests Velocity.X/Y. 3D object and active camera motion are exported from the GPU velocity pass, and 2D layer vectors are generated on the export path from each layer's frame-to-frame transform delta in matching NDC units. The 2D vectors cover layer transforms only; effect and mesh-vertex deformation are not included."),
+                    QStringLiteral("Velocity covers 3D/camera motion and transform-based 2D layer motion; effect-driven 2D deformation is not exported"),
                     compId));
             }
 
@@ -1635,9 +1636,9 @@ namespace Artifact
                 result.addDiagnostic(makePreflightDiagnostic(
                     ArtifactCore::DiagnosticSeverity::Info,
                     ArtifactCore::DiagnosticCategory::Configuration,
-                    QStringLiteral("Cryptomatte export uses draft packing"),
-                    QStringLiteral("ObjectId/MaterialId exports now add draft CryptoObject00/CryptoMaterial00 packed channels with alpha-based single-hit coverage, MurmurHash3-based manifest values, and mirrored cryptomatte/* metadata, but still do not provide full ranked coverage layers."),
-                    QStringLiteral("Treat the EXR as single-hit draft Cryptomatte output until full packed coverage layers are implemented"),
+                    QStringLiteral("Cryptomatte export uses ranked coverage"),
+                    QStringLiteral("ObjectId/MaterialId exports add CryptoObject/CryptoMaterial channels with ranked coverage: 2D layer coverage is measured from solo-layer alpha, GPU 3D IDs are merged as a single beauty-alpha rank, and the EXR carries a MurmurHash3 manifest, uint32_to_float32 conversion, and cryptomatte/* metadata. Deeper translucent 3D coverage beyond the front rank and full 2D/3D mixed-pixel reconciliation are not included."),
+                    QStringLiteral("Use the EXR as ranked Cryptomatte for 2D and front-most 3D coverage; multi-layer translucent 3D selection remains a deep-AOV limitation"),
                     compId));
             }
         }
@@ -3602,6 +3603,11 @@ namespace Artifact
             ArtifactCore::ImageF32x4_RGBA beautyFloat;
             ArtifactCore::MultiChannelImage channels;
             ArtifactCore::DeepImageBuffer deep;
+            // Ranked Cryptomatte sidecars produced by the 2D AOV pass (and
+            // merged with GPU 3D IDs). Written by the exporter alongside the
+            // flat channels; null when cryptomatte was not requested.
+            ArtifactCore::SharedPtr<const ArtifactCore::Image::Cryptomatte::CryptoImage> cryptomatteObject;
+            ArtifactCore::SharedPtr<const ArtifactCore::Image::Cryptomatte::CryptoImage> cryptomatteMaterial;
 
             bool isValid(bool requireChannels, bool requireDeep) const {
                 if (requireDeep) return !deep.isEmpty();
@@ -8941,6 +8947,32 @@ namespace Artifact
                 renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::VelocityY);
             const bool velocityTargetRequested =
                 beautyMotionBlurRequested || velocityChannelRequested;
+            // Remaining mesh AOVs follow the same request pattern as velocity:
+            // the renderer channel enables (set from the job) drive allocation.
+            const bool emissionChannelRequested =
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::Emission);
+            const bool normalChannelRequested =
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::NormalX) ||
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::NormalY) ||
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::NormalZ);
+            const bool objectIdChannelRequested =
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::ObjectId);
+            const bool materialIdChannelRequested =
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::MaterialId);
+            const bool albedoChannelRequested =
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::AlbedoR) ||
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::AlbedoG) ||
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::AlbedoB);
+            const bool positionChannelRequested =
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::PositionX) ||
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::PositionY) ||
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::PositionZ);
+            const bool uvChannelRequested =
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::U) ||
+                renderer->isChannelEnabled(ArtifactIRenderer::ChannelType::V);
+            const bool auxAovRequested = emissionChannelRequested || normalChannelRequested ||
+                objectIdChannelRequested || materialIdChannelRequested ||
+                albedoChannelRequested || positionChannelRequested || uvChannelRequested;
             bool has3DCamera = false;
             QMatrix4x4 cameraView;
             QMatrix4x4 cameraProjection;
@@ -9020,8 +9052,31 @@ namespace Artifact
                 std::any_of(gpuLayers.begin(), gpuLayers.end(), [](const auto& layer) {
                     return layer && layer->isVisible() && layer->is3D();
                 });
-            if (hasReveal || velocityTargetRequested || hasTimelineTransitions ||
-                fogModel || applyExportFxaa) {
+            const bool meshOnlyAovRequested = emissionChannelRequested ||
+                normalChannelRequested || albedoChannelRequested ||
+                positionChannelRequested || uvChannelRequested;
+            if (auxAovRequested && meshOnlyAovRequested &&
+                snap.job.multiChannelExportEnabled && !snap.job.deepExportEnabled) {
+                bool hasRenderableMeshLayer = false;
+                for (const auto& layer : gpuLayers) {
+                    if (!shouldRenderGpuLayer(layer) || !layer->isVisible() ||
+                        !layer->isActiveAt(gpuPos) || !layer->is3D() ||
+                        dynamic_cast<ArtifactLightLayer*>(layer.get())) {
+                        continue;
+                    }
+                    hasRenderableMeshLayer = true;
+                    break;
+                }
+                if (!hasRenderableMeshLayer) {
+                    failureReason = QStringLiteral(
+                        "Normal, Albedo, Emission, Position and UV AOVs require "
+                        "a renderable 3D layer; none is active in this composition. "
+                        "ObjectId, MaterialId and Velocity are generated for 2D layers.");
+                    return false;
+                }
+            }
+            if (hasReveal || velocityTargetRequested || auxAovRequested ||
+                hasTimelineTransitions || fogModel || applyExportFxaa) {
                 const auto context = renderer->immediateContext();
                 RenderPipeline::AuxiliaryTargetRequest auxiliaryTargets;
                 auxiliaryTargets.velocity = velocityTargetRequested;
@@ -9029,6 +9084,13 @@ namespace Artifact
                     beautyMotionBlurRequested;
                 auxiliaryTargets.timelineTransition =
                     hasTimelineTransitions;
+                auxiliaryTargets.emission = emissionChannelRequested;
+                auxiliaryTargets.normal = normalChannelRequested;
+                auxiliaryTargets.objectId = objectIdChannelRequested;
+                auxiliaryTargets.materialId = materialIdChannelRequested;
+                auxiliaryTargets.albedo = albedoChannelRequested;
+                auxiliaryTargets.position = positionChannelRequested;
+                auxiliaryTargets.uv = uvChannelRequested;
                 if (!context || !revealPipeline.initialize(renderer->device(),
                     static_cast<Diligent::Uint32>(rendererWidth), static_cast<Diligent::Uint32>(rendererHeight),
                     Diligent::TEX_FORMAT_RGBA16_FLOAT, auxiliaryTargets) ||
@@ -9039,7 +9101,8 @@ namespace Artifact
                         ? QStringLiteral("Reveal GPU resources could not be prepared")
                         : fogModel ? QStringLiteral("Local fog GPU resources could not be prepared")
                                    : applyExportFxaa ? QStringLiteral("Render Queue FXAA resources could not be prepared")
-                                                     : QStringLiteral("Motion blur velocity resources could not be prepared");
+                                                     : auxAovRequested ? QStringLiteral("AOV resources could not be prepared")
+                                                                       : QStringLiteral("Motion blur velocity resources could not be prepared");
                     return false;
                 }
                 if (hasReveal) {
@@ -9052,6 +9115,66 @@ namespace Artifact
                     renderer->setAuxiliaryChannelSource(
                         ArtifactIRenderer::ChannelType::VelocityY,
                         revealPipeline.velocitySRV());
+                }
+                // Remaining AOVs bind the same way the viewport does: every
+                // component channel shares its single auxiliary SRV, and a
+                // requested-but-unallocated target stays unbound so the
+                // missing-channel validation below fails explicitly.
+                if (emissionChannelRequested && revealPipeline.hasEmissionTarget()) {
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::Emission,
+                        revealPipeline.emissionSRV());
+                }
+                if (normalChannelRequested && revealPipeline.hasNormalTarget()) {
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::NormalX,
+                        revealPipeline.normalSRV());
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::NormalY,
+                        revealPipeline.normalSRV());
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::NormalZ,
+                        revealPipeline.normalSRV());
+                }
+                if (objectIdChannelRequested && revealPipeline.hasObjectIdTarget()) {
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::ObjectId,
+                        revealPipeline.objectIdSRV());
+                }
+                if (materialIdChannelRequested && revealPipeline.hasMaterialIdTarget()) {
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::MaterialId,
+                        revealPipeline.materialIdSRV());
+                }
+                if (albedoChannelRequested && revealPipeline.hasAlbedoTarget()) {
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::AlbedoR,
+                        revealPipeline.albedoSRV());
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::AlbedoG,
+                        revealPipeline.albedoSRV());
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::AlbedoB,
+                        revealPipeline.albedoSRV());
+                }
+                if (positionChannelRequested && revealPipeline.hasPositionTarget()) {
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::PositionX,
+                        revealPipeline.positionSRV());
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::PositionY,
+                        revealPipeline.positionSRV());
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::PositionZ,
+                        revealPipeline.positionSRV());
+                }
+                if (uvChannelRequested && revealPipeline.hasUvTarget()) {
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::U,
+                        revealPipeline.uvSRV());
+                    renderer->setAuxiliaryChannelSource(
+                        ArtifactIRenderer::ChannelType::V,
+                        revealPipeline.uvSRV());
                 }
             }
             QHash<ArtifactCore::Id, QImage> matteSourceImages;
@@ -9804,6 +9927,133 @@ namespace Artifact
                 }
                 renderer->flush();
             }
+            // Remaining mesh AOVs, produced exactly like velocity above: one
+            // sequential redraw per 3D layer into each requested auxiliary
+            // target with the matching mesh-only pass flag. 2D layers have no
+            // mesh G-buffer; their ObjectId/Velocity/MaterialId are generated
+            // by the CPU pass after readback instead of being fabricated here.
+            if (auxAovRequested) {
+                auto* const auxDepthDSV = renderer->liveDepthStencilView();
+                enum class AuxPassKind { Emission, Normal, Albedo, Position, Uv, ObjectId, MaterialId };
+                struct AuxProducer {
+                    bool requested = false;
+                    bool hasTarget = false;
+                    Diligent::ITextureView* rtv = nullptr;
+                    FloatColor clearColor{0.0f, 0.0f, 0.0f, 0.0f};
+                    AuxPassKind kind = AuxPassKind::Emission;
+                    const char* name = "";
+                };
+                const AuxProducer producers[] = {
+                    {emissionChannelRequested, revealPipeline.hasEmissionTarget(),
+                     revealPipeline.emissionRTV(), FloatColor{0.0f, 0.0f, 0.0f, 0.0f},
+                     AuxPassKind::Emission, "Emission"},
+                    {normalChannelRequested, revealPipeline.hasNormalTarget(),
+                     revealPipeline.normalRTV(), FloatColor{0.5f, 0.5f, 1.0f, 0.0f},
+                     AuxPassKind::Normal, "Normal"},
+                    {albedoChannelRequested, revealPipeline.hasAlbedoTarget(),
+                     revealPipeline.albedoRTV(), FloatColor{0.0f, 0.0f, 0.0f, 0.0f},
+                     AuxPassKind::Albedo, "Albedo"},
+                    {positionChannelRequested, revealPipeline.hasPositionTarget(),
+                     revealPipeline.positionRTV(), FloatColor{0.0f, 0.0f, 0.0f, 0.0f},
+                     AuxPassKind::Position, "Position"},
+                    {uvChannelRequested, revealPipeline.hasUvTarget(),
+                     revealPipeline.uvRTV(), FloatColor{0.0f, 0.0f, 0.0f, 0.0f},
+                     AuxPassKind::Uv, "UV"},
+                    {objectIdChannelRequested, revealPipeline.hasObjectIdTarget(),
+                     revealPipeline.objectIdRTV(), FloatColor{0.0f, 0.0f, 0.0f, 0.0f},
+                     AuxPassKind::ObjectId, "ObjectId"},
+                    {materialIdChannelRequested, revealPipeline.hasMaterialIdTarget(),
+                     revealPipeline.materialIdRTV(), FloatColor{0.0f, 0.0f, 0.0f, 0.0f},
+                     AuxPassKind::MaterialId, "MaterialId"},
+                };
+                for (const auto& producer : producers) {
+                    if (!producer.requested) {
+                        continue;
+                    }
+                    if (!producer.hasTarget || !producer.rtv || !auxDepthDSV) {
+                        failureReason = QStringLiteral(
+                            "%1 AOV target is unavailable").arg(QLatin1String(producer.name));
+                        return false;
+                    }
+                    renderer->clearRenderTarget(producer.rtv, producer.clearColor);
+                    for (const auto& layer : gpuLayers) {
+                        if (!shouldRenderGpuLayer(layer) || !layer->isVisible() ||
+                            !layer->isActiveAt(gpuPos) || !layer->is3D() ||
+                            dynamic_cast<ArtifactLightLayer*>(layer.get())) {
+                            continue;
+                        }
+                        layer->goToFrame(snap.frameNumber);
+                        if (has3DCamera) {
+                            renderer->set3DCameraMatrices(cameraView, cameraProjection);
+                        }
+                        renderer->setOverrideRTV(producer.rtv);
+                        renderer->setOverrideDSV(auxDepthDSV);
+                        switch (producer.kind) {
+                        case AuxPassKind::Emission:
+                            renderer->setMeshEmissionOnlyPass(true);
+                            break;
+                        case AuxPassKind::Normal:
+                            renderer->setMeshNormalOnlyPass(true);
+                            break;
+                        case AuxPassKind::Albedo:
+                            renderer->setMeshAlbedoOnlyPass(true);
+                            break;
+                        case AuxPassKind::Position:
+                            renderer->setMeshPositionOnlyPass(true);
+                            break;
+                        case AuxPassKind::Uv:
+                            renderer->setMeshUvOnlyPass(true);
+                            break;
+                        case AuxPassKind::ObjectId:
+                            renderer->setMeshIdPass(
+                                ArtifactIRenderer::ChannelType::ObjectId,
+                                ArtifactCore::Image::Cryptomatte::CryptoSample::nameToFloat(
+                                    layer->id().toString()));
+                            break;
+                        case AuxPassKind::MaterialId: {
+                            QString materialKey =
+                                layer->layerName() + QStringLiteral("|material");
+                            if (auto* modelLayer =
+                                    dynamic_cast<Artifact3DLayer*>(layer.get())) {
+                                materialKey = modelLayer->materialSignature();
+                            }
+                            renderer->setMeshIdPass(
+                                ArtifactIRenderer::ChannelType::MaterialId,
+                                ArtifactCore::Image::Cryptomatte::CryptoSample::nameToFloat(materialKey));
+                            break;
+                        }
+                        }
+                        layer->draw(renderer);
+                        switch (producer.kind) {
+                        case AuxPassKind::Emission:
+                            renderer->setMeshEmissionOnlyPass(false);
+                            break;
+                        case AuxPassKind::Normal:
+                            renderer->setMeshNormalOnlyPass(false);
+                            break;
+                        case AuxPassKind::Albedo:
+                            renderer->setMeshAlbedoOnlyPass(false);
+                            break;
+                        case AuxPassKind::Position:
+                            renderer->setMeshPositionOnlyPass(false);
+                            break;
+                        case AuxPassKind::Uv:
+                            renderer->setMeshUvOnlyPass(false);
+                            break;
+                        case AuxPassKind::ObjectId:
+                        case AuxPassKind::MaterialId:
+                            renderer->setMeshIdPass(ArtifactIRenderer::ChannelType::Custom, 0.0f);
+                            break;
+                        }
+                        renderer->setOverrideDSV(nullptr);
+                        renderer->setOverrideRTV(nullptr);
+                        if (has3DCamera) {
+                            renderer->reset3DCameraMatrices();
+                        }
+                    }
+                }
+                renderer->flush();
+            }
             if (beautyMotionBlurRequested) {
                 MotionBlurPass* motionBlurPass = snap.gpuMotionBlurPass
                     ? snap.gpuMotionBlurPass : &gpuMotionBlurPass_;
@@ -9923,6 +10173,306 @@ namespace Artifact
             }
             if (requiresChannels) {
                 output.channels = renderer->readbackToMultiChannelImage();
+                // 2D AOV pass (export cold path only): the mesh producers above
+                // cover 3D layers. 2D layers have no G-buffer, so their
+                // ObjectId/MaterialId/Velocity are generated here from measured
+                // solo-layer coverage instead of being fabricated. 3D layers
+                // also pass through this loop at their stack position so their
+                // coverage attenuates the 2D contributions behind them:
+                //  - a layer's contribution is its solo alpha over transparent
+                //    black, attenuated by the accumulated coverage of layers
+                //    in front of it (painter's algorithm, front-to-back);
+                //  - ObjectId/MaterialId hold the dominant (largest
+                //    contribution) layer's encoded ID, and Velocity that
+                //    layer's transform displacement in decoded NDC-delta
+                //    units (2*dx/w, 2*dy/h), matching the 3D velocity
+                //    metadata (ndc_delta_xy);
+                //  - GPU-produced 3D values win where present; this pass only
+                //    fills zero/background pixels (mixed-comp rule).
+                // The same ranked top-2 contributions feed the Cryptomatte
+                // sidecars. Buffers are full-frame float arrays freed at the
+                // end of the pass; this runs only on explicit AOV export.
+                const bool want2dObjectId = snap.job.multiChannelExportEnabled &&
+                    requestedMultiChannelContains(snap.job, QStringLiteral("ObjectId"));
+                const bool want2dMaterialId = snap.job.multiChannelExportEnabled &&
+                    requestedMultiChannelContains(snap.job, QStringLiteral("MaterialId"));
+                const bool want2dVelocity = snap.job.multiChannelExportEnabled &&
+                    (requestedMultiChannelContains(snap.job, QStringLiteral("Velocity.X")) ||
+                     requestedMultiChannelContains(snap.job, QStringLiteral("Velocity.Y")));
+                if ((want2dObjectId || want2dMaterialId || want2dVelocity) &&
+                    rendererWidth > 0 && rendererHeight > 0) {
+                    // All drawable layers participate in front-to-back
+                    // coverage attenuation at their stack position, including
+                    // 3D layers, so a 2D layer behind a 3D object does not
+                    // claim the object's pixels. Only Velocity stays 3D/GPU
+                    // owned; 2D entries additionally carry a frame delta.
+                    struct Layer2dEntry {
+                        ArtifactAbstractLayer* layer = nullptr;
+                        bool is3d = false;
+                        float objectId = 0.0f;
+                        float materialId = 0.0f;
+                        QString objectName;
+                        QString materialName;
+                        QTransform frameDelta; // prev * curr^-1 (identity if singular)
+                    };
+                    std::vector<Layer2dEntry> layers2d;
+                    const qint64 prevFrame =
+                        snap.frameNumber > 0 ? snap.frameNumber - 1 : snap.frameNumber;
+                    // Front-to-back: allLayerRef is draw order (bottom first).
+                    for (qsizetype li = static_cast<qsizetype>(gpuLayers.size()) - 1; li >= 0; --li) {
+                        const auto& layer = gpuLayers[static_cast<std::size_t>(li)];
+                        if (!shouldRenderGpuLayer(layer) || !layer->isVisible() ||
+                            !layer->isActiveAt(gpuPos) ||
+                            layer->isGroupLayer() || layer->isAdjustmentLayer() ||
+                            layer->isNullLayer() ||
+                            dynamic_cast<ArtifactLightLayer*>(layer.get()) ||
+                            dynamic_cast<ArtifactCameraLayer*>(layer.get())) {
+                            continue;
+                        }
+                        Layer2dEntry entry;
+                        entry.layer = layer.get();
+                        entry.is3d = layer->is3D();
+                        entry.objectName = layer->id().toString();
+                        entry.objectId =
+                            ArtifactCore::Image::Cryptomatte::CryptoSample::nameToFloat(entry.objectName);
+                        entry.materialName = layer->layerName() + QStringLiteral("|material");
+                        if (auto* modelLayer = dynamic_cast<Artifact3DLayer*>(layer.get())) {
+                            entry.materialName = modelLayer->materialSignature();
+                        }
+                        entry.materialId =
+                            ArtifactCore::Image::Cryptomatte::CryptoSample::nameToFloat(entry.materialName);
+                        if (!entry.is3d) {
+                            const QTransform currentGlobal = layer->getGlobalTransformAt(snap.frameNumber);
+                            const QTransform previousGlobal = layer->getGlobalTransformAt(prevFrame);
+                            bool invertible = false;
+                            const QTransform currentInverse = currentGlobal.inverted(&invertible);
+                            entry.frameDelta = invertible ? (previousGlobal * currentInverse) : QTransform();
+                        }
+                        layers2d.push_back(std::move(entry));
+                    }
+                    if (!layers2d.empty()) {
+                        auto* scratchSlot = snap.gpuMatteResourcePool
+                            ? snap.gpuMatteResourcePool->acquire(false)
+                            : nullptr;
+                        void* scratchTarget = scratchSlot ? scratchSlot->colorTarget : nullptr;
+                        void* scratchDepth = scratchSlot ? scratchSlot->depthTarget : nullptr;
+                        auto* scratchSRV = scratchTarget
+                            ? renderer->offscreenTextureShaderResourceView(scratchTarget)
+                            : nullptr;
+                        if (!scratchTarget || !scratchDepth || !scratchSRV) {
+                            failureReason = QStringLiteral(
+                                "2D AOV scratch target is unavailable");
+                            return false;
+                        }
+                        const std::size_t pixelCount =
+                            static_cast<std::size_t>(rendererWidth) *
+                            static_cast<std::size_t>(rendererHeight);
+                        std::vector<float> remaining(pixelCount, 1.0f);
+                        std::vector<float> bestCoverage(pixelCount, 0.0f);
+                        std::vector<float> velocityValuesX(
+                            want2dVelocity ? pixelCount : 0, 0.0f);
+                        std::vector<float> velocityValuesY(
+                            want2dVelocity ? pixelCount : 0, 0.0f);
+                        struct RankedTop2 {
+                            float id0 = 0.0f;
+                            float coverage0 = 0.0f;
+                            float id1 = 0.0f;
+                            float coverage1 = 0.0f;
+                        };
+                        std::vector<RankedTop2> rankedObject(
+                            want2dObjectId ? pixelCount : 0);
+                        std::vector<RankedTop2> rankedMaterial(
+                            want2dMaterialId ? pixelCount : 0);
+                        const auto mergeRanked = [](RankedTop2& rank, float id, float coverage) {
+                            if (id == 0.0f || coverage <= 0.0f) return;
+                            if (id == rank.id0) {
+                                rank.coverage0 = std::min(1.0f, rank.coverage0 + coverage);
+                                return;
+                            }
+                            if (id == rank.id1) {
+                                rank.coverage1 = std::min(1.0f, rank.coverage1 + coverage);
+                                if (rank.coverage1 > rank.coverage0) {
+                                    std::swap(rank.id0, rank.id1);
+                                    std::swap(rank.coverage0, rank.coverage1);
+                                }
+                                return;
+                            }
+                            if (coverage > rank.coverage0) {
+                                rank.id1 = rank.id0;
+                                rank.coverage1 = rank.coverage0;
+                                rank.id0 = id;
+                                rank.coverage0 = coverage;
+                            } else if (coverage > rank.coverage1) {
+                                rank.id1 = id;
+                                rank.coverage1 = coverage;
+                            }
+                        };
+                        for (const auto& entry : layers2d) {
+                            renderer->pushRenderTarget(scratchTarget, scratchDepth);
+                            renderer->setClearColor(FloatColor{0.0f, 0.0f, 0.0f, 0.0f});
+                            renderer->clear();
+                            entry.layer->goToFrame(snap.frameNumber);
+                            drawQueueGpuLayer(entry.layer, &matteSourceImages, false);
+                            renderer->flush();
+                            const QImage solo = renderer->readbackTextureViewToImage(scratchSRV);
+                            renderer->popRenderTarget();
+                            if (solo.width() != rendererWidth ||
+                                solo.height() != rendererHeight || !solo.hasAlphaChannel()) {
+                                failureReason = QStringLiteral(
+                                    "2D AOV solo-layer readback size mismatch");
+                                return false;
+                            }
+                            const auto* bits = solo.constBits();
+                            const qsizetype stride = solo.bytesPerLine();
+                            for (int y = 0; y < rendererHeight; ++y) {
+                                const auto* row = bits + static_cast<std::size_t>(y) * stride;
+                                const std::size_t rowBase =
+                                    static_cast<std::size_t>(y) *
+                                    static_cast<std::size_t>(rendererWidth);
+                                for (int x = 0; x < rendererWidth; ++x) {
+                                    const float alpha =
+                                        static_cast<float>(row[x * 4 + 3]) / 255.0f;
+                                    if (alpha <= 0.0f) continue;
+                                    const std::size_t i = rowBase + static_cast<std::size_t>(x);
+                                    const float contribution = alpha * remaining[i];
+                                    if (contribution <= 0.0f) continue;
+                                    if (want2dObjectId) {
+                                        mergeRanked(rankedObject[i], entry.objectId, contribution);
+                                    }
+                                    if (want2dMaterialId) {
+                                        mergeRanked(rankedMaterial[i], entry.materialId, contribution);
+                                    }
+                                    if (want2dVelocity && !entry.is3d &&
+                                        contribution > bestCoverage[i]) {
+                                        bestCoverage[i] = contribution;
+                                        const QPointF point(x + 0.5, y + 0.5);
+                                        const QPointF previous = entry.frameDelta.map(point);
+                                        velocityValuesX[i] = static_cast<float>(
+                                            2.0 * (point.x() - previous.x()) / rendererWidth);
+                                        velocityValuesY[i] = static_cast<float>(
+                                            2.0 * (point.y() - previous.y()) / rendererHeight);
+                                    }
+                                    remaining[i] *= (1.0f - alpha);
+                                }
+                            }
+                        }
+                        const auto channelDataOrNull =
+                            [&](ArtifactCore::ChannelType type) -> float* {
+                            auto channel = output.channels.getChannel(type);
+                            return (channel && channel->data() &&
+                                    channel->size() == pixelCount)
+                                ? channel->data()
+                                : nullptr;
+                        };
+                        if (want2dVelocity) {
+                            if (!output.channels.hasChannel(ArtifactCore::ChannelType::VelocityX)) {
+                                output.channels.addChannel(ArtifactCore::ChannelType::VelocityX);
+                            }
+                            if (!output.channels.hasChannel(ArtifactCore::ChannelType::VelocityY)) {
+                                output.channels.addChannel(ArtifactCore::ChannelType::VelocityY);
+                            }
+                            float* velX = channelDataOrNull(ArtifactCore::ChannelType::VelocityX);
+                            float* velY = channelDataOrNull(ArtifactCore::ChannelType::VelocityY);
+                            if (velX && velY) {
+                                for (std::size_t i = 0; i < pixelCount; ++i) {
+                                    if (velX[i] == 0.0f && velY[i] == 0.0f &&
+                                        bestCoverage[i] > 0.0f) {
+                                        velX[i] = velocityValuesX[i];
+                                        velY[i] = velocityValuesY[i];
+                                    }
+                                }
+                            }
+                        }
+                        const auto fillIdChannel = [&](ArtifactCore::ChannelType type,
+                                                       const std::vector<RankedTop2>& ranked) {
+                            if (!output.channels.hasChannel(type)) {
+                                output.channels.addChannel(type);
+                            }
+                            float* dst = channelDataOrNull(type);
+                            if (!dst) return;
+                            for (std::size_t i = 0; i < pixelCount; ++i) {
+                                if (dst[i] == 0.0f && ranked[i].coverage0 > 0.0f) {
+                                    dst[i] = ranked[i].id0;
+                                }
+                            }
+                        };
+                        if (want2dObjectId) {
+                            fillIdChannel(ArtifactCore::ChannelType::ObjectId, rankedObject);
+                        }
+                        if (want2dMaterialId) {
+                            fillIdChannel(ArtifactCore::ChannelType::MaterialId, rankedMaterial);
+                        }
+                        // Cryptomatte sidecars from the ranked contributions.
+                        // 3D pixels (GPU ID present, no 2D contribution) become
+                        // a single ranked sample with beauty-alpha coverage;
+                        // deeper 3D ranks are not available on this path.
+                        const float* gpuObjectIds =
+                            want2dObjectId
+                                ? channelDataOrNull(ArtifactCore::ChannelType::ObjectId)
+                                : nullptr;
+                        const float* gpuMaterialIds =
+                            want2dMaterialId
+                                ? channelDataOrNull(ArtifactCore::ChannelType::MaterialId)
+                                : nullptr;
+                        const float* beautyAlpha =
+                            channelDataOrNull(ArtifactCore::ChannelType::Alpha);
+                        const auto buildCryptomatteImage =
+                            [&](const std::vector<RankedTop2>& ranked, const float* gpuIds,
+                                bool material) {
+                            std::vector<float> id0(pixelCount, 0.0f);
+                            std::vector<float> cov0(pixelCount, 0.0f);
+                            std::vector<float> id1(pixelCount, 0.0f);
+                            std::vector<float> cov1(pixelCount, 0.0f);
+                            bool anyContent = false;
+                            for (std::size_t i = 0; i < pixelCount; ++i) {
+                                id0[i] = ranked[i].id0;
+                                cov0[i] = ranked[i].coverage0;
+                                id1[i] = ranked[i].id1;
+                                cov1[i] = ranked[i].coverage1;
+                                if (cov0[i] > 0.0f) anyContent = true;
+                                if (cov0[i] == 0.0f && gpuIds && gpuIds[i] != 0.0f) {
+                                    id0[i] = gpuIds[i];
+                                    cov0[i] = beautyAlpha
+                                        ? std::clamp(beautyAlpha[i], 0.0f, 1.0f)
+                                        : 1.0f;
+                                    anyContent = true;
+                                }
+                            }
+                            if (!anyContent) return ArtifactCore::SharedPtr<const ArtifactCore::Image::Cryptomatte::CryptoImage>();
+                            ArtifactCore::Image::Cryptomatte::CryptoImage image;
+                            image.fromRankedBuffers(id0, cov0, id1, cov1,
+                                                    rendererWidth, rendererHeight);
+                            // Register every layer (same naming rules as
+                            // buildCryptomatteManifestJson) so the sidecar
+                            // manifest matches the header attributes.
+                            for (const auto& layer : gpuLayers) {
+                                if (!layer) continue;
+                                if (material) {
+                                    QString materialKey =
+                                        layer->layerName() + QStringLiteral("|material");
+                                    if (auto* modelLayer =
+                                            dynamic_cast<Artifact3DLayer*>(layer.get())) {
+                                        materialKey = modelLayer->materialSignature();
+                                    }
+                                    image.manifest().addEntry(materialKey);
+                                } else {
+                                    image.manifest().addEntry(layer->id().toString());
+                                }
+                            }
+                            return ArtifactCore::SharedPtr<const ArtifactCore::Image::Cryptomatte::CryptoImage>(
+                                std::make_shared<const ArtifactCore::Image::Cryptomatte::CryptoImage>(
+                                    std::move(image)));
+                        };
+                        if (want2dObjectId) {
+                            output.cryptomatteObject =
+                                buildCryptomatteImage(rankedObject, gpuObjectIds, false);
+                        }
+                        if (want2dMaterialId) {
+                            output.cryptomatteMaterial =
+                                buildCryptomatteImage(rankedMaterial, gpuMaterialIds, true);
+                        }
+                    }
+                }
                 const QStringList missing = missingRequestedMultiChannelChannels(
                     snap.job, output.channels);
                 if (!missing.isEmpty()) {
@@ -11618,6 +12168,12 @@ namespace Artifact
                     imgOpts.stringAttributes.insert(
                         QStringLiteral("artifact/frame_rate"),
                         QString::number(job.frameRate, 'g', 12));
+                    // Header attributes (legacy artifact.cryptomatte.* plus the
+                    // standard cryptomatte/<key>/* set) are populated here from
+                    // the full layer manifest; the exporter additionally writes
+                    // the same standard attributes from the ranked sidecar
+                    // images on frameOutput. The CPU pass registers the same
+                    // all-layer manifest entries so both stay identical.
                     populateCryptomatteDraftAttributes(job, compositionForRender, imgOpts);
                 }
                 if (job.deepExportEnabled) {
@@ -11653,7 +12209,9 @@ namespace Artifact
                             f, std::move(fut));
                     } else {
                         const auto result = job.multiChannelExportEnabled
-                            ? exporter.writeMultiChannel(frameOutput.channels, framePath, imgOpts)
+                            ? exporter.writeMultiChannel(frameOutput.channels, framePath, imgOpts,
+                                                         frameOutput.cryptomatteObject.get(),
+                                                         frameOutput.cryptomatteMaterial.get())
                             : exporter.write(qimg, framePath, imgOpts);
                         if (!result.success) {
                             success.store(false, std::memory_order_relaxed);
