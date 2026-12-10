@@ -582,6 +582,38 @@ QImage CompositionRenderController::readbackPresentedFrameImage() const {
       impl_->lastPresentedReadbackSRV_,
       impl_->lastPresentedReadbackChannelOrder_);
 }
+QImage CompositionRenderController::renderAndReadbackCurrentFrameImage(
+    quint64* frameSerial) const {
+  if (frameSerial) *frameSerial = 0;
+  if (!impl_ || !impl_->renderer_ || !impl_->running_ ||
+      impl_->renderScheduled_ || impl_->renderInProgress_) {
+    return QImage();
+  }
+
+  auto* owner = const_cast<CompositionRenderController*>(this);
+  auto hostSnapshot = impl_->captureHostFrameSnapshot(owner);
+  if (hostSnapshot.hasHost) {
+    // Hidden/offline capture is explicit: render one current frame even when
+    // the normal viewport tick is visibility-gated.
+    hostSnapshot.visible = true;
+  }
+
+  impl_->renderScheduled_ = true;
+  struct RenderScheduleGuard {
+    bool& scheduled;
+    ~RenderScheduleGuard() { scheduled = false; }
+  } renderScheduleGuard{impl_->renderScheduled_};
+  if (!impl_->prepareHostFrame(owner, hostSnapshot)) {
+    return QImage();
+  }
+
+  impl_->renderOneFrameImpl(owner, hostSnapshot, true);
+  if (frameSerial) *frameSerial = impl_->renderFrameCounter_;
+  // This diagnostic capture intentionally blocks on the renderer's fenced
+  // readback. The image is copied before the viewport can reuse its surface.
+  return captureCurrentFrameImage();
+}
+
 
 QImage CompositionRenderController::readbackViewportChannelDisplayImage() const {
   if (!impl_ || !impl_->renderer_ || !impl_->viewportChannelDisplaySRV_) {

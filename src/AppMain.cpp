@@ -788,12 +788,6 @@ private:
 // connections to the application.
 class ArtifactUiControlMcpServer final : public QObject {
 public:
-  struct CompositionCaptureState {
-    QImage image;
-    quint64 frameSerial = 0;
-    std::atomic_bool completed = false;
-  };
-
   ArtifactUiControlMcpServer(QWidget* root, quint16 port, bool headlessUi)
       : root_(root), virtualInput_(root), headlessUi_(headlessUi) {
     if (!root_ || !server_.listen(QHostAddress::LocalHost, port)) {
@@ -1407,57 +1401,23 @@ private:
       auto* editor = root_ ? root_->findChild<Artifact::ArtifactCompositionEditor*>()
                            : nullptr;
       auto* controller = editor ? editor->renderController() : nullptr;
-      if (!controller) {
-        error = QStringLiteral("Composition Viewer is unavailable");
-      }
-      if (!compositionCaptureState_ && error.isEmpty()) {
-        compositionCaptureState_ =
-            ArtifactCore::makeShared<CompositionCaptureState>();
-        const auto captureState = compositionCaptureState_;
-        const bool accepted = controller->requestCurrentFrameImageAsync(
-            [captureState](QImage image, quint64 frameSerial) {
-              captureState->image = std::move(image);
-              captureState->frameSerial = frameSerial;
-              captureState->completed.store(true, std::memory_order_release);
-            },
-            true);
-        if (!accepted) {
-          captureState->completed.store(true, std::memory_order_release);
-        }
-      }
-
       QImage image;
       quint64 frameSerial = 0;
-      bool captureCompleted = false;
-      if (error.isEmpty() && compositionCaptureState_) {
-        captureCompleted = compositionCaptureState_->completed.load(
-            std::memory_order_acquire);
-        if (captureCompleted) {
-          image = compositionCaptureState_->image;
-          frameSerial = compositionCaptureState_->frameSerial;
-        }
-      }
-
-      if (error.isEmpty() && !captureCompleted) {
-        result = QJsonObject{{QStringLiteral("pending"), true}};
-        textOverride = QStringLiteral("composition frame capture pending");
-      } else if (error.isEmpty() && captureCompleted && image.isNull()) {
-        compositionCaptureState_.reset();
-        error = QStringLiteral("GPU Composition Viewer readback failed");
-      }
-
-      if (image.isNull()) {
-        if (error.isEmpty() && captureCompleted) {
-          error = QStringLiteral(
-              "No completed GPU Composition Viewer frame is available");
-        }
+      if (!controller) {
+        error = QStringLiteral("Composition Viewer is unavailable");
       } else if (error.isEmpty()) {
-        compositionCaptureState_.reset();
+        image = controller->renderAndReadbackCurrentFrameImage(&frameSerial);
+        if (image.isNull()) {
+          error = QStringLiteral("GPU Composition Viewer readback failed");
+        }
+      }
+
+      if (!image.isNull() && error.isEmpty()) {
         QByteArray png;
         QBuffer buffer(&png);
         if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG")) {
           error = QStringLiteral(
-              "Failed to encode the completed Composition frame as PNG");
+              "Failed to encode the captured Composition frame as PNG");
         } else {
           buffer.close();
           result = QJsonObject{
@@ -2187,7 +2147,6 @@ private:
   };
   InputOutcome lastInput_;
   QList<std::function<void()>> pendingInputs_;
-  ArtifactCore::SharedPtr<CompositionCaptureState> compositionCaptureState_;
   bool inputDispatchScheduled_ = false;
   QTcpServer server_;
   QTcpSocket* client_ = nullptr;
