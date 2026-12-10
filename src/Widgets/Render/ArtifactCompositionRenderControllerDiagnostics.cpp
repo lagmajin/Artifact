@@ -542,20 +542,20 @@ QImage CompositionRenderController::captureCurrentFrameImage() const {
 
 
   if (auto *host = impl_->hostWidget_.data()) {
-
-    // QWidget::grab() repaints Qt backing stores and misses the native
-    // Diligent child surface (a non-null, entirely black image). Capture the
-    // visible viewport rectangle at this explicit screenshot boundary.
-    const QPoint origin = host->mapToGlobal(QPoint(0, 0));
-    const QImage grabbed = host->isVisible() && host->screen()
-        ? host->screen()->grabWindow(0, origin.x(), origin.y(),
-                                     host->width(), host->height()).toImage()
-        : QImage();
-
-    if (!grabbed.isNull()) {
-
-      return grabbed;
-
+    const bool isHeadlessWindow = host->window()->testAttribute(
+        Qt::WA_DontShowOnScreen);
+    if (!isHeadlessWindow) {
+      // QWidget::grab() repaints Qt backing stores and misses the native
+      // Diligent child surface (a non-null, entirely black image). Capture the
+      // visible viewport rectangle at this explicit screenshot boundary.
+      const QPoint origin = host->mapToGlobal(QPoint(0, 0));
+      const QImage grabbed = host->isVisible() && host->screen()
+          ? host->screen()->grabWindow(0, origin.x(), origin.y(),
+                                       host->width(), host->height()).toImage()
+          : QImage();
+      if (!grabbed.isNull()) {
+        return grabbed;
+      }
     }
 
   }
