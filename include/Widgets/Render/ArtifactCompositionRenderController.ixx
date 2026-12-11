@@ -104,8 +104,8 @@ enum class CompositionViewportPresentationLayout {
 
  // P1-4: viewport-wide shading mode for 3D mesh layer draws. Viewport-only
  // override: the layer's serialized ModelRenderMode and the Render Queue
- // output are never modified. BoundingBox draws the existing 3D bounds
- // overlay for every visible 3D layer (S3); the mesh itself stays shaded.
+ // output are never modified. BoundingBox draws existing 3D bounds and
+ // visible 2D collider outlines; meshes remain shaded.
  enum class CompositionViewportShadingMode {
   Shaded,
   Wireframe,
@@ -767,7 +767,8 @@ bool isInteractiveRenderRegionDragActive() const;
   // ring is busy; completion runs off the UI thread and carries the rendered
   // frame serial so consumers can reject stale results.
   bool requestCurrentFrameImageAsync(
-      std::function<void(QImage, quint64)> completion) const;
+      std::function<void(QImage, quint64)> completion,
+      bool renderBeforeReadback = false) const;
   quint64 currentFrameSerial() const;
   // Native thread id that last entered the production Composition frame body.
   // Intended for renderer ownership diagnostics and integration contracts.
@@ -864,6 +865,19 @@ void handleMouseMove(ArtifactCore::Coordinates::ScreenLogicalPoint2 viewportPos)
       ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);
   void endJointAnchorDrag();
   bool isEditingJointAnchor() const;
+  // Explicit Box/Circle collider edit modal state. Auto and Polygon remain
+  // read-only; the entry point is the existing viewport context menu.
+  bool setColliderEditMode(bool enabled);
+  bool isColliderEditMode() const;
+  bool canEditCollider() const;
+  bool beginColliderEditDrag(
+      ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);
+  void updateColliderEditDrag(
+      ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);
+  void updateColliderEditHover(
+      ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);
+  void endColliderEditDrag();
+  bool isEditingCollider() const;
   // F2: custom polygon vertex drag/insert.
   bool beginShapePolygonDrag(
       ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPos);

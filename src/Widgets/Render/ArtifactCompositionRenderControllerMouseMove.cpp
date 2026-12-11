@@ -858,6 +858,11 @@ void CompositionRenderController::handleMouseMove(
 
 
 
+  if (impl_->colliderEditDragHandle_ != 0) {
+    updateColliderEditDrag(screenPhysicalPoint(viewportPos));
+    notifyViewportInteractionActivity();
+    return;
+  }
   if (impl_->isDraggingShapePathVertex_) {
     updateShapePathVertexDrag(screenPhysicalPoint(viewportPos));
     notifyViewportInteractionActivity();
@@ -888,7 +893,9 @@ void CompositionRenderController::handleMouseMove(
   }
   // F1: shape vertex/tangent/segment hover for the overlay emphasis.
   // Read-only; drag ownership and mask/pen paths are untouched.
-  if (!impl_->isDraggingLineEndpoint_ && activeTool != ToolType::Pen) {
+  if (impl_->colliderEditMode_) {
+    updateColliderEditHover(screenPhysicalPoint(viewportPos));
+  } else if (!impl_->isDraggingLineEndpoint_ && activeTool != ToolType::Pen) {
     updateShapePathHover(screenPhysicalPoint(viewportPos));
     updateJointAnchorHover(screenPhysicalPoint(viewportPos));
   }  if (impl_->isDraggingCameraPoi_) {

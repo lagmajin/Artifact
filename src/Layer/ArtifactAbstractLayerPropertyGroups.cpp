@@ -25,6 +25,7 @@ module;
 #include <QVector4D>
 #include <QString>
 #include <QStringList>
+#include <QStringList>
 #include <wobjectcpp.h>
 #include <wobjectimpl.h>
 
@@ -97,6 +98,53 @@ using namespace ArtifactCore;
 using LayerAbstractUtilities::finiteClampedValue;
 using namespace LayerAbstractUtilities;
 namespace LayerPhysics = LayerPhysicsBridge;
+
+namespace {
+QString collisionCategoryOptionsTooltip(
+    const ArtifactAbstractLayer* owner) {
+  QString firstLayerNames[16];
+  int layerCounts[16]{};
+  const auto* composition = owner
+      ? static_cast<const ArtifactAbstractComposition*>(owner->composition())
+      : nullptr;
+  if (composition) {
+    for (const auto& layer : composition->allLayerRef()) {
+      if (!layer || layer->is3D()) continue;
+      const auto enabled = layer->getProperty(
+          QStringLiteral("component.collision.enabled"));
+      if (!enabled || !enabled->getValue().toBool()) continue;
+      const auto categoryProperty = layer->getProperty(
+          QStringLiteral("component.collision.collisionLayer"));
+      const int category = std::clamp(
+          categoryProperty ? categoryProperty->getValue().toInt() : 0,
+          0, 15);
+      const int count = ++layerCounts[category];
+      if (count == 1) {
+        firstLayerNames[category] = layer->layerName().trimmed().replace(
+            QLatin1Char(','), QLatin1Char(' '));
+      } else {
+        firstLayerNames[category].clear();
+      }
+    }
+  }
+
+  QStringList options;
+  options.reserve(16);
+  for (int category = 0; category < 16; ++category) {
+    QString label = QStringLiteral("Category %1").arg(category);
+    if (layerCounts[category] == 1 &&
+        !firstLayerNames[category].isEmpty()) {
+      label = QStringLiteral("%1 (Category %2)")
+          .arg(firstLayerNames[category]).arg(category);
+    } else if (layerCounts[category] > 1) {
+      label = QStringLiteral("Category %1 (%2 layers)")
+          .arg(category).arg(layerCounts[category]);
+    }
+    options.append(QStringLiteral("%1=%2").arg(category).arg(label));
+  }
+  return options.join(QLatin1Char(','));
+}
+}  // namespace
 
 bool isTimelineHiddenLayerPropertyGroup(const QString& groupName) {
   return LayerAbstractUtilities::computeTimelineHiddenLayerPropertyGroup(
@@ -473,14 +521,6 @@ ArtifactAbstractLayer::getLayerPropertyGroups() const {
                impl_->physicsComponent_.settings().enabled, -100);
   physicsGroup.addProperty(physicsEnabledProp);
 
-  auto softBodyEnabledProp =
-      makeProp(QStringLiteral("physics.softBody.enabled"), PropertyType::Boolean,
-               impl_->softBodyPhysicsEnabled_, -99);
-  softBodyEnabledProp->setDisplayLabel(QStringLiteral("Soft Body Grid"));
-  softBodyEnabledProp->setTooltip(
-      QStringLiteral("Simulate rectangular Shape layers as a deformable grid."));
-  physicsGroup.addProperty(softBodyEnabledProp);
-
   auto cloth3DEnabledProp =
       makeProp(QStringLiteral("physics.cloth3D.enabled"), PropertyType::Boolean,
                impl_->cloth3DPhysicsEnabled_, -99);
@@ -633,12 +673,40 @@ ArtifactAbstractLayer::getLayerPropertyGroups() const {
   windTorqueProp->setStep(0.01);
   physicsGroup.addProperty(windTorqueProp);
 
+  if (!is3D()) {
+    auto impulseXProp = makeProp(
+        QStringLiteral("physics.impulse.x"), PropertyType::Float,
+        static_cast<double>(impl_->rigidBody2DImpulseX_), -91);
+    impulseXProp->setDisplayLabel(QStringLiteral("Impulse X"));
+    impulseXProp->setTooltip(QStringLiteral(
+        "One-shot world-space impulse applied on a keyed frame to dynamic 2D bodies. "
+        "The X and Y tracks form one vector; an axis without a key contributes zero."));
+    impulseXProp->setHardRange(-100000.0, 100000.0);
+    impulseXProp->setStep(1.0);
+    impulseXProp->setAnimatable(true);
+    physicsGroup.addProperty(impulseXProp);
+
+    auto impulseYProp = makeProp(
+        QStringLiteral("physics.impulse.y"), PropertyType::Float,
+        static_cast<double>(impl_->rigidBody2DImpulseY_), -90);
+    impulseYProp->setDisplayLabel(QStringLiteral("Impulse Y"));
+    impulseYProp->setTooltip(QStringLiteral(
+        "One-shot world-space impulse applied on a keyed frame to dynamic 2D bodies. "
+        "The X and Y tracks form one vector; an axis without a key contributes zero."));
+    impulseYProp->setHardRange(-100000.0, 100000.0);
+    impulseYProp->setStep(1.0);
+    impulseYProp->setAnimatable(true);
+    physicsGroup.addProperty(impulseYProp);
+  }
+
   auto restitutionProp =
       makeProp(QStringLiteral("physics.restitution"), PropertyType::Float,
                static_cast<double>(
                    impl_->physicsComponent_.settings().restitution),
                -94);
-  restitutionProp->setDisplayLabel(QStringLiteral("Collision Bounce"));
+  restitutionProp->setDisplayLabel(QStringLiteral("Restitution"));
+  restitutionProp->setTooltip(
+      QStringLiteral("Bounciness coefficient (0 to 1)"));
   restitutionProp->setHardRange(0.0, 1.0);
   restitutionProp->setSoftRange(0.0, 1.0);
   restitutionProp->setStep(0.01);
@@ -1311,6 +1379,7 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
   auto collisionBodyType = makeProp(
       QStringLiteral("component.collision.bodyType"), PropertyType::Integer,
       impl_->collisionBodyType_, -88);
+  collisionBodyType->setDisplayLabel(QStringLiteral("Body Type"));
   collisionBodyType->setHardRange(0, 2);
   collisionBodyType->setAnimatable(true);
   collisionBodyType->setTooltip(
@@ -1433,7 +1502,7 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
     PropertyGroup rigidBody2DGroup(QStringLiteral("Rigid Body 2D"));
     auto collisionMass = makeProp(
         QStringLiteral("component.collision.mass"), PropertyType::Float,
-        static_cast<double>(impl_->collisionMass_), 0);
+        static_cast<double>(impl_->collisionMass_), -100);
     collisionMass->setDisplayLabel(QStringLiteral("Mass"));
     collisionMass->setTooltip(QStringLiteral(
         "Dynamic rigid body mass. Static and kinematic bodies ignore mass."));
@@ -1444,7 +1513,7 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
     auto collisionInertia = makeProp(
         QStringLiteral("component.collision.inertiaScale"),
         PropertyType::Float,
-        static_cast<double>(impl_->collisionInertiaScale_), 1);
+        static_cast<double>(impl_->collisionInertiaScale_), -99);
     collisionInertia->setDisplayLabel(QStringLiteral("Rotational Inertia"));
     collisionInertia->setTooltip(QStringLiteral(
         "Scale the shape-derived rotational inertia. Lower values rotate more easily."));
@@ -1454,7 +1523,7 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
     rigidBody2DGroup.addProperty(collisionInertia);
     auto collisionFriction = makeProp(
         QStringLiteral("component.collision.friction"), PropertyType::Float,
-        static_cast<double>(impl_->collisionFriction_), 2);
+        static_cast<double>(impl_->collisionFriction_), -98);
     collisionFriction->setDisplayLabel(QStringLiteral("Surface Friction"));
     collisionFriction->setTooltip(QStringLiteral(
         "Surface friction coefficient: 0 slides freely, 1 strongly resists sliding."));
@@ -1462,10 +1531,187 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactAbstractLayer::getComponentProp
     collisionFriction->setSoftRange(0.0, 1.0);
     collisionFriction->setStep(0.01);
     rigidBody2DGroup.addProperty(collisionFriction);
-    rigidBody2DGroup.addProperty(makeProp(
+    auto fixedRotation = makeProp(
         QStringLiteral("component.collision.fixedRotation"),
-        PropertyType::Boolean, impl_->collisionFixedRotation_, 3));
+        PropertyType::Boolean, impl_->collisionFixedRotation_, -97);
+    fixedRotation->setDisplayLabel(QStringLiteral("Fixed Rotation"));
+    fixedRotation->setTooltip(QStringLiteral(
+        "Lock angular motion while this body is simulated."));
+    rigidBody2DGroup.addProperty(fixedRotation);
+    const auto& rigidBodyPhysicsSettings = impl_->physicsComponent_.settings();
+    auto restitution = makeProp(
+        QStringLiteral("physics.restitution"), PropertyType::Float,
+        static_cast<double>(rigidBodyPhysicsSettings.restitution), -94);
+    restitution->setDisplayLabel(QStringLiteral("Restitution"));
+    restitution->setTooltip(
+        QStringLiteral("Bounciness coefficient (0 to 1)"));
+    restitution->setHardRange(0.0, 1.0);
+    restitution->setSoftRange(0.0, 1.0);
+    restitution->setStep(0.01);
+    rigidBody2DGroup.addProperty(restitution);
+    auto linearDamping = makeProp(
+        QStringLiteral("physics.linearDamping"), PropertyType::Float,
+        static_cast<double>(rigidBodyPhysicsSettings.linearDamping), -95);
+    linearDamping->setDisplayLabel(QStringLiteral("Air Drag"));
+    linearDamping->setHardRange(0.0, 50.0);
+    linearDamping->setSoftRange(0.0, 10.0);
+    linearDamping->setStep(0.1);
+    rigidBody2DGroup.addProperty(linearDamping);
+    auto angularDamping = makeProp(
+        QStringLiteral("physics.angularDamping"), PropertyType::Float,
+        static_cast<double>(rigidBodyPhysicsSettings.angularDamping), -94);
+    angularDamping->setDisplayLabel(QStringLiteral("Angular Drag"));
+    angularDamping->setHardRange(0.0, 50.0);
+    angularDamping->setSoftRange(0.0, 10.0);
+    angularDamping->setStep(0.1);
+    rigidBody2DGroup.addProperty(angularDamping);
+    auto gravityScale = makeProp(
+        QStringLiteral("physics.gravityScale"), PropertyType::Float,
+        static_cast<double>(rigidBodyPhysicsSettings.gravityScale), -93);
+    gravityScale->setDisplayLabel(QStringLiteral("Gravity Scale"));
+    gravityScale->setTooltip(QStringLiteral(
+        "Per-layer multiplier for the composition gravity."));
+    gravityScale->setHardRange(-10.0, 10.0);
+    gravityScale->setSoftRange(-2.0, 2.0);
+    gravityScale->setStep(0.01);
+    rigidBody2DGroup.addProperty(gravityScale);
     groups.push_back(std::move(rigidBody2DGroup));
+
+    PropertyGroup colliderGroup(QStringLiteral("Collider"));
+    auto colliderShape = makeProp(
+        QStringLiteral("component.collision.shape"), PropertyType::Integer,
+        impl_->collisionShape_, 0);
+    colliderShape->setDisplayLabel(QStringLiteral("Collider Shape"));
+    colliderShape->setHardRange(0, 3);
+    colliderShape->setStep(1);
+    colliderShape->setTooltip(QStringLiteral(
+        "0 = Auto, 1 = Rectangle, 2 = Circle, 3 = Polygon"));
+    colliderGroup.addProperty(colliderShape);
+    groups.push_back(std::move(colliderGroup));
+
+    PropertyGroup collisionFilterGroup(QStringLiteral("Collision Filtering"));
+    auto collideWithOthers = makeProp(
+        QStringLiteral("component.collision.collideWithOthers"),
+        PropertyType::Boolean, impl_->collisionWithOtherLayers_, 0);
+    collideWithOthers->setDisplayLabel(
+        QStringLiteral("Collide With Other Layers"));
+    collisionFilterGroup.addProperty(collideWithOthers);
+    auto selfCollision = makeProp(
+        QStringLiteral("component.collision.selfCollision"),
+        PropertyType::Boolean, impl_->collisionSelfEnabled_, 1);
+    selfCollision->setDisplayLabel(QStringLiteral("Self Collision"));
+    collisionFilterGroup.addProperty(selfCollision);
+    auto collisionLayer = makeProp(
+        QStringLiteral("component.collision.collisionLayer"),
+        PropertyType::Integer, static_cast<int>(impl_->collisionLayer_), 2);
+    collisionLayer->setDisplayLabel(QStringLiteral("Collision Layer"));
+    collisionLayer->setHardRange(0, 15);
+    collisionLayer->setTooltip(collisionCategoryOptionsTooltip(this));
+    collisionFilterGroup.addProperty(collisionLayer);
+    auto collisionMask = makeProp(
+        QStringLiteral("component.collision.collisionMask"),
+        PropertyType::Integer, static_cast<int>(impl_->collisionMask_), 3);
+    collisionMask->setDisplayLabel(QStringLiteral("Collision Mask"));
+    collisionMask->setTooltip(collisionCategoryOptionsTooltip(this));
+    collisionMask->setHardRange(0, 65535);
+    collisionFilterGroup.addProperty(collisionMask);
+    groups.push_back(std::move(collisionFilterGroup));
+
+    PropertyGroup softBodyGroup(QStringLiteral("Soft Body"));
+    auto softBodyEnabled = makeProp(
+        QStringLiteral("physics.softBody.enabled"), PropertyType::Boolean,
+        impl_->softBodyPhysicsEnabled_, 0);
+    softBodyEnabled->setDisplayLabel(QStringLiteral("Enabled"));
+    softBodyEnabled->setTooltip(QStringLiteral(
+        "Enable 2D simulation. Choose 2D Hair to use strands on a Shape layer."));
+    softBodyGroup.addProperty(softBodyEnabled);
+    auto hairMode = makeProp(
+        QStringLiteral("component.softBody.hairMode"), PropertyType::Boolean,
+        impl_->softBodyHairMode_, -1);
+    hairMode->setDisplayLabel(QStringLiteral("2D Hair"));
+    hairMode->setTooltip(QStringLiteral(
+        "Simulate independent strands rooted along the top of the Shape bounds. "
+        "Enable Soft Body to simulate the strands."));
+    softBodyGroup.addProperty(hairMode);
+    auto softBodyColumns = makeProp(
+        QStringLiteral("component.softBody.gridColumns"),
+        PropertyType::Integer, impl_->softBodyGridColumns_, 1);
+    softBodyColumns->setDisplayLabel(QStringLiteral("Grid Columns / Strands"));
+    softBodyColumns->setHardRange(2, 32);
+    softBodyColumns->setSoftRange(2, 16);
+    softBodyColumns->setStep(1.0);
+    softBodyGroup.addProperty(softBodyColumns);
+    auto softBodyRows = makeProp(
+        QStringLiteral("component.softBody.gridRows"),
+        PropertyType::Integer, impl_->softBodyGridRows_, 2);
+    softBodyRows->setDisplayLabel(QStringLiteral("Grid Rows / Points per Strand"));
+    softBodyRows->setHardRange(2, 32);
+    softBodyRows->setSoftRange(2, 16);
+    softBodyRows->setStep(1.0);
+    softBodyGroup.addProperty(softBodyRows);
+    auto softBodyStiffness = makeProp(
+        QStringLiteral("component.softBody.stretchStiffness"),
+        PropertyType::Float,
+        static_cast<double>(impl_->softBodyGridStiffness_), 3);
+    softBodyStiffness->setDisplayLabel(QStringLiteral("Stretch Stiffness"));
+    softBodyStiffness->setHardRange(0.0, 1.0);
+    softBodyStiffness->setSoftRange(0.0, 1.0);
+    softBodyStiffness->setStep(0.01);
+    softBodyGroup.addProperty(softBodyStiffness);
+    auto softBodyShearStiffness = makeProp(
+        QStringLiteral("component.softBody.shearStiffness"),
+        PropertyType::Float,
+        static_cast<double>(impl_->softBodyGridShearStiffness_), 4);
+    softBodyShearStiffness->setDisplayLabel(QStringLiteral("Shear Stiffness"));
+    softBodyShearStiffness->setHardRange(0.0, 1.0);
+    softBodyShearStiffness->setSoftRange(0.0, 1.0);
+    softBodyShearStiffness->setStep(0.01);
+    softBodyGroup.addProperty(softBodyShearStiffness);
+    auto softBodyBendStiffness = makeProp(
+        QStringLiteral("component.softBody.bendStiffness"),
+        PropertyType::Float,
+        static_cast<double>(impl_->softBodyGridBendStiffness_), 5);
+    softBodyBendStiffness->setDisplayLabel(QStringLiteral("Bend Stiffness"));
+    softBodyBendStiffness->setHardRange(0.0, 1.0);
+    softBodyBendStiffness->setSoftRange(0.0, 1.0);
+    softBodyBendStiffness->setStep(0.01);
+    softBodyGroup.addProperty(softBodyBendStiffness);
+    auto softBodyPinTopRow = makeProp(
+        QStringLiteral("component.softBody.pinTopRow"),
+        PropertyType::Boolean, impl_->softBodyPinTopRow_, 6);
+    softBodyPinTopRow->setDisplayLabel(QStringLiteral("Pin Top Row"));
+    softBodyPinTopRow->setTooltip(QStringLiteral(
+        "Keep every point along the top edge fixed to hang this grid as cloth."));
+    softBodyGroup.addProperty(softBodyPinTopRow);
+    auto softBodyTearingEnabled = makeProp(
+        QStringLiteral("component.softBody.tearingEnabled"),
+        PropertyType::Boolean, impl_->softBodyTearingEnabled_, 7);
+    softBodyTearingEnabled->setDisplayLabel(QStringLiteral("Enable Tearing"));
+    softBodyTearingEnabled->setTooltip(QStringLiteral(
+        "Allow stretched grid constraints to break during simulation."));
+    softBodyGroup.addProperty(softBodyTearingEnabled);
+    auto softBodyMaxStrain = makeProp(
+        QStringLiteral("component.softBody.maxStrain"), PropertyType::Float,
+        static_cast<double>(impl_->softBodyMaxStrain_), 8);
+    softBodyMaxStrain->setDisplayLabel(QStringLiteral("Tear Strain"));
+    softBodyMaxStrain->setTooltip(QStringLiteral(
+        "Stretch ratio that breaks a constraint when tearing is enabled."));
+    softBodyMaxStrain->setHardRange(1.0, 10.0);
+    softBodyMaxStrain->setSoftRange(1.0, 4.0);
+    softBodyMaxStrain->setStep(0.05);
+    softBodyGroup.addProperty(softBodyMaxStrain);
+    auto softBodyAreaPreservation = makeProp(
+        QStringLiteral("component.softBody.areaPreservationStiffness"),
+        PropertyType::Float,
+        static_cast<double>(impl_->softBodyAreaPreservationStiffness_), 9);
+    softBodyAreaPreservation->setDisplayLabel(QStringLiteral("Area Preservation"));
+    softBodyAreaPreservation->setTooltip(QStringLiteral(
+        "Resist local triangle area changes in the grid. This preserves area; it does not inflate the shape, and is skipped while tearing is enabled."));
+    softBodyAreaPreservation->setHardRange(0.0, 1.0);
+    softBodyAreaPreservation->setSoftRange(0.0, 1.0);
+    softBodyAreaPreservation->setStep(0.01);
+    softBodyGroup.addProperty(softBodyAreaPreservation);
+    groups.push_back(std::move(softBodyGroup));
   }
 
   PropertyGroup fluidGroup(QStringLiteral("Fluid"));

@@ -557,7 +557,6 @@ QImage CompositionRenderController::captureCurrentFrameImage() const {
         return grabbed;
       }
     }
-
   }
 
 
@@ -582,6 +581,7 @@ QImage CompositionRenderController::readbackPresentedFrameImage() const {
       impl_->lastPresentedReadbackSRV_,
       impl_->lastPresentedReadbackChannelOrder_);
 }
+
 QImage CompositionRenderController::renderAndReadbackCurrentFrameImage(
     quint64* frameSerial) const {
   if (frameSerial) *frameSerial = 0;
@@ -614,7 +614,6 @@ QImage CompositionRenderController::renderAndReadbackCurrentFrameImage(
   return captureCurrentFrameImage();
 }
 
-
 QImage CompositionRenderController::readbackViewportChannelDisplayImage() const {
   if (!impl_ || !impl_->renderer_ || !impl_->viewportChannelDisplaySRV_) {
     return QImage();
@@ -624,9 +623,35 @@ QImage CompositionRenderController::readbackViewportChannelDisplayImage() const 
 }
 
 bool CompositionRenderController::requestCurrentFrameImageAsync(
-    std::function<void(QImage, quint64)> completion) const {
+    std::function<void(QImage, quint64)> completion,
+    bool renderBeforeReadback) const {
   if (!impl_ || !impl_->renderer_ || !completion) {
     return false;
+  }
+
+  if (renderBeforeReadback) {
+    if (!impl_->running_ || impl_->renderScheduled_ ||
+        impl_->renderInProgress_) {
+      return false;
+    }
+    auto* owner = const_cast<CompositionRenderController*>(this);
+    auto hostSnapshot = impl_->captureHostFrameSnapshot(owner);
+    if (hostSnapshot.hasHost) {
+      // A diagnostic capture can request a fresh Composition image while the
+      // editor window is hidden. The normal render tick remains visibility
+      // gated; this explicit request renders one frame into the same viewport
+      // renderer before queuing the bounded asynchronous readback.
+      hostSnapshot.visible = true;
+    }
+    impl_->renderScheduled_ = true;
+    struct RenderScheduleGuard {
+      bool& scheduled;
+      ~RenderScheduleGuard() { scheduled = false; }
+    } renderScheduleGuard{impl_->renderScheduled_};
+    if (!impl_->prepareHostFrame(owner, hostSnapshot)) {
+      return false;
+    }
+    impl_->renderOneFrameImpl(owner, hostSnapshot, true);
   }
 
   const quint64 frameSerial = impl_->renderFrameCounter_;

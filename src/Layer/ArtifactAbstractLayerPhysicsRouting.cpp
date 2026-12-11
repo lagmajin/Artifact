@@ -346,6 +346,7 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       resyncActiveCollisionPhysics();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.collision.friction")) {
@@ -357,6 +358,7 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       resyncActiveCollisionPhysics();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.collision.inertiaScale")) {
@@ -368,6 +370,7 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       resyncActiveCollisionPhysics();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.collision.fixedRotation")) {
@@ -378,6 +381,7 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       resyncActiveCollisionPhysics();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.collision.displayColor")) {
@@ -400,6 +404,7 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       resyncActiveCollisionPhysics();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.collision.width")) {
@@ -500,6 +505,7 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.type")) {
@@ -508,6 +514,7 @@ bool ArtifactAbstractLayer::setComponentPhysicsPropertyValue(
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.targetLayer")) {
@@ -535,6 +542,7 @@ impl_->jointTargetLayerName_ =
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.ownerAnchorX")) {
@@ -542,6 +550,7 @@ impl_->jointOwnerAnchorX_ = finiteClampedValue(value.toDouble(), impl_->jointOwn
       impl_->jointBroken_ = false;
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect, LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.collision.bodyType")) {
@@ -550,6 +559,48 @@ impl_->jointOwnerAnchorX_ = finiteClampedValue(value.toDouble(), impl_->jointOwn
       resyncActiveCollisionPhysics();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
+      return true;
+    }
+    if (propertyPath == QStringLiteral(
+            "component.collision.collideWithOthers")) {
+      impl_->collisionWithOtherLayers_ = value.toBool();
+      impl_->syncBuiltinComponentDescriptors();
+      applyRigidBodyPhysicsSettings();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
+      return true;
+    }
+    if (propertyPath == QStringLiteral("component.collision.selfCollision")) {
+      impl_->collisionSelfEnabled_ = value.toBool();
+      impl_->syncBuiltinComponentDescriptors();
+      // This switch controls clone-to-clone pairs in the Component solver.
+      // Box2D fixtures attached to one rigid body do not collide with each
+      // other, so changing it does not require refiltering that body.
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
+      return true;
+    }
+    if (propertyPath == QStringLiteral("component.collision.collisionLayer")) {
+      impl_->collisionLayer_ = static_cast<std::uint8_t>(
+          std::clamp(value.toInt(), 0, 15));
+      impl_->syncBuiltinComponentDescriptors();
+      applyRigidBodyPhysicsSettings();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
+      return true;
+    }
+    if (propertyPath == QStringLiteral("component.collision.collisionMask")) {
+      impl_->collisionMask_ = static_cast<std::uint16_t>(
+          std::clamp(value.toInt(), 0, 65535));
+      impl_->syncBuiltinComponentDescriptors();
+      applyRigidBodyPhysicsSettings();
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.ownerAnchorY")) {
@@ -557,6 +608,7 @@ impl_->jointOwnerAnchorY_ = finiteClampedValue(value.toDouble(), impl_->jointOwn
       impl_->jointBroken_ = false;
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect, LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.targetAnchorX")) {
@@ -564,6 +616,7 @@ impl_->jointTargetAnchorX_ = finiteClampedValue(value.toDouble(), impl_->jointTa
       impl_->jointBroken_ = false;
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect, LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.targetAnchorY")) {
@@ -571,6 +624,7 @@ impl_->jointTargetAnchorY_ = finiteClampedValue(value.toDouble(), impl_->jointTa
       impl_->jointBroken_ = false;
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect, LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.length")) {
@@ -580,6 +634,7 @@ impl_->jointTargetAnchorY_ = finiteClampedValue(value.toDouble(), impl_->jointTa
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.stiffness")) {
@@ -589,6 +644,7 @@ impl_->jointTargetAnchorY_ = finiteClampedValue(value.toDouble(), impl_->jointTa
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.damping")) {
@@ -598,6 +654,7 @@ impl_->jointTargetAnchorY_ = finiteClampedValue(value.toDouble(), impl_->jointTa
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.springEnabled")) {
@@ -606,6 +663,7 @@ impl_->jointTargetAnchorY_ = finiteClampedValue(value.toDouble(), impl_->jointTa
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.angleLimitEnabled")) {
@@ -614,6 +672,7 @@ impl_->jointAngleLimitEnabled_ = value.toBool();
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.lowerAngle")) {
@@ -623,6 +682,7 @@ impl_->jointAngleLimitEnabled_ = value.toBool();
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.joint.upperAngle")) {
@@ -632,6 +692,7 @@ impl_->jointAngleLimitEnabled_ = value.toBool();
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect,
                           LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     const auto setJointFloat = [this, &propertyPath, &value](const QString& expected,
@@ -641,6 +702,7 @@ impl_->jointAngleLimitEnabled_ = value.toBool();
       impl_->jointBroken_ = false;
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect, LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     };
     if (setJointFloat(QStringLiteral("component.joint.axisX"), impl_->jointAxisX_, -1.0, 1.0) ||
@@ -663,6 +725,7 @@ impl_->jointAngleLimitEnabled_ = value.toBool();
       impl_->jointBroken_ = false;
       impl_->syncBuiltinComponentDescriptors();
       notifyLayerMutation(this, LayerDirtyFlag::Effect, LayerDirtyReason::PropertyChanged);
+      syncRoutedPropertyCache(propertyPath);
       return true;
     }
     if (propertyPath == QStringLiteral("component.crowd.enabled")) {

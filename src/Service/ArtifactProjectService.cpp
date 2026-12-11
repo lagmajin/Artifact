@@ -78,6 +78,12 @@ import Composition.PreCompose;
 import Control.OSC.Input;
 import Control.Midi.Input;
 import ArtifactCore.Control.External;
+import Core.ArtifactString;
+import Frame.Position;
+import Frame.Range;
+import Layer.Blend;
+import Time.Rational;
+import AssetType;
 // import Artifact.Render.FrameCache;
 
 namespace Artifact {

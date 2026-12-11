@@ -2,6 +2,7 @@ module;
 
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QPointF>
 #include <QRectF>
 #include <QString>
 #include <QVector3D>
@@ -43,6 +44,7 @@ struct FractureRenderElement {
 
 struct LayerComponentRuntimeSnapshotData {
   ArtifactCore::FractureState fractureState;
+  QPointF fractureImpactPoint;
   ArtifactCore::NamedVector<ArtifactCore::ParticleVertex> componentParticles{
       ArtifactCore::ContainerName{"Layer.ComponentRuntimeParticles"}};
   std::int64_t fractureMotionLastFrame = std::numeric_limits<std::int64_t>::min();

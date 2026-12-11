@@ -27,6 +27,14 @@ void drawLayerEditorColliderOverlay(
     ArtifactIRenderer* renderer, const ArtifactAbstractLayerPtr& layer)
 {
  if (!renderer || !layer) return;
+ drawLayerEditorColliderOverlay(renderer, layer, layer->getGlobalTransform());
+}
+
+void drawLayerEditorColliderOverlay(
+    ArtifactIRenderer* renderer, const ArtifactAbstractLayerPtr& layer,
+    const QTransform& transform)
+{
+ if (!renderer || !layer) return;
  const auto enabled = layer->getProperty(QStringLiteral("component.collision.enabled"));
  if (!enabled || !enabled->getValue().toBool()) return;
  const auto colorProperty = layer->getProperty(
@@ -37,7 +45,7 @@ void drawLayerEditorColliderOverlay(
  const FloatColor color{qColor.redF(), qColor.greenF(), qColor.blueF(), qColor.alphaF()};
  const FloatColor shadow{0.0f, 0.0f, 0.0f, 0.55f};
  const auto state = layer->collision2DEditState();
- const QTransform transform = layer->getGlobalTransform();
+ if (!state.hasFiniteGeometry()) return;
  const float thickness = 2.5f;
  const auto drawSegment = [&](const QPointF& a, const QPointF& b) {
    const auto p0 = transform.map(a);
@@ -55,7 +63,8 @@ void drawLayerEditorColliderOverlay(
    const auto points = layer->collisionOutlineLocalPoints();
    if (points.size() < 3) return;
    for (size_t i = 0; i < points.size(); ++i)
-     drawSegment(points[i], points[(i + 1) % points.size()]);
+     drawSegment(points[i] + state.offset,
+                 points[(i + 1) % points.size()] + state.offset);
    return;
  }
  if (state.shape == ArtifactCore::Collider2DShape::Circle) {

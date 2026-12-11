@@ -6091,6 +6091,16 @@ protected:
       controller_->handleMouseMove(
           ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
               event->pos()));
+      if (controller_->isColliderEditMode()) {
+        QMenu colliderMenu(this);
+        QAction *finish = colliderMenu.addAction(
+            QStringLiteral("Finish Collider Editing"));
+        if (colliderMenu.exec(event->globalPos()) == finish) {
+          controller_->setColliderEditMode(false);
+        }
+        event->accept();
+        return;
+      }
       QMenu maskMenu(this);
       maskMenu.setTitle(QStringLiteral("Mask Mode"));
       const std::array<std::pair<const char *, int>, 4> modes = {{
@@ -6317,6 +6327,21 @@ protected:
           } else if (action == QStringLiteral("closed")) {
             controller_->toggleHoveredShapePathClosed();
           }
+        }
+        event->accept();
+        return;
+      }
+
+      const auto hitLayerId = controller_->layerAtViewportPos(
+          ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
+              event->pos()));
+      const bool clickedSelectedLayer =
+          !hitLayerId.isNil() && hitLayerId == controller_->selectedLayerId();
+      if (clickedSelectedLayer && controller_->canEditCollider()) {
+        QMenu colliderMenu(this);
+        QAction *edit = colliderMenu.addAction(QStringLiteral("Edit Collider"));
+        if (colliderMenu.exec(event->globalPos()) == edit) {
+          controller_->setColliderEditMode(true);
         }
         event->accept();
         return;

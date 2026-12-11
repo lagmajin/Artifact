@@ -3,6 +3,7 @@ module;
 #include <QString>
 #include <QColor>
 #include <QLineF>
+#include <QTransform>
 #include <vector>
 
 export module Artifact.Widgets.LayerEditor.ShapeOverlay;
@@ -33,6 +34,9 @@ void drawLayerEditorShapeOverlay(
 
 void drawLayerEditorColliderOverlay(
     ArtifactIRenderer* renderer, const ArtifactAbstractLayerPtr& layer);
+void drawLayerEditorColliderOverlay(
+    ArtifactIRenderer* renderer, const ArtifactAbstractLayerPtr& layer,
+    const QTransform& transform);
 
 void drawLayerEditorCustomPathOverlay(
     ArtifactIRenderer* renderer, const ArtifactAbstractLayerPtr& layer,

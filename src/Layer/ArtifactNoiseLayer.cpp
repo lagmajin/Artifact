@@ -39,6 +39,13 @@ namespace Artifact {
 
 namespace {
 
+void applyEvaluatedGeneratorParams(
+    const ArtifactNoiseLayer* layer,
+    const QString& prefix,
+    const ArtifactCore::RationalTime& time,
+    int64_t frame,
+    ArtifactCore::ProceduralTextureGeneratorParams& params);
+
 const auto clampUnit = [](float value, float fallback) {
   return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : fallback;
 };

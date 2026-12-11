@@ -506,7 +506,7 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
           return QVariant(i.physicsComponent_.settings().enabled);
         }}},
       {QStringLiteral("physics.softBody.enabled"),
-       {PropertyType::Boolean, -99,
+       {PropertyType::Boolean, 0,
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(i.softBodyPhysicsEnabled_);
         }}},
@@ -613,6 +613,16 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(static_cast<double>(
               i.physicsComponent_.settings().windY));
+        }}},
+      {QStringLiteral("physics.impulse.x"),
+       {PropertyType::Float, -91,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.rigidBody2DImpulseX_));
+        }}},
+      {QStringLiteral("physics.impulse.y"),
+       {PropertyType::Float, -90,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.rigidBody2DImpulseY_));
         }}},
       {QStringLiteral("physics.initialVelocityY"),
        {PropertyType::Float, -92,
@@ -769,23 +779,48 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(i.collisionBodyType_);
         }}},
+      {QStringLiteral("component.collision.shape"),
+       {PropertyType::Integer, 0,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.collisionShape_);
+        }}},
+      {QStringLiteral("component.collision.collideWithOthers"),
+       {PropertyType::Boolean, -87,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.collisionWithOtherLayers_);
+        }}},
+      {QStringLiteral("component.collision.selfCollision"),
+       {PropertyType::Boolean, -86,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.collisionSelfEnabled_);
+        }}},
+      {QStringLiteral("component.collision.collisionLayer"),
+       {PropertyType::Integer, -85,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<int>(i.collisionLayer_));
+        }}},
+      {QStringLiteral("component.collision.collisionMask"),
+       {PropertyType::Integer, -84,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<int>(i.collisionMask_));
+        }}},
       {QStringLiteral("component.collision.mass"),
-       {PropertyType::Float, 0,
+       {PropertyType::Float, -100,
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(static_cast<double>(i.collisionMass_));
         }}},
       {QStringLiteral("component.collision.inertiaScale"),
-       {PropertyType::Float, 1,
+       {PropertyType::Float, -99,
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(static_cast<double>(i.collisionInertiaScale_));
         }}},
       {QStringLiteral("component.collision.friction"),
-       {PropertyType::Float, 2,
+       {PropertyType::Float, -98,
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(static_cast<double>(i.collisionFriction_));
         }}},
       {QStringLiteral("component.collision.fixedRotation"),
-       {PropertyType::Boolean, 3,
+       {PropertyType::Boolean, -97,
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(i.collisionFixedRotation_);
         }}},
@@ -813,6 +848,56 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
        {PropertyType::Boolean, -85,
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(i.jointComponentEnabled_);
+        }}},
+      {QStringLiteral("component.softBody.hairMode"),
+       {PropertyType::Boolean, -1,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.softBodyHairMode_);
+        }}},
+      {QStringLiteral("component.softBody.gridColumns"),
+       {PropertyType::Integer, 1,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.softBodyGridColumns_);
+        }}},
+      {QStringLiteral("component.softBody.gridRows"),
+       {PropertyType::Integer, 2,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.softBodyGridRows_);
+        }}},
+      {QStringLiteral("component.softBody.stretchStiffness"),
+       {PropertyType::Float, 3,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.softBodyGridStiffness_));
+        }}},
+      {QStringLiteral("component.softBody.pinTopRow"),
+       {PropertyType::Boolean, 6,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.softBodyPinTopRow_);
+        }}},
+      {QStringLiteral("component.softBody.shearStiffness"),
+       {PropertyType::Float, 4,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.softBodyGridShearStiffness_));
+        }}},
+      {QStringLiteral("component.softBody.bendStiffness"),
+       {PropertyType::Float, 5,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.softBodyGridBendStiffness_));
+        }}},
+      {QStringLiteral("component.softBody.tearingEnabled"),
+       {PropertyType::Boolean, 7,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.softBodyTearingEnabled_);
+        }}},
+      {QStringLiteral("component.softBody.maxStrain"),
+       {PropertyType::Float, 8,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.softBodyMaxStrain_));
+        }}},
+      {QStringLiteral("component.softBody.areaPreservationStiffness"),
+       {PropertyType::Float, 9,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(static_cast<double>(i.softBodyAreaPreservationStiffness_));
         }}},
       {QStringLiteral("component.rigidBody3D.enabled"),
        {PropertyType::Boolean, -84,
@@ -1754,9 +1839,121 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
   }
 
   // Physics properties
+  if (propertyPath == QStringLiteral("component.softBody.hairMode")) {
+    const bool enabled = value.toBool();
+    if (impl_->softBodyHairMode_ != enabled) {
+      impl_->softBodyHairMode_ = enabled;
+      if (hasSoftBodyPhysics()) {
+        enableSoftBodyPhysicsGrid(impl_->softBodyGridColumns_,
+                                  impl_->softBodyGridRows_,
+                                  impl_->softBodyGridStiffness_);
+      }
+      notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                          LayerDirtyReason::PropertyChanged);
+    }
+    syncRoutedPropertyCache(propertyPath);
+    return true;
+  }
+  if (propertyPath == QStringLiteral("component.softBody.gridColumns") ||
+      propertyPath == QStringLiteral("component.softBody.gridRows") ||
+      propertyPath == QStringLiteral("component.softBody.stretchStiffness") ||
+      propertyPath == QStringLiteral("component.softBody.shearStiffness") ||
+      propertyPath == QStringLiteral("component.softBody.bendStiffness") ||
+      propertyPath == QStringLiteral("component.softBody.pinTopRow") ||
+      propertyPath == QStringLiteral("component.softBody.tearingEnabled") ||
+      propertyPath == QStringLiteral("component.softBody.maxStrain") ||
+      propertyPath == QStringLiteral("component.softBody.areaPreservationStiffness")) {
+    const int previousColumns = impl_->softBodyGridColumns_;
+    const int previousRows = impl_->softBodyGridRows_;
+    const float previousStiffness = impl_->softBodyGridStiffness_;
+    const float previousShearStiffness = impl_->softBodyGridShearStiffness_;
+    const float previousBendStiffness = impl_->softBodyGridBendStiffness_;
+    const bool previousPinTopRow = impl_->softBodyPinTopRow_;
+    const bool previousTearingEnabled = impl_->softBodyTearingEnabled_;
+    const float previousMaxStrain = impl_->softBodyMaxStrain_;
+    const float previousAreaPreservationStiffness =
+        impl_->softBodyAreaPreservationStiffness_;
+    if (propertyPath == QStringLiteral("component.softBody.gridColumns")) {
+      bool ok = false;
+      const int requested = value.toInt(&ok);
+      if (!ok) return false;
+      impl_->softBodyGridColumns_ = std::clamp(requested, 2, 32);
+    } else if (propertyPath == QStringLiteral("component.softBody.gridRows")) {
+      bool ok = false;
+      const int requested = value.toInt(&ok);
+      if (!ok) return false;
+      impl_->softBodyGridRows_ = std::clamp(requested, 2, 32);
+    } else if (propertyPath ==
+               QStringLiteral("component.softBody.stretchStiffness")) {
+      impl_->softBodyGridStiffness_ = static_cast<float>(finiteClampedValue(
+          value.toDouble(), impl_->softBodyGridStiffness_, 0.0, 1.0));
+    } else if (propertyPath ==
+               QStringLiteral("component.softBody.shearStiffness")) {
+      impl_->softBodyGridShearStiffness_ = static_cast<float>(
+          finiteClampedValue(value.toDouble(),
+                             impl_->softBodyGridShearStiffness_, 0.0, 1.0));
+    } else if (propertyPath ==
+               QStringLiteral("component.softBody.bendStiffness")) {
+      impl_->softBodyGridBendStiffness_ = static_cast<float>(
+          finiteClampedValue(value.toDouble(),
+                             impl_->softBodyGridBendStiffness_, 0.0, 1.0));
+    } else if (propertyPath ==
+               QStringLiteral("component.softBody.tearingEnabled")) {
+      impl_->softBodyTearingEnabled_ = value.toBool();
+    } else if (propertyPath ==
+               QStringLiteral("component.softBody.maxStrain")) {
+      impl_->softBodyMaxStrain_ = static_cast<float>(finiteClampedValue(
+          value.toDouble(), impl_->softBodyMaxStrain_, 1.0, 10.0));
+    } else if (propertyPath == QStringLiteral(
+                   "component.softBody.areaPreservationStiffness")) {
+      impl_->softBodyAreaPreservationStiffness_ = static_cast<float>(
+          finiteClampedValue(value.toDouble(),
+                             impl_->softBodyAreaPreservationStiffness_, 0.0, 1.0));
+    } else {
+      impl_->softBodyPinTopRow_ = value.toBool();
+    }
+    if (previousColumns == impl_->softBodyGridColumns_ &&
+        previousRows == impl_->softBodyGridRows_ &&
+        previousStiffness == impl_->softBodyGridStiffness_ &&
+        previousShearStiffness == impl_->softBodyGridShearStiffness_ &&
+        previousBendStiffness == impl_->softBodyGridBendStiffness_ &&
+        previousPinTopRow == impl_->softBodyPinTopRow_ &&
+        previousTearingEnabled == impl_->softBodyTearingEnabled_ &&
+        previousMaxStrain == impl_->softBodyMaxStrain_ &&
+        previousAreaPreservationStiffness == impl_->softBodyAreaPreservationStiffness_) {
+      syncRoutedPropertyCache(propertyPath);
+      return true;
+    }
+    if (hasSoftBodyPhysics()) {
+      if (propertyPath ==
+              QStringLiteral("component.softBody.tearingEnabled") ||
+          propertyPath == QStringLiteral("component.softBody.maxStrain")) {
+        if (const auto solver = LayerPhysics::softBody(id())) {
+          solver->setTearingEnabled(!impl_->softBodyHairMode_ && impl_->softBodyTearingEnabled_);
+          solver->setMaxStrain(impl_->softBodyMaxStrain_);
+        }
+      } else if (propertyPath == QStringLiteral(
+                     "component.softBody.areaPreservationStiffness")) {
+        if (const auto solver = LayerPhysics::softBody(id())) {
+          solver->setPressureStiffness(
+              impl_->softBodyAreaPreservationStiffness_);
+        }
+      } else {
+        enableSoftBodyPhysicsGrid(impl_->softBodyGridColumns_,
+                                  impl_->softBodyGridRows_,
+                                  impl_->softBodyGridStiffness_);
+      }
+    }
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(propertyPath);
+    return true;
+  }
   if (propertyPath == QStringLiteral("physics.softBody.enabled")) {
     if (value.toBool()) {
-      enableSoftBodyPhysicsGrid();
+      enableSoftBodyPhysicsGrid(impl_->softBodyGridColumns_,
+                                impl_->softBodyGridRows_,
+                                impl_->softBodyGridStiffness_);
     } else {
       disableSoftBodyPhysics();
     }
@@ -1825,18 +2022,21 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     impl_->physicsComponent_.settings().stiffness = finiteClampedValue(
         value.toDouble(), impl_->physicsComponent_.settings().stiffness, 0.0,
         1000.0);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.damping")) {
     impl_->physicsComponent_.settings().damping = finiteClampedValue(
         value.toDouble(), impl_->physicsComponent_.settings().damping, 0.0,
         100.0);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.followThroughGain")) {
     impl_->physicsComponent_.settings().followThroughGain = finiteClampedValue(
         value.toDouble(), impl_->physicsComponent_.settings().followThroughGain,
         0.0, 2.0);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.gravityY")) {
@@ -1851,6 +2051,7 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
           id(), 0.0f, settings.gravityY * settings.gravityScale,
           settings.linearDamping);
     }
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.fallProfile")) {
@@ -1900,6 +2101,7 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
                             PropertyType::Float,
                             QVariant(static_cast<double>(settings.angularDamping)),
                             -94);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.linearDamping")) {
@@ -1917,6 +2119,7 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     }
     persistentLayerProperty(QStringLiteral("physics.fallProfile"),
                             PropertyType::Integer, QVariant(0), -96);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.angularDamping")) {
@@ -1927,6 +2130,7 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     applyRigidBodyPhysicsSettings();
     persistentLayerProperty(QStringLiteral("physics.fallProfile"),
                             PropertyType::Integer, QVariant(0), -96);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.gravityScale")) {
@@ -1944,11 +2148,11 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     }
     persistentLayerProperty(QStringLiteral("physics.fallProfile"),
                             PropertyType::Integer, QVariant(0), -96);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.wind.enabled")) {
     impl_->physicsComponent_.settings().windEnabled = value.toBool();
-    impl_->lastRigidWindForceFrame_ = std::numeric_limits<int64_t>::min();
     const auto& settings = impl_->physicsComponent_.settings();
     LayerPhysics::setSoftBodyWind(
         id(), settings.windX, settings.windY,
@@ -1956,6 +2160,7 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     LayerPhysics::setCloth3DWind(
         id(), settings.windX, settings.windY, 0.0f,
         settings.windEnabled ? settings.windStrength : 0.0f);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.wind.x")) {
@@ -1968,6 +2173,7 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     LayerPhysics::setCloth3DWind(
         id(), settings.windX, settings.windY, 0.0f,
         settings.windEnabled ? settings.windStrength : 0.0f);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.wind.y")) {
@@ -1980,6 +2186,7 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     LayerPhysics::setCloth3DWind(
         id(), settings.windX, settings.windY, 0.0f,
         settings.windEnabled ? settings.windStrength : 0.0f);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.wind.strength")) {
@@ -1992,11 +2199,30 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     LayerPhysics::setCloth3DWind(
         id(), settings.windX, settings.windY, 0.0f,
         settings.windEnabled ? settings.windStrength : 0.0f);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.wind.torque")) {
     impl_->physicsComponent_.settings().windTorque = finiteClampedValue(
         value.toDouble(), impl_->physicsComponent_.settings().windTorque, -100.0, 100.0);
+    syncRoutedPropertyCache(propertyPath);
+    return true;
+  }
+  if (propertyPath == QStringLiteral("physics.impulse.x") ||
+      propertyPath == QStringLiteral("physics.impulse.y")) {
+    bool validRequested = false;
+    const double requested = value.toDouble(&validRequested);
+    if (!validRequested || !std::isfinite(requested)) return false;
+    const float impulse = static_cast<float>(
+        std::clamp(requested, -100000.0, 100000.0));
+    float& authored = propertyPath == QStringLiteral("physics.impulse.x")
+        ? impl_->rigidBody2DImpulseX_
+        : impl_->rigidBody2DImpulseY_;
+    if (authored == impulse) return true;
+    authored = impulse;
+    syncRoutedPropertyCache(propertyPath);
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.restitution")) {
@@ -2009,6 +2235,7 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     if (hasRigidBodyPhysics()) {
       syncRigidBodyPhysicsToBounds();
     }
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.initialVelocityY")) {
@@ -2034,12 +2261,14 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     impl_->physicsComponent_.settings().wiggleFreq = finiteClampedValue(
         value.toDouble(), impl_->physicsComponent_.settings().wiggleFreq, 0.0,
         60.0);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("physics.wiggleAmp")) {
     impl_->physicsComponent_.settings().wiggleAmp = finiteClampedValue(
         value.toDouble(), impl_->physicsComponent_.settings().wiggleAmp, 0.0,
         10000.0);
+    syncRoutedPropertyCache(propertyPath);
     return true;
   }
   if (propertyPath == QStringLiteral("motion.enabled")) {

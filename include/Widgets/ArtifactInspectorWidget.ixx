@@ -1,7 +1,9 @@
 module;
+#include <functional>
 #include <utility>
 #include <QFocusEvent>
 #include <QKeyEvent>
+#include <QString>
 
 #include <Audio/AudioDllImport.hpp>
 
@@ -34,6 +36,8 @@ export namespace Artifact {
   QSize sizeHint() const override;
 
   void clear();
+  void setColliderEditRequestHandler(
+      std::function<void(const QString&, const QString&)> handler);
  //signals:
  
   public /*slots*/:

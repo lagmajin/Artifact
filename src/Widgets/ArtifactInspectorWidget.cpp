@@ -1385,6 +1385,9 @@ public:
   QWidget *componentBody = nullptr;
   QLabel *componentTargetLabel = nullptr;
   InspectorActionButton *componentBodyOwner = nullptr;
+  InspectorActionButton *editColliderButton = nullptr;
+  std::function<void(const QString&, const QString&)>
+      colliderEditRequestHandler;
   void positionComponentBody(const QString& activeName);
   QLabel *componentsSummaryLabel = nullptr;
   QLabel *activeComponentLabel = nullptr;
@@ -2382,6 +2385,29 @@ void ArtifactInspectorWidget::Impl::updateComponentControls(
 
   if (componentsGroup) {
     componentsGroup->setEnabled(canEditComponents);
+  }
+  if (editColliderButton) {
+    int colliderShape = 0;
+    bool hasColliderShape = false;
+    if (layer && state.collisionEnabled && !layer->is3D()) {
+      const auto shapeProperty = layer->getProperty(
+          QStringLiteral("component.collision.shape"));
+      if (shapeProperty) {
+        colliderShape = shapeProperty->getValue().toInt(&hasColliderShape);
+      }
+    }
+    const bool canShowColliderEditor =
+        layer && state.collisionEnabled && !layer->is3D() &&
+        layer->isVisible() && !layer->isLocked() &&
+        !layer->isSelectionLocked() && hasColliderShape &&
+        (colliderShape == 1 || colliderShape == 2);
+    editColliderButton->setVisible(canShowColliderEditor);
+    editColliderButton->setEnabled(
+        canShowColliderEditor && static_cast<bool>(colliderEditRequestHandler));
+    editColliderButton->setToolTip(
+        colliderEditRequestHandler
+            ? QStringLiteral("Edit this Box or Circle collider in the Composition Viewport.")
+            : QStringLiteral("The Composition Viewport is unavailable."));
   }
   if (componentTargetLabel) {
     componentTargetLabel->setText(hasLayer ? layer->layerName()
@@ -5531,6 +5557,18 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
       InspectorChromeLabelRole::Summary, impl_->componentsGroup);
   impl_->componentsSummaryLabel->setWordWrap(true);
   applyInspectorLabelPalette(impl_->componentsSummaryLabel, true);
+  impl_->editColliderButton = new InspectorActionButton(
+      QStringLiteral("Edit Collider in Viewport"));
+  impl_->editColliderButton->setObjectName(
+      QStringLiteral("inspectorEditColliderInViewportButton"));
+  impl_->editColliderButton->setOwnerDrawn(true);
+  impl_->editColliderButton->setMinimumHeight(32);
+  impl_->editColliderButton->setSizePolicy(
+      QSizePolicy::Expanding, QSizePolicy::Preferred);
+  impl_->editColliderButton->setToolTip(
+      QStringLiteral("Edit this Box or Circle collider in the Composition Viewport."));
+  impl_->editColliderButton->setVisible(false);
+  applyInspectorButton(impl_->editColliderButton, false);
 
   impl_->physicsComponentButton = new InspectorActionButton("Physics");
   impl_->rigidBody3DComponentButton = new InspectorActionButton("Rigid Body 3D");
@@ -5745,6 +5783,7 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
   componentsStack->appendWidget(impl_->componentTargetLabel);
   componentsStack->appendWidget(impl_->addComponentButton);
   componentsStack->appendWidget(impl_->componentsSummaryLabel);
+  componentsStack->appendWidget(impl_->editColliderButton);
 
   impl_->componentBody = createInspectorCanvasSurface(componentsStack);
   impl_->componentBody->setObjectName(
@@ -6104,6 +6143,18 @@ ArtifactInspectorWidget::ArtifactInspectorWidget(QWidget *parent /*= nullptr*/)
   });
   impl_->rigidBody3DComponentButton->setAction([selectComponent]() {
     selectComponent(QStringLiteral("Rigid Body 3D"));
+  });
+  impl_->editColliderButton->setAction([this]() {
+    if (!impl_->editColliderButton ||
+        !impl_->editColliderButton->isEnabled() ||
+        !impl_->colliderEditRequestHandler ||
+        impl_->currentCompositionId_.isNil() ||
+        impl_->currentLayerId_.isNil()) {
+      return;
+    }
+    impl_->colliderEditRequestHandler(
+        impl_->currentCompositionId_.toString(),
+        impl_->currentLayerId_.toString());
   });
   impl_->physicsComponentButton->setComponentToggle([toggleComponent]() {
     toggleComponent(QStringLiteral("physics.enabled"), QStringLiteral("Physics"));
@@ -8082,6 +8133,13 @@ ArtifactInspectorWidget::~ArtifactInspectorWidget() { delete impl_; }
 QSize ArtifactInspectorWidget::sizeHint() const { return QSize(300, 600); }
 
 void ArtifactInspectorWidget::clear() { update(); }
+
+void ArtifactInspectorWidget::setColliderEditRequestHandler(
+    std::function<void(const QString&, const QString&)> handler) {
+  if (!impl_) return;
+  impl_->colliderEditRequestHandler = std::move(handler);
+  impl_->scheduleRefresh(Impl::LayerInfoDirty);
+}
 
 void ArtifactInspectorWidget::contextMenuEvent(QContextMenuEvent *event) {
   if (!impl_ || !event)

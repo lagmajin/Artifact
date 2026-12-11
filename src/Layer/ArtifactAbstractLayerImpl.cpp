@@ -164,7 +164,20 @@ public:
     PhysicsLayerComponent physicsComponent_;
     float clonePhysicsInitialVelocityY_ = 0.0f;
     int clonePhysicsMaxBounces_ = 4;
+    float rigidBody2DImpulseX_ = 0.0f;
+    float rigidBody2DImpulseY_ = 0.0f;
     bool softBodyPhysicsEnabled_ = false;
+    bool softBodyHairMode_ = false;
+    QRectF softBodyHairBounds_;
+    int softBodyGridColumns_ = 6;
+    int softBodyGridRows_ = 6;
+    float softBodyGridStiffness_ = 1.0f;
+    float softBodyGridShearStiffness_ = 0.5f;
+    float softBodyGridBendStiffness_ = 0.3f;
+    bool softBodyPinTopRow_ = false;
+    bool softBodyTearingEnabled_ = false;
+    float softBodyMaxStrain_ = 2.0f;
+    float softBodyAreaPreservationStiffness_ = 0.0f;
     bool cloth3DPhysicsEnabled_ = false;
     bool materialPhysicsEnabled_ = false;
     int materialPhysicsPreset_ = 0;
@@ -213,6 +226,7 @@ public:
     float fragmentClonerOutputTimeOffsetFrames_ = 0.0f;
     FractureState fractureState_;
     FractureResult prefractureResult_;
+    QPointF fractureImpactPoint_;
     mutable int64_t fractureMotionLastFrame_ = std::numeric_limits<int64_t>::min();
     mutable DynamicsChannel1D motionX_;
     mutable DynamicsChannel1D motionY_;
@@ -226,6 +240,10 @@ public:
     bool collisionComponentEnabled_ = false;
     QColor collisionDisplayColor_ = QColor(61, 211, 192, 220);
     int collisionBodyType_ = 0; // 0=Dynamic, 1=Static, 2=Kinematic
+    bool collisionWithOtherLayers_ = true;
+    bool collisionSelfEnabled_ = true;
+    std::uint8_t collisionLayer_ = 0;
+    std::uint16_t collisionMask_ = 0xFFFF;
     bool collisionOwnsPhysicsEnable_ = false;
     int collisionShape_ = 0;
     float collisionMass_ = 1.0f;
@@ -363,8 +381,6 @@ public:
     mutable int64_t componentParticlesLastFrame_ =
         std::numeric_limits<int64_t>::min();
     mutable int64_t lastCollisionImpactFrame_ =
-        std::numeric_limits<int64_t>::min();
-    mutable int64_t lastRigidWindForceFrame_ =
         std::numeric_limits<int64_t>::min();
     LayerRigidBodyContactState rigidBodyContactState_;
     QSet<QString> activeRigidBodyContactKeys_;

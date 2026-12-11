@@ -645,6 +645,21 @@ void CompositionRenderController::handleMousePress(QMouseEvent *event) {
 
                            : ArtifactAbstractLayerPtr{};
 
+  // Collider Edit is an explicit modal owner of left-button presses. Handle
+  // it before playback, masks, tools, shape handles, and transform gizmos.
+  if (event->button() == Qt::LeftButton && impl_->colliderEditMode_) {
+    if (!canEditCollider()) {
+      setColliderEditMode(false);
+    } else {
+      const auto physicalPoint = screenPhysicalPoint(viewportPos);
+      if (beginColliderEditDrag(physicalPoint)) {
+        notifyViewportInteractionActivity();
+      }
+      event->accept();
+      return;
+    }
+  }
+
   // Playback-only physics manipulation. It intentionally precedes the
   // transform gizmo so a selected Dynamic body is never turned into an
   // authored transform drag while its simulation is running.

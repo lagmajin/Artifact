@@ -102,6 +102,10 @@ module;
 
 #include <cmath>
 
+#include <charconv>
+
+#include <system_error>
+
 #include <cstddef>
 
 #include <cstdint>
@@ -176,6 +180,7 @@ import Core.Diagnostics.Trace;
 import Artifact.Composition.Abstract;
 
 import Artifact.Layer.Abstract;
+import Physics.Collider2DEdit;
 import Artifact.Layer.Particle;
 import Artifact.Layer.MpmSand2D;
 import Artifact.Layer.EnvironmentMap;
@@ -925,6 +930,291 @@ void CompositionRenderController::endJointAnchorDrag() {
 
 bool CompositionRenderController::isEditingJointAnchor() const {
   return impl_ && impl_->jointAnchorDragMode_ != 0;
+}
+
+namespace {
+
+bool colliderLayerCanEdit(const ArtifactAbstractLayerPtr &layer) {
+  if (!layer || !layer->isVisible() || layer->is3D() || layer->isLocked() ||
+      layer->isSelectionLocked()) {
+    return false;
+  }
+  const auto state = layer->collision2DEditState();
+  return state.enabled && state.supportsDirectSizeEditing() &&
+      state.hasFiniteGeometry();
+}
+
+bool colliderLocalPointAt(ArtifactIRenderer *renderer,
+                          const ArtifactAbstractLayerPtr &layer,
+                          const QPointF &viewportPos, QPointF &localPoint,
+                          double &hitTolerance) {
+  if (!renderer || !layer) return false;
+  const auto canvas = renderer->viewportToCanvas(
+      {static_cast<float>(viewportPos.x()),
+       static_cast<float>(viewportPos.y())});
+  const QPointF canvasPoint(canvas.x, canvas.y);
+  bool invertible = false;
+  const QTransform inverse = layer->getGlobalTransform().inverted(&invertible);
+  if (!invertible) return false;
+  localPoint = inverse.map(canvasPoint);
+  const double canvasTolerance =
+      10.0 / std::max(0.001f, renderer->getZoom());
+  const QPointF localX = inverse.map(canvasPoint + QPointF(canvasTolerance, 0.0));
+  const QPointF localY = inverse.map(canvasPoint + QPointF(0.0, canvasTolerance));
+  const double ux = localX.x() - localPoint.x();
+  const double uy = localX.y() - localPoint.y();
+  const double vx = localY.x() - localPoint.x();
+  const double vy = localY.y() - localPoint.y();
+  const double trace = ux * ux + uy * uy + vx * vx + vy * vy;
+  const double determinant = ux * vy - uy * vx;
+  const double discriminant = std::max(
+      0.0, trace * trace - 4.0 * determinant * determinant);
+  hitTolerance = std::sqrt(0.5 * (trace + std::sqrt(discriminant)));
+  return std::isfinite(localPoint.x()) && std::isfinite(localPoint.y()) &&
+      std::isfinite(hitTolerance) && hitTolerance >= 0.0;
+}
+
+bool sameColliderEditState(const ArtifactCore::Collider2DEditState &a,
+                           const ArtifactCore::Collider2DEditState &b) {
+  constexpr double epsilon = 0.000001;
+  const auto near = [epsilon](double x, double y) {
+    return std::isfinite(x) && std::isfinite(y) &&
+        std::abs(x - y) <= epsilon;
+  };
+  return a.enabled == b.enabled && a.shape == b.shape &&
+      near(a.width, b.width) && near(a.height, b.height) &&
+      near(a.radius, b.radius) && near(a.offset.x(), b.offset.x()) &&
+      near(a.offset.y(), b.offset.y());
+}
+
+bool updateColliderEditReadout(
+    QString &readout, const ArtifactCore::Collider2DEditState &state) {
+  std::array<char, 96> buffer{};
+  std::size_t length = 0;
+  const auto append = [&](const char *text, std::size_t count) {
+    if (length + count > buffer.size()) return false;
+    std::copy_n(text, count, buffer.data() + length);
+    length += count;
+    return true;
+  };
+  const auto appendNumber = [&](double value) {
+    if (length >= buffer.size()) return false;
+    const auto result = std::to_chars(
+        buffer.data() + length, buffer.data() + buffer.size(), value,
+        std::chars_format::fixed, 1);
+    if (result.ec != std::errc{}) return false;
+    length = static_cast<std::size_t>(result.ptr - buffer.data());
+    return true;
+  };
+
+  bool formatted = false;
+  if (state.shape == ArtifactCore::Collider2DShape::Box) {
+    formatted = append("W ", 2) && appendNumber(state.width) &&
+        append("  H ", 4) && appendNumber(state.height);
+  } else if (state.shape == ArtifactCore::Collider2DShape::Circle) {
+    formatted = append("R ", 2) && appendNumber(state.radius);
+  }
+  formatted = formatted && append("  Offset X ", 11) &&
+      appendNumber(state.offset.x()) && append("  Y ", 4) &&
+      appendNumber(state.offset.y());
+  if (!formatted || readout.capacity() < static_cast<int>(length)) {
+    return false;
+  }
+
+  if (readout.size() == static_cast<int>(length)) {
+    bool unchanged = true;
+    for (std::size_t index = 0; index < length; ++index) {
+      if (readout.at(static_cast<int>(index)) !=
+          QChar::fromLatin1(buffer[index])) {
+        unchanged = false;
+        break;
+      }
+    }
+    if (unchanged) return true;
+  }
+  // Overlay DTO copies share this QString only during synchronous drawing.
+  // If a caller ever updates while another copy is alive, leave the cached
+  // text untouched instead of triggering a copy-on-write allocation.
+  if (!readout.isDetached()) return false;
+  readout.resize(static_cast<int>(length));
+  auto *destination = readout.data();
+  for (std::size_t index = 0; index < length; ++index) {
+    destination[static_cast<int>(index)] = QChar::fromLatin1(buffer[index]);
+  }
+  return true;
+}
+
+} // namespace
+
+bool CompositionRenderController::canEditCollider() const {
+  if (!impl_ || impl_->selectedLayerId_.isNil()) return false;
+  const auto composition = impl_->previewPipeline_.composition();
+  const auto layer = composition
+      ? composition->layerById(impl_->selectedLayerId_)
+      : ArtifactAbstractLayerPtr{};
+  return colliderLayerCanEdit(layer);
+}
+
+bool CompositionRenderController::isColliderEditMode() const {
+  return impl_ && impl_->colliderEditMode_;
+}
+
+bool CompositionRenderController::setColliderEditMode(bool enabled) {
+  if (!impl_) return false;
+  if (enabled && !canEditCollider()) return false;
+  if (impl_->colliderEditMode_ == enabled) return true;
+  impl_->colliderEditMode_ = enabled;
+  impl_->colliderEditDragHandle_ = 0;
+  impl_->hoveredColliderEditHandle_ = 0;
+  impl_->colliderEditDragLayer_.reset();
+  if (!enabled) {
+    impl_->colliderEditBefore_ = {};
+    impl_->colliderEditPreview_ = {};
+    impl_->colliderEditReadout_.clear();
+  } else {
+    impl_->colliderEditReadout_.reserve(96);
+    const auto composition = impl_->previewPipeline_.composition();
+    const auto layer = composition
+        ? composition->layerById(impl_->selectedLayerId_)
+        : ArtifactAbstractLayerPtr{};
+    if (layer) {
+      updateColliderEditReadout(impl_->colliderEditReadout_,
+                                layer->collision2DEditState());
+    }
+  }
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+  return true;
+}
+
+bool CompositionRenderController::beginColliderEditDrag(
+    ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPoint) {
+  if (!impl_ || !impl_->renderer_ || !impl_->colliderEditMode_) return false;
+  if (!canEditCollider()) {
+    setColliderEditMode(false);
+    return false;
+  }
+  const auto composition = impl_->previewPipeline_.composition();
+  auto layer = composition
+      ? composition->layerById(impl_->selectedLayerId_)
+      : ArtifactAbstractLayerPtr{};
+  if (!colliderLayerCanEdit(layer)) return false;
+  const QPointF viewportPos = qPointFromScreenPhysicalPoint(viewportPoint);
+  QPointF localPoint;
+  double hitTolerance = 0.0;
+  if (!colliderLocalPointAt(impl_->renderer_.get(), layer, viewportPos,
+                            localPoint, hitTolerance)) {
+    return false;
+  }
+  const auto state = layer->collision2DEditState();
+  const auto handle = state.hitTestHandle(localPoint, hitTolerance);
+  if (handle == ArtifactCore::Collider2DEditHandle::None) return false;
+  impl_->colliderEditDragHandle_ = static_cast<int>(handle);
+  impl_->hoveredColliderEditHandle_ = static_cast<int>(handle);
+  impl_->colliderEditDragLayer_ = layer;
+  impl_->colliderEditBefore_ = state;
+  impl_->colliderEditPreview_ = state;
+  impl_->colliderEditDragStartLocal_ = localPoint;
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+  return true;
+}
+
+void CompositionRenderController::updateColliderEditDrag(
+    ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPoint) {
+  if (!impl_ || !impl_->renderer_ || impl_->colliderEditDragHandle_ == 0) {
+    return;
+  }
+  auto layer = impl_->colliderEditDragLayer_.lock();
+  if (!colliderLayerCanEdit(layer) ||
+      layer->id() != impl_->selectedLayerId_) {
+    setColliderEditMode(false);
+    return;
+  }
+  QPointF localPoint;
+  double unusedTolerance = 0.0;
+  const QPointF viewportPos = qPointFromScreenPhysicalPoint(viewportPoint);
+  if (!colliderLocalPointAt(impl_->renderer_.get(), layer, viewportPos,
+                            localPoint, unusedTolerance)) {
+    return;
+  }
+  auto preview = impl_->colliderEditBefore_;
+  const QPointF delta = localPoint - impl_->colliderEditDragStartLocal_;
+  if (!preview.applyDrag(
+          static_cast<ArtifactCore::Collider2DEditHandle>(
+              impl_->colliderEditDragHandle_), delta)) {
+    return;
+  }
+  impl_->colliderEditPreview_ = preview;
+  updateColliderEditReadout(impl_->colliderEditReadout_, preview);
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+}
+
+void CompositionRenderController::updateColliderEditHover(
+    ArtifactCore::Coordinates::ScreenPhysicalPoint2 viewportPoint) {
+  if (!impl_ || !impl_->renderer_ || !impl_->colliderEditMode_ ||
+      impl_->colliderEditDragHandle_ != 0) {
+    return;
+  }
+  const auto composition = impl_->previewPipeline_.composition();
+  auto layer = composition
+      ? composition->layerById(impl_->selectedLayerId_)
+      : ArtifactAbstractLayerPtr{};
+  int hovered = 0;
+  if (colliderLayerCanEdit(layer)) {
+    QPointF localPoint;
+    double hitTolerance = 0.0;
+    const QPointF viewportPos = qPointFromScreenPhysicalPoint(viewportPoint);
+    if (colliderLocalPointAt(impl_->renderer_.get(), layer, viewportPos,
+                             localPoint, hitTolerance)) {
+      hovered = static_cast<int>(layer->collision2DEditState().hitTestHandle(
+          localPoint, hitTolerance));
+    }
+  }
+  if (hovered == impl_->hoveredColliderEditHandle_) return;
+  impl_->hoveredColliderEditHandle_ = hovered;
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+}
+
+void CompositionRenderController::endColliderEditDrag() {
+  if (!impl_ || impl_->colliderEditDragHandle_ == 0) return;
+  auto layer = impl_->colliderEditDragLayer_.lock();
+  const auto before = impl_->colliderEditBefore_;
+  const auto after = impl_->colliderEditPreview_;
+  impl_->colliderEditDragHandle_ = 0;
+  impl_->colliderEditDragLayer_.reset();
+  impl_->colliderEditBefore_ = {};
+  impl_->colliderEditPreview_ = {};
+  impl_->hoveredColliderEditHandle_ = 0;
+  bool authoringStateUnchanged = false;
+  if (colliderLayerCanEdit(layer)) {
+    const auto current = layer->collision2DEditState();
+    authoringStateUnchanged = sameColliderEditState(current, before) &&
+        current.sourceBounds == before.sourceBounds;
+  }
+  if (authoringStateUnchanged && !sameColliderEditState(before, after) &&
+      layer->setCollision2DEditState(after)) {
+    auto *manager = UndoManager::instance();
+    const bool pushed = manager && manager->push(
+        std::make_unique<Collider2DEditUndoCommand>(layer, before, after));
+    if (!pushed) {
+      layer->setCollision2DEditState(before);
+    } else {
+      impl_->publishLayerModified(layer, true);
+    }
+  }
+  if (colliderLayerCanEdit(layer)) {
+    updateColliderEditReadout(impl_->colliderEditReadout_,
+                              layer->collision2DEditState());
+  }
+  impl_->invalidateOverlayComposite();
+  markRenderDirty();
+}
+
+bool CompositionRenderController::isEditingCollider() const {
+  return impl_ && impl_->colliderEditDragHandle_ != 0;
 }
 
 bool CompositionRenderController::beginShapePolygonDrag(

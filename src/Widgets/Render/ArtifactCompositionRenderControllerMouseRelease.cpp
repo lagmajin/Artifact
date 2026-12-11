@@ -1020,6 +1020,10 @@ void CompositionRenderController::handleMouseRelease() {
     markRenderDirty();
   }
 
+  if (impl_->colliderEditDragHandle_ != 0) {
+    endColliderEditDrag();
+    return;
+  }
   if (impl_->isDraggingShapePathVertex_) {
     endShapePathVertexDrag();
     return;

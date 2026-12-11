@@ -22,6 +22,7 @@ import Artifact.Layer.Shape;
 import Event.Bus;
 import Memory.SharedPtr;
 import Math.Vec;
+import Physics.Collider2DEdit;
 import Time.Rational;
 import Undo.UndoManager;
 
@@ -296,6 +297,77 @@ private:
   QPointF beforeTarget_;
   QPointF afterOwner_;
   QPointF afterTarget_;
+  bool lastOperationSucceeded_ = true;
+  bool firstRedo_ = true;
+};
+
+class Collider2DEditUndoCommand final : public UndoCommand {
+public:
+  Collider2DEditUndoCommand(
+      ArtifactAbstractLayerPtr layer,
+      ArtifactCore::Collider2DEditState before,
+      ArtifactCore::Collider2DEditState after)
+      : layer_(layer), before_(std::move(before)), after_(std::move(after)) {}
+
+  void undo() override {
+    lastOperationSucceeded_ = apply(after_, before_, false);
+  }
+  void redo() override {
+    const bool allowPreApplied = firstRedo_;
+    firstRedo_ = false;
+    lastOperationSucceeded_ = apply(before_, after_, allowPreApplied);
+  }
+  bool lastOperationSucceeded() const override {
+    return lastOperationSucceeded_;
+  }
+  QString label() const override {
+    return QStringLiteral("Adjust 2D Collider");
+  }
+
+private:
+  static bool sameValues(const ArtifactCore::Collider2DEditState &a,
+                         const ArtifactCore::Collider2DEditState &b) {
+    constexpr double epsilon = 0.000001;
+    const auto near = [epsilon](double x, double y) {
+      return std::isfinite(x) && std::isfinite(y) &&
+          std::abs(x - y) <= epsilon;
+    };
+    return a.enabled == b.enabled && a.shape == b.shape &&
+        near(a.width, b.width) && near(a.height, b.height) &&
+        near(a.radius, b.radius) && near(a.offset.x(), b.offset.x()) &&
+        near(a.offset.y(), b.offset.y());
+  }
+
+  bool apply(const ArtifactCore::Collider2DEditState &expected,
+             const ArtifactCore::Collider2DEditState &target,
+             bool allowPreApplied) {
+    auto layer = layer_.lock();
+    if (!layer) return false;
+    const auto current = layer->collision2DEditState();
+    if (allowPreApplied && sameValues(current, target)) return true;
+    if (!sameValues(current, expected) ||
+        !layer->setCollision2DEditState(target)) {
+      return false;
+    }
+    if (!sameValues(layer->collision2DEditState(), target)) {
+      layer->setCollision2DEditState(expected);
+      return false;
+    }
+    layer->setDirty(LayerDirtyFlag::Property);
+    layer->changed();
+    if (auto *comp = static_cast<ArtifactAbstractComposition *>(
+            layer->composition())) {
+      ArtifactCore::globalEventBus().publish<LayerChangedEvent>(
+          LayerChangedEvent{comp->id().toString(), layer->id().toString(),
+                            LayerChangedEvent::ChangeType::Modified});
+    }
+    if (auto *manager = UndoManager::instance()) manager->notifyAnythingChanged();
+    return true;
+  }
+
+  ArtifactAbstractLayerWeak layer_;
+  ArtifactCore::Collider2DEditState before_;
+  ArtifactCore::Collider2DEditState after_;
   bool lastOperationSucceeded_ = true;
   bool firstRedo_ = true;
 };

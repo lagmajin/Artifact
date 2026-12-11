@@ -31,6 +31,7 @@ module;
 module Artifact.Widgets.CompositionRenderOverlay;
 
 import Color.Float;
+import Physics.Collider2DEdit;
 import Settings.Accessibility;
 import Artifact.Layer.Camera;
 import Math.Vec;
@@ -1369,6 +1370,138 @@ void drawJointAnchorOverlay(ArtifactIRenderer *renderer,
   if (showTarget) {
     drawHandle(targetCanvas, 2);
   }
+}
+
+void drawColliderEditOverlay(ArtifactIRenderer *renderer,
+                             const ArtifactAbstractLayerPtr &layer,
+                             const ColliderEditOverlayState &state)
+{
+  if (!renderer || !layer || layer->is3D() || layer->isLocked() ||
+      layer->isSelectionLocked() || (state.shape != 1 && state.shape != 2)) {
+    return;
+  }
+  ArtifactCore::Collider2DEditState geometry;
+  geometry.enabled = true;
+  geometry.shape = ArtifactCore::collider2DShapeFromPersistedValue(state.shape);
+  geometry.sourceBounds = state.sourceBounds;
+  geometry.offset = state.offset;
+  geometry.width = state.width;
+  geometry.height = state.height;
+  geometry.radius = state.radius;
+  if (!geometry.hasFiniteGeometry()) return;
+
+  const QTransform global = layer->getGlobalTransform();
+  bool transformInvertible = false;
+  global.inverted(&transformInvertible);
+  if (!transformInvertible) return;
+  const float zoom = std::max(0.001f, renderer->getZoom());
+  const auto fitsRenderer = [](const QPointF &point) {
+    return ArtifactCore::Collider2DEditState::fitsRendererFloat(point.x()) &&
+        ArtifactCore::Collider2DEditState::fitsRendererFloat(point.y());
+  };
+  const auto drawRect = [&](const QRectF &localBounds,
+                            const FloatColor &color, float width) {
+    const std::array<QPointF, 4> corners{
+        global.map(localBounds.topLeft()),
+        global.map(localBounds.topRight()),
+        global.map(localBounds.bottomRight()),
+        global.map(localBounds.bottomLeft())};
+    if (!std::all_of(corners.begin(), corners.end(), fitsRenderer)) return;
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+      const QPointF &a = corners[i];
+      const QPointF &b = corners[(i + 1) % corners.size()];
+      renderer->drawThickLineLocal(
+          {static_cast<float>(a.x()), static_cast<float>(a.y())},
+          {static_cast<float>(b.x()), static_cast<float>(b.y())}, width, color);
+    }
+  };
+  drawRect(state.sourceBounds, FloatColor{0.78f, 0.84f, 0.90f, 0.35f},
+           1.0f / zoom);
+
+  const FloatColor outline{0.12f, 0.88f, 0.92f, 0.92f};
+  const FloatColor shadow{0.0f, 0.0f, 0.0f, 0.58f};
+  if (geometry.shape == ArtifactCore::Collider2DShape::Box) {
+    drawRect(geometry.resolvedBoxBounds(), shadow, 4.5f / zoom);
+    drawRect(geometry.resolvedBoxBounds(), outline, 2.2f / zoom);
+  } else {
+    constexpr int segmentCount = 32;
+    constexpr double fullTurn = 6.28318530717958647692;
+    const QPointF center = geometry.resolvedCenter();
+    const double radius = geometry.resolvedRadius();
+    for (int i = 0; i < segmentCount; ++i) {
+      const double a0 = fullTurn * static_cast<double>(i) / segmentCount;
+      const double a1 = fullTurn * static_cast<double>(i + 1) / segmentCount;
+      const QPointF p0 = global.map(
+          center + QPointF(std::cos(a0) * radius, std::sin(a0) * radius));
+      const QPointF p1 = global.map(
+          center + QPointF(std::cos(a1) * radius, std::sin(a1) * radius));
+      if (!fitsRenderer(p0) || !fitsRenderer(p1)) continue;
+      renderer->drawThickLineLocal(
+          {static_cast<float>(p0.x()), static_cast<float>(p0.y())},
+          {static_cast<float>(p1.x()), static_cast<float>(p1.y())},
+          4.5f / zoom, shadow);
+      renderer->drawThickLineLocal(
+          {static_cast<float>(p0.x()), static_cast<float>(p0.y())},
+          {static_cast<float>(p1.x()), static_cast<float>(p1.y())},
+          2.2f / zoom, outline);
+    }
+  }
+
+  constexpr std::array<ArtifactCore::Collider2DEditHandle, 9> boxHandles{
+      ArtifactCore::Collider2DEditHandle::Offset,
+      ArtifactCore::Collider2DEditHandle::BoxLeft,
+      ArtifactCore::Collider2DEditHandle::BoxTop,
+      ArtifactCore::Collider2DEditHandle::BoxRight,
+      ArtifactCore::Collider2DEditHandle::BoxBottom,
+      ArtifactCore::Collider2DEditHandle::BoxTopLeft,
+      ArtifactCore::Collider2DEditHandle::BoxTopRight,
+      ArtifactCore::Collider2DEditHandle::BoxBottomRight,
+      ArtifactCore::Collider2DEditHandle::BoxBottomLeft};
+  constexpr std::array<ArtifactCore::Collider2DEditHandle, 2> circleHandles{
+      ArtifactCore::Collider2DEditHandle::Offset,
+      ArtifactCore::Collider2DEditHandle::CircleRadius};
+  const auto drawHandle = [&](ArtifactCore::Collider2DEditHandle handle) {
+    QPointF localPosition;
+    if (!geometry.tryHandlePosition(handle, localPosition)) return;
+    const QPointF canvas = global.map(localPosition);
+    if (!fitsRenderer(canvas)) return;
+    const int handleValue = static_cast<int>(handle);
+    const bool active = state.draggingHandle == handleValue;
+    const bool hovered = !active && state.hoveredHandle == handleValue;
+    const float radius = std::max(4.0f, 6.5f / zoom) *
+        (active ? 1.25f : 1.0f);
+    const FloatColor fill = active   ? FloatColor{1.0f, 0.35f, 0.18f, 1.0f}
+                            : hovered ? FloatColor{1.0f, 0.66f, 0.12f, 1.0f}
+                                      : FloatColor{0.03f, 0.72f, 0.78f, 1.0f};
+    renderer->drawCircle(static_cast<float>(canvas.x()),
+                         static_cast<float>(canvas.y()), radius, fill, 1.0f,
+                         true);
+    renderer->drawCircle(static_cast<float>(canvas.x()),
+                         static_cast<float>(canvas.y()), radius,
+                         FloatColor{1.0f, 1.0f, 1.0f, 0.88f}, 1.0f, false);
+  };
+  if (geometry.shape == ArtifactCore::Collider2DShape::Box) {
+    for (const auto handle : boxHandles) drawHandle(handle);
+  } else {
+    for (const auto handle : circleHandles) drawHandle(handle);
+  }
+
+  if (!state.readout.isEmpty()) {
+    static const QFont readoutFont = [] {
+      QFont font = QApplication::font();
+      font.setPointSize(9);
+      font.setWeight(QFont::DemiBold);
+      return font;
+    }();
+    // The controller formats this bounded ASCII string on mode entry and
+    // when a preview value changes; the overlay only reuses the cached value.
+    renderer->drawText(
+        QRectF(20.0, 46.0, 420.0, 24.0), state.readout, readoutFont,
+        FloatColor{0.85f, 0.98f, 1.0f, 1.0f},
+        Qt::AlignLeft | Qt::AlignVCenter, 1.0f,
+        FloatColor{0.01f, 0.03f, 0.05f, 1.0f}, 1.25f);
+  }
+
 }
 
 // F1 (Phase D-1): vertex/tangent/segment emphasis for the selected shape

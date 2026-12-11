@@ -1,5 +1,6 @@
 module;
 #include <QColor>
+#include <QAction>
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -15,6 +16,8 @@ module;
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
+#include <QMenu>
+#include <QPoint>
 #include <QPolygonF>
 #include <QPushButton>
 #include <QJsonArray>
@@ -66,6 +69,104 @@ protected:
 
 private:
   Callback callback_;
+};
+
+class CollisionMaskPropertyEditor final : public ArtifactAbstractPropertyEditor {
+public:
+  explicit CollisionMaskPropertyEditor(
+      const ArtifactCore::AbstractProperty& property,
+      ArtifactEnumPropertyEditor::OptionList categoryOptions,
+      QWidget* parent = nullptr)
+      : ArtifactAbstractPropertyEditor(parent),
+        mask_(std::clamp(property.getValue().toInt(), 0, 65535)),
+        categoryOptions_(std::move(categoryOptions)) {
+    auto* layout = new QHBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    button_ = new GradientActionButton(QString(), this);
+    button_->setObjectName(QStringLiteral("propertyCollisionMaskEditor"));
+    button_->setAccessibleName(QStringLiteral("Collision categories"));
+    applyPropertyButtonPalette(button_, true);
+    layout->addWidget(button_, 1);
+    button_->setCallback([this]() { showCategoryMenu(); });
+    updateButton();
+  }
+
+  QVariant value() const override { return mask_; }
+
+  void setValueFromVariant(const QVariant& value) override {
+    mask_ = std::clamp(value.toInt(), 0, 65535);
+    updateButton();
+  }
+
+private:
+  void showCategoryMenu() {
+    QMenu menu(button_);
+    QAction* selectAll = menu.addAction(QStringLiteral("Select all"));
+    selectAll->setData(-2);
+    QAction* clearAll = menu.addAction(QStringLiteral("Clear all"));
+    clearAll->setData(-1);
+    menu.addSeparator();
+    for (int category = 0; category < 16; ++category) {
+      QAction* action = menu.addAction(
+          categoryLabel(category));
+      action->setCheckable(true);
+      action->setChecked((mask_ & (1 << category)) != 0);
+      action->setData(category);
+    }
+    QAction* selected = menu.exec(
+        button_->mapToGlobal(QPoint(0, button_->height())));
+    if (!selected) return;
+    const int category = selected->data().toInt();
+    int nextMask = mask_;
+    if (category == -2) {
+      nextMask = 65535;
+    } else if (category == -1) {
+      nextMask = 0;
+    } else {
+      if (category < 0 || category >= 16) return;
+      const int bit = 1 << category;
+      nextMask = selected->isChecked()
+          ? (mask_ | bit)
+          : (mask_ & ~bit);
+    }
+    if (nextMask == mask_) return;
+    mask_ = nextMask;
+    updateButton();
+    commitValue(mask_);
+  }
+
+  void updateButton() {
+    int count = 0;
+    QStringList selected;
+    for (int category = 0; category < 16; ++category) {
+      if ((mask_ & (1 << category)) == 0) continue;
+      ++count;
+      selected.append(categoryLabel(category));
+    }
+    if (count == 0) {
+      button_->setText(QStringLiteral("None"));
+    } else if (count == 16) {
+      button_->setText(QStringLiteral("All categories"));
+    } else {
+      button_->setText(QStringLiteral("%1 categories").arg(count));
+    }
+    const QString summary = selected.isEmpty()
+        ? QStringLiteral("No collision categories selected")
+        : selected.join(QStringLiteral(", "));
+    button_->setToolTip(summary);
+    button_->setAccessibleDescription(summary);
+  }
+
+  QString categoryLabel(const int category) const {
+    for (const auto& option : categoryOptions_) {
+      if (option.first == category) return option.second;
+    }
+    return QStringLiteral("Category %1").arg(category);
+  }
+
+  int mask_ = 65535;
+  ArtifactEnumPropertyEditor::OptionList categoryOptions_;
+  GradientActionButton* button_ = nullptr;
 };
 
 struct GradientStopValue {
@@ -874,6 +975,11 @@ ArtifactAbstractPropertyEditor *
 createPropertyEditorWidget(const ArtifactCore::AbstractProperty &property,
                            QWidget *parent) {
   const QString propertyName = property.getName();
+  if (propertyName == QStringLiteral("component.collision.collisionMask")) {
+    if (const auto categories = detail::enumOptionsForProperty(property)) {
+      return new CollisionMaskPropertyEditor(property, *categories, parent);
+    }
+  }
   if (propertyName == QStringLiteral("shape.fillGradientStops") ||
       (propertyName.startsWith(QStringLiteral("shape.content.")) &&
        propertyName.endsWith(QStringLiteral(".fillGradientStops")))) {

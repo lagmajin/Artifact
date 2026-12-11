@@ -2,6 +2,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -9,6 +10,7 @@
 #include <QMap>
 #include <QStringList>
 #include <QDebug>
+#include <QThread>
 #include <iostream>
 #include <vector>
 #include <string>
@@ -745,7 +747,26 @@ namespace Artifact
       qWarning() << "[Importer] Failed to deserialize composition:" << idStr;
       continue;
     }
-    projectPtr->addImportedComposition(compPtr, compName);
+    // Async project loading deserializes QObject-backed composition state on a
+    // worker thread. Move the completed model to the application thread before
+    // it is installed in the editor; PlaybackService queues frame changes to
+    // the composition's affinity thread, which must remain alive and serviced.
+    if (auto* application = QCoreApplication::instance()) {
+      QThread* const applicationThread = application->thread();
+      if (QThread::currentThread() != applicationThread) {
+        for (const auto& layer : compPtr->allLayer()) {
+          if (layer && layer->thread() == QThread::currentThread()) {
+            layer->moveToThread(applicationThread);
+          }
+        }
+        if (compPtr->thread() == QThread::currentThread()) {
+          compPtr->moveToThread(applicationThread);
+        }
+      }
+    }
+    // The importer is also run on a worker thread. Defer UI-facing events until
+    // ProjectManager installs the finished project on the application thread.
+    projectPtr->addImportedComposition(compPtr, compName, false);
     result.compositionsLoaded++;
     result.layersLoaded += compPtr->allLayer().size();
     qDebug() << "[Importer] Loaded composition:" << compName

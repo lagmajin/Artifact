@@ -314,6 +314,14 @@ void ArtifactAbstractLayerImpl::syncBuiltinComponentDescriptors() {
       makeCollisionComponentDescriptor(collisionComponentEnabled_);
   collision.settings[QStringLiteral("shape")] = collisionShape_;
   collision.settings[QStringLiteral("bodyType")] = collisionBodyType_;
+  collision.settings[QStringLiteral("collideWithOthers")] =
+      collisionWithOtherLayers_;
+  collision.settings[QStringLiteral("selfCollision")] =
+      collisionSelfEnabled_;
+  collision.settings[QStringLiteral("collisionLayer")] =
+      static_cast<int>(collisionLayer_);
+  collision.settings[QStringLiteral("collisionMask")] =
+      static_cast<int>(collisionMask_);
   collision.settings[QStringLiteral("mass")] =
       static_cast<double>(collisionMass_);
   collision.settings[QStringLiteral("friction")] =
@@ -580,6 +588,27 @@ void ArtifactAbstractLayerImpl::syncBuiltinBoolsFromHost() {
   layoutComponentEnabled_ = boolFromHost(QStringLiteral("artifact.component.layout"));
   crowdComponentEnabled_ = boolFromHost(QStringLiteral("artifact.component.crowd"));
   collisionComponentEnabled_ = boolFromHost(QStringLiteral("artifact.component.collision"));
+  if (auto* collision = componentHost_.findByType(
+          QStringLiteral("artifact.component.collision"))) {
+    if (collision->settings.contains(QStringLiteral("collideWithOthers"))) {
+      collisionWithOtherLayers_ = collision->settings
+          .value(QStringLiteral("collideWithOthers")).toBool();
+    }
+    if (collision->settings.contains(QStringLiteral("selfCollision"))) {
+      collisionSelfEnabled_ = collision->settings
+          .value(QStringLiteral("selfCollision")).toBool();
+    }
+    if (collision->settings.contains(QStringLiteral("collisionLayer"))) {
+      collisionLayer_ = static_cast<std::uint8_t>(std::clamp(
+          collision->settings.value(QStringLiteral("collisionLayer")).toInt(),
+          0, 15));
+    }
+    if (collision->settings.contains(QStringLiteral("collisionMask"))) {
+      collisionMask_ = static_cast<std::uint16_t>(std::clamp(
+          collision->settings.value(QStringLiteral("collisionMask")).toInt(),
+          0, 65535));
+    }
+  }
   particleEmitterComponentEnabled_ = boolFromHost(QStringLiteral("artifact.component.particle-emitter"));
   fluidComponentEnabled_ = boolFromHost(QStringLiteral("artifact.component.fluid"));
   pyroComponentEnabled_ = boolFromHost(QStringLiteral("artifact.component.pyro"));
@@ -1684,6 +1713,11 @@ void ArtifactAbstractLayer::enableSoftBodyPhysicsGrid(int columns, int rows, flo
   impl_->softBodyPhysicsEnabled_ = true;
   impl_->physicsComponent_.authoring().solverKind =
       PhysicsSolverKind::SoftBody2D;
+  impl_->softBodyGridColumns_ = std::clamp(columns, 2, 32);
+  impl_->softBodyGridRows_ = std::clamp(rows, 2, 32);
+  impl_->softBodyGridStiffness_ = std::isfinite(stiffness)
+      ? std::clamp(stiffness, 0.0f, 1.0f)
+      : impl_->softBodyGridStiffness_;
   const QRectF bounds = localBounds();
   if (!bounds.isValid() || bounds.width() <= 0.0 || bounds.height() <= 0.0) {
     enableSoftBodyPhysics();
@@ -1694,17 +1728,37 @@ void ArtifactAbstractLayer::enableSoftBodyPhysicsGrid(int columns, int rows, flo
   // as a collider would expel every particle on the first solve, so leave
   // collision sources to explicitly registered external colliders.
   LayerPhysics::clearSoftBodyColliders(id());
-  LayerPhysics::createSoftBodyGrid(
-      id(),
-      static_cast<float>(bounds.left()),
-      static_cast<float>(bounds.top()),
-      static_cast<float>(bounds.width()),
-      static_cast<float>(bounds.height()),
-      columns,
-      rows,
-      1.0f,
-      stiffness,
-      false);
+  if (impl_->softBodyHairMode_) {
+    LayerPhysics::removeSoftBody(id());
+    auto solver = LayerPhysics::ensureSoftBody(id());
+    impl_->softBodyHairBounds_ = bounds;
+    solver->buildHair(static_cast<float>(bounds.left()),
+                      static_cast<float>(bounds.top()),
+                      static_cast<float>(bounds.width()),
+                      static_cast<float>(bounds.height()),
+                      impl_->softBodyGridColumns_, impl_->softBodyGridRows_,
+                      impl_->softBodyGridStiffness_, impl_->softBodyGridBendStiffness_);
+  } else {
+    LayerPhysics::createSoftBodyGrid(
+        id(),
+        static_cast<float>(bounds.left()),
+        static_cast<float>(bounds.top()),
+        static_cast<float>(bounds.width()),
+        static_cast<float>(bounds.height()),
+        impl_->softBodyGridColumns_,
+        impl_->softBodyGridRows_,
+        1.0f,
+        impl_->softBodyGridStiffness_,
+        impl_->softBodyPinTopRow_,
+        impl_->softBodyGridShearStiffness_,
+        impl_->softBodyGridBendStiffness_);
+  }
+  if (const auto solver = LayerPhysics::softBody(id())) {
+    solver->setTearingEnabled(!impl_->softBodyHairMode_ && impl_->softBodyTearingEnabled_);
+    solver->setMaxStrain(impl_->softBodyMaxStrain_);
+    solver->setPressureStiffness(
+        impl_->softBodyAreaPreservationStiffness_);
+  }
   const auto& settings = impl_->physicsComponent_.settings();
   LayerPhysics::configureSoftBody(
       id(), 0.0f, settings.gravityY * settings.gravityScale,
@@ -1930,6 +1984,15 @@ void ArtifactAbstractLayer::disableMaterialPhysics() {
 }
 
 void ArtifactAbstractLayer::syncSoftBodyPhysicsColliderToBounds() {
+  if (impl_->softBodyHairMode_) {
+    const QRectF bounds = localBounds();
+    if (bounds.isValid() && bounds != impl_->softBodyHairBounds_) {
+      enableSoftBodyPhysicsGrid(impl_->softBodyGridColumns_,
+                                impl_->softBodyGridRows_,
+                                impl_->softBodyGridStiffness_);
+    }
+    return;
+  }
   const auto solver = LayerPhysics::ensureSoftBody(id());
 
   const QRectF bounds = layerCollisionLocalBounds(this);
@@ -2000,7 +2063,6 @@ void ArtifactAbstractLayer::syncRigidBodyPhysicsToBounds() {
   impl_->rigidBodyRestTransform_ = rest;
   impl_->rigidBodyRestCenter_ = center;
   impl_->rigidBodyRestAngle_ = angle;
-  impl_->lastRigidWindForceFrame_ = std::numeric_limits<int64_t>::min();
   const int shape = std::clamp(impl_->collisionShape_, 0, 3);
   const float restitution = std::clamp(
       impl_->physicsComponent_.settings().restitution, 0.0f, 1.0f);
@@ -2124,17 +2186,15 @@ void ArtifactAbstractLayer::syncKinematicRigidBodyToAuthoredTransform() {
   const float angle = static_cast<float>(std::atan2(authored.m12(), authored.m11()));
   if (!std::isfinite(static_cast<float>(center.x())) ||
       !std::isfinite(static_cast<float>(center.y())) || !std::isfinite(angle)) return;
-  for (const auto& body : world->getBodies()) {
-    if (!body || body->cloneIndex != -1 || body->ownerLayerId != id()) continue;
-    body->setTransform(QVector2D(center), angle);
-    body->setLinearVelocity({0.0f, 0.0f});
-    body->setAngularVelocity(0.0f);
-    body->setAwake(true);
-    impl_->rigidBodyRestTransform_ = authored;
-    impl_->rigidBodyRestCenter_ = center;
-    impl_->rigidBodyRestAngle_ = angle;
-    return;
-  }
+  const auto body = world->findLayerBody(id(), -1);
+  if (!body) return;
+  body->setTransform(QVector2D(center), angle);
+  body->setLinearVelocity({0.0f, 0.0f});
+  body->setAngularVelocity(0.0f);
+  body->setAwake(true);
+  impl_->rigidBodyRestTransform_ = authored;
+  impl_->rigidBodyRestCenter_ = center;
+  impl_->rigidBodyRestAngle_ = angle;
 }
 
 bool ArtifactAbstractLayer::beginRigidBodyMouseDrag(
@@ -2145,17 +2205,16 @@ bool ArtifactAbstractLayer::beginRigidBodyMouseDrag(
       !std::isfinite(canvasPosition.y())) return false;
   const auto world = LayerPhysics::compositionRigidWorld(composition->id());
   if (!world) return false;
-  for (const auto& body : world->getBodies()) {
-    if (!body || body->cloneIndex != -1 || body->ownerLayerId != id() ||
-        body->type() != ArtifactCore::RigidBody2D::Type::Dynamic) continue;
-    const float mass = body->mass();
-    const float maxForce = std::clamp(mass * 5000.0f, 10000.0f, 1.0e9f);
-    return world->startMouseDrag(id(), body,
-        QVector2D(static_cast<float>(canvasPosition.x()),
-                  static_cast<float>(canvasPosition.y())),
-        8.0f, 0.7f, maxForce);
+  const auto body = world->findLayerBody(id(), -1);
+  if (!body || body->type() != ArtifactCore::RigidBody2D::Type::Dynamic) {
+    return false;
   }
-  return false;
+  const float mass = body->mass();
+  const float maxForce = std::clamp(mass * 5000.0f, 10000.0f, 1.0e9f);
+  return world->startMouseDrag(id(), body,
+      QVector2D(static_cast<float>(canvasPosition.x()),
+                static_cast<float>(canvasPosition.y())),
+      8.0f, 0.7f, maxForce);
 }
 
 bool ArtifactAbstractLayer::updateRigidBodyMouseDrag(
@@ -2192,6 +2251,8 @@ void ArtifactAbstractLayer::beginRigidBodyContactStep() {
   impl_->rigidBodyContactState_.endCount = 0;
   impl_->rigidBodyContactState_.hitCount = 0;
   impl_->rigidBodyContactState_.maxImpactSpeed = 0.0f;
+  impl_->rigidBodyContactState_.maxImpactPoint = {};
+  impl_->rigidBodyContactState_.maxImpactNormal = {};
 }
 
 void ArtifactAbstractLayer::recordRigidBodyContact(
@@ -2214,8 +2275,12 @@ void ArtifactAbstractLayer::recordRigidBodyContact(
     ++state.hitCount;
     state.lastPoint = point;
     state.lastNormal = normal;
-    state.maxImpactSpeed = std::max(state.maxImpactSpeed,
-        std::max(0.0f, approachSpeed));
+    if (std::isfinite(approachSpeed) &&
+        approachSpeed >= state.maxImpactSpeed) {
+      state.maxImpactSpeed = std::max(0.0f, approachSpeed);
+      state.maxImpactPoint = point;
+      state.maxImpactNormal = normal;
+    }
     break;
   }
   state.activeContactCount = impl_->activeRigidBodyContactKeys_.size();
@@ -2245,6 +2310,12 @@ void ArtifactAbstractLayer::applyRigidBodyPhysicsSettings() {
   }
 
   const auto& settings = impl_->physicsComponent_.settings();
+  const std::uint64_t collisionCategory =
+      std::uint64_t{1} << std::clamp(
+          static_cast<int>(impl_->collisionLayer_), 0, 15);
+  const std::uint64_t collisionMask = impl_->collisionWithOtherLayers_
+      ? static_cast<std::uint64_t>(impl_->collisionMask_)
+      : 0U;
   for (const auto& body : world->getBodies()) {
     if (!body || body->ownerLayerId != id()) {
       continue;
@@ -2252,6 +2323,7 @@ void ArtifactAbstractLayer::applyRigidBodyPhysicsSettings() {
     body->setLinearDamping(std::max(0.0f, settings.linearDamping));
     body->setAngularDamping(std::max(0.0f, settings.angularDamping));
     body->setGravityScale(std::clamp(settings.gravityScale, -10.0f, 10.0f));
+    body->setCollisionFilter(collisionCategory, collisionMask);
   }
 }
 
@@ -2332,6 +2404,14 @@ QVariant ArtifactAbstractLayer::componentPropertyValue(
     return impl_->collisionComponentEnabled_;
   if (propertyPath == QStringLiteral("component.collision.bodyType"))
     return impl_->collisionBodyType_;
+  if (propertyPath == QStringLiteral("component.collision.collideWithOthers"))
+    return impl_->collisionWithOtherLayers_;
+  if (propertyPath == QStringLiteral("component.collision.selfCollision"))
+    return impl_->collisionSelfEnabled_;
+  if (propertyPath == QStringLiteral("component.collision.collisionLayer"))
+    return static_cast<int>(impl_->collisionLayer_);
+  if (propertyPath == QStringLiteral("component.collision.collisionMask"))
+    return static_cast<int>(impl_->collisionMask_);
   if (propertyPath == QStringLiteral("component.collision.shape"))
     return impl_->collisionShape_;
   if (propertyPath == QStringLiteral("component.collision.mass"))
@@ -3919,7 +3999,14 @@ void ArtifactAbstractLayer::setAuthoritativeComponentEvaluationState(
     // Particle spawn is consumed from the explicit Emit-phase queue below.
     // Suppress the legacy coupled emission inside applyFractureImpact().
     impl_->particleEmitterComponentEnabled_ = false;
-    applyFractureImpact(impact);
+    bool invertible = false;
+    const QTransform worldToLocal = getGlobalTransform().inverted(&invertible);
+    const QPointF worldImpactPoint(fractureEvent.position.x(),
+                                   fractureEvent.position.y());
+    const QPointF localImpactPoint = invertible
+        ? worldToLocal.map(worldImpactPoint)
+        : localBounds().center();
+    applyFractureImpact(impact, localImpactPoint);
     impl_->particleEmitterComponentEnabled_ = emitterEnabled;
     impl_->fractureShardCount_ = originalShardCount;
   }
@@ -4031,6 +4118,7 @@ LayerComponentRuntimeSnapshot
 ArtifactAbstractLayer::captureComponentRuntimeSnapshot() const {
   auto snapshot = makeShared<LayerComponentRuntimeSnapshotData>();
   snapshot->fractureState = impl_->fractureState_;
+  snapshot->fractureImpactPoint = impl_->fractureImpactPoint_;
   snapshot->componentParticles = impl_->componentParticles_;
   snapshot->fractureMotionLastFrame = impl_->fractureMotionLastFrame_;
   snapshot->componentParticlesLastFrame = impl_->componentParticlesLastFrame_;
@@ -4055,6 +4143,17 @@ bool ArtifactAbstractLayer::restoreComponentRuntimeSnapshot(
     return false;
   }
   impl_->fractureState_ = data->fractureState;
+  impl_->fractureImpactPoint_ = data->fractureImpactPoint;
+  if (impl_->fractureState_.shards.empty() ||
+      (impl_->prefractureResult_.valid &&
+       (impl_->prefractureResult_.shards.size() !=
+            impl_->fractureState_.shards.size() ||
+        std::hypot(impl_->prefractureResult_.impactPoint.x() -
+                       impl_->fractureImpactPoint_.x(),
+                   impl_->prefractureResult_.impactPoint.y() -
+                       impl_->fractureImpactPoint_.y()) > 0.01f))) {
+    impl_->prefractureResult_ = FractureResult{};
+  }
   impl_->componentParticles_ = data->componentParticles;
   impl_->fractureMotionLastFrame_ = data->fractureMotionLastFrame;
   impl_->componentParticlesLastFrame_ = data->componentParticlesLastFrame;

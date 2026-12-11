@@ -74,6 +74,8 @@ import Utils.Path;
 
 import Icon.SvgToIcon;
 import Frame.Range;
+import Frame.Rate;
+import Frame.Position;
 import Playback.State;
 import Event.Bus;
 import Artifact.Event.Playback.Types;

@@ -143,10 +143,11 @@ SharedPtr<SoftBodySolver> ensureSoftBody(const LayerID& layerId) {
 
 SharedPtr<SoftBodySolver> createSoftBodyGrid(
     const LayerID& layerId, float left, float top, float width, float height,
-    int columns, int rows, float pointMass, float stiffness, bool pinTopRow) {
+    int columns, int rows, float pointMass, float stiffness, bool pinTopRow,
+    float shearStiffness, float bendStiffness) {
   return PhysicsSystem::instance().createSoftBodyGrid(
       layerId, left, top, width, height, columns, rows, pointMass, stiffness,
-      pinTopRow);
+      pinTopRow, shearStiffness, bendStiffness);
 }
 
 void removeSoftBody(const LayerID& layerId) {

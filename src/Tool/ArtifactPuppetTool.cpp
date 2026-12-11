@@ -25,6 +25,10 @@ module;
 #include <opencv2/opencv.hpp>
 #include <wobjectimpl.h>
 
+namespace Diligent {
+struct ITextureView;
+}
+
 module Artifact.Tool.PuppetTool;
 
 import Utils.Id;
@@ -41,6 +45,9 @@ import Artifact.Widgets.CompositionRenderOverlay;
 import Event.Bus;
 import ArtifactCore.ImageProcessing.OpenCV.PuppetEngine;
 import Memory.SharedPtr;
+import Frame.Position;
+import Math.Interpolation.Types;
+import Time.Rational;
 
 namespace Artifact {
 

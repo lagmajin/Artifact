@@ -209,6 +209,36 @@ float compositionFieldContentWeight(const Artifact::ArtifactShapeLayer* layer) {
  return layer->compositionFieldInfluenceAtCanvasPoint(canvasPoint);
 }
 
+void drawHairStrands(Artifact::ArtifactShapeLayer* layer,
+                     Artifact::ArtifactIRenderer* renderer,
+                     const ArtifactCore::SoftBodySolver& solver,
+                     const QMatrix4x4& transform,
+                     void* deformerContext,
+                     Artifact::ShapeDeformerPointMapper pointMapper,
+                     float strokeWidth,
+                     const ArtifactCore::FloatColor& color) {
+ const auto& points = solver.getPoints();
+ const auto hairPointsPerStrand = static_cast<std::size_t>(solver.hairPointsPerStrand());
+ for (std::size_t index = 1; index < points.size(); ++index) {
+  const auto segment = index % hairPointsPerStrand;
+  if (segment == 0) {
+   continue;
+  }
+  const auto& from = points[index - 1];
+  const auto& to = points[index];
+  const QPointF start = mapDeformerPoint(transform, QPointF(from.x, from.y),
+                                          deformerContext, pointMapper, layer);
+  const QPointF end = mapDeformerPoint(transform, QPointF(to.x, to.y),
+                                        deformerContext, pointMapper, layer);
+  const float taper = 1.0f - 0.8f * static_cast<float>(segment) /
+                                   static_cast<float>(hairPointsPerStrand - 1);
+  renderer->drawThickLineLocal(
+      {static_cast<float>(start.x()), static_cast<float>(start.y())},
+      {static_cast<float>(end.x()), static_cast<float>(end.y())},
+      strokeWidth * taper, color);
+ }
+}
+
 bool drawSoftBodyGrid(Artifact::ArtifactShapeLayer* layer,
                       Artifact::ArtifactIRenderer* renderer,
                       const QMatrix4x4& transform,
@@ -5618,6 +5648,29 @@ void ArtifactShapeLayer::draw(ArtifactIRenderer* renderer,
   const QMatrix4x4 baseTransform = getGlobalTransform4x4();
  const float contentFieldWeight = compositionFieldContentWeight(this);
   auto* impl = impl_;
+  if (hasSoftBodyPhysics()) {
+   const auto solver = ArtifactCore::PhysicsSystem::instance().getSoftBody(id());
+   if (solver && solver->hairPointsPerStrand() > 0) {
+    if (impl->strokeEnabled_ || impl->fillEnabled_) {
+     const auto* colorManager = ArtifactOCIOManager::instance();
+     const auto color = colorManager->resolveGeneratedColorForRender(
+         impl->strokeEnabled_ ? impl->strokeColor_ : impl->fillColor_);
+     for (const auto& lensPass : twoPointFiveDRenderPasses(baseTransform)) {
+      drawWithClonerEffect(
+          this, lensPass.transform,
+          [&](const QMatrix4x4& transform, float weight) {
+           const float alpha = color.a() * opacity() * weight *
+                               contentFieldWeight * lensPass.opacity;
+           drawHairStrands(this, renderer, *solver, transform,
+                           activeDeformerContext, pointMapper,
+                           std::max(1.0f, impl->strokeWidth_),
+                           FloatColor(color.r(), color.g(), color.b(), alpha));
+          });
+     }
+    }
+    return;
+   }
+  }
   // Gap 1: multi-content GPU rendering. Each visible content paints with its
   // own fill/stroke after merge resolution. Physics grids stay legacy-only.
   if (!impl->shapeContents_.empty()) {

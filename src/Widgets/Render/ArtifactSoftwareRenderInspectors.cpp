@@ -61,6 +61,9 @@ import Artifact.Event.Layer.Change.Types;
 import Artifact.Event.Project.State.Types;
 import Artifact.Event.Project.Composition.Types;
 import Memory.SharedPtr;
+import Color.Float;
+import Artifact.Layer.InitParams;
+import Utils.Id;
 
 namespace Artifact {
 

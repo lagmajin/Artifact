@@ -172,8 +172,11 @@ import Graphics.RenderGraph;
 import Core.Diagnostics.Trace;
 
 import Artifact.Composition.Abstract;
+import Physics.System;
+import Physics2D;
 
 import Artifact.Layer.Abstract;
+import Physics.Collider2DEdit;
 import Artifact.Layer.Particle;
 import Artifact.Layer.MpmSand2D;
 import Artifact.Layer.EnvironmentMap;
@@ -358,6 +361,7 @@ import Artifact.Widgets.CompositionLayerUndoCommands;
 import Artifact.Widgets.CompositionEditUndoCommands;
 import Artifact.Widgets.CompositionGizmoUndoCommands;
 import Artifact.Widgets.LayerEditor.Geometry;
+import Artifact.Widgets.LayerEditor.ShapeOverlay;
 
 
 
@@ -366,6 +370,59 @@ namespace Artifact {
 using namespace CompositionRenderControllerDetail;
 
 namespace CompositionRenderControllerDetail {
+
+static bool drawRigidPolygonColliderOverlay(
+    ArtifactIRenderer* renderer,
+    const ArtifactAbstractLayerPtr& layer,
+    const ArtifactCore::SharedPtr<ArtifactCore::RigidBody2D>& body) {
+  if (!renderer || !layer || !body) return false;
+  const auto enabled = layer->getProperty(
+      QStringLiteral("component.collision.enabled"));
+  if (!enabled || !enabled->getValue().toBool()) return false;
+  const int vertexCount = body->polygonColliderVertexCount();
+  if (vertexCount < 3 || vertexCount >
+          ArtifactCore::RigidBody2D::MaximumPolygonColliderVertices) {
+    return false;
+  }
+
+  const auto colorProperty = layer->getProperty(
+      QStringLiteral("component.collision.displayColor"));
+  const QColor qColor = colorProperty
+      ? colorProperty->getValue().value<QColor>()
+      : QColor(61, 211, 192, 220);
+  if (!qColor.isValid()) return false;
+
+  const QVector2D position = body->position();
+  const float angle = body->angle();
+  if (!std::isfinite(position.x()) || !std::isfinite(position.y()) ||
+      !std::isfinite(angle)) {
+    return false;
+  }
+  const float cosine = std::cos(angle);
+  const float sine = std::sin(angle);
+  const FloatColor color{qColor.redF(), qColor.greenF(), qColor.blueF(),
+                         qColor.alphaF()};
+  const FloatColor shadow{0.0f, 0.0f, 0.0f, 0.55f};
+  constexpr float thickness = 2.5f;
+  for (int index = 0; index < vertexCount; ++index) {
+    const QVector2D local = body->polygonColliderVertexAt(index);
+    const QVector2D next = body->polygonColliderVertexAt(
+        (index + 1) % vertexCount);
+    if (!std::isfinite(local.x()) || !std::isfinite(local.y()) ||
+        !std::isfinite(next.x()) || !std::isfinite(next.y())) {
+      return false;
+    }
+    const Detail::float2 start{
+        position.x() + local.x() * cosine - local.y() * sine,
+        position.y() + local.x() * sine + local.y() * cosine};
+    const Detail::float2 end{
+        position.x() + next.x() * cosine - next.y() * sine,
+        position.y() + next.x() * sine + next.y() * cosine};
+    renderer->drawThickLineLocal(start, end, thickness + 3.0f, shadow);
+    renderer->drawThickLineLocal(start, end, thickness, color);
+  }
+  return true;
+}
 
 static QString colorHexLabel(const QColor& color) {
   return color.name(QColor::HexRgb).toUpper();
@@ -1275,6 +1332,11 @@ void CompositionRenderController::Impl::drawViewportOverlayPass(
 
                                           : ArtifactAbstractLayerPtr{};
 
+  const auto physicsWorld = comp
+      ? ArtifactCore::PhysicsSystem::instance().getCompositionRigidWorld(
+            comp->id())
+      : ArtifactCore::SharedPtr<ArtifactCore::Physics2D>{};
+
   if (showGizmoOverlay_ && renderer_) {
     const QMatrix4x4 view = viewportOrientationMatricesValid_
         ? viewportOrientationViewForOverlay_
@@ -1296,9 +1358,10 @@ void CompositionRenderController::Impl::drawViewportOverlayPass(
     renderer_->reset3DCameraMatrices();
   }
 
-  // P1-4 / S3: Bounding Box shading mode draws the existing 3D bounds
-  // overlay for every visible 3D layer. Viewport-only presentation: layer
-  // render modes, serialization and Render Queue output stay untouched.
+  // P1-4 / S3: Bounding Box shading mode draws existing 3D bounds for visible
+  // 3D layers and collision outlines for visible non-selected 2D layers.
+  // Viewport-only presentation: layer render modes, serialization and Render
+  // Queue output stay untouched.
   if (viewportShadingMode_ == CompositionViewportShadingMode::BoundingBox &&
       renderer_) {
     const QMatrix4x4 boundsView = viewportOrientationMatricesValid_
@@ -1321,6 +1384,38 @@ void CompositionRenderController::Impl::drawViewportOverlayPass(
       }
       ::Artifact::draw3DSelectionBoundsOverlay(
           renderer_.get(), layer, &boundsView, &boundsProjection);
+    }
+    for (const auto& layer : layers) {
+      if (!layer || layer->is3D() || !isLayerEffectivelyVisible(layer) ||
+          !layer->isActiveAt(currentFrame) ||
+          layer->id() == selectedLayerId_ ||
+          !passesLayerRenderFilter(layerRenderFilter_, selectedIds,
+                                   selectedLayerId_, layer)) {
+        continue;
+      }
+      if (!passesLayerCategoryMask(viewportLayerCategoryMask_, layer,
+                                   classifyLayerCategory(layer))) {
+        continue;
+      }
+      const auto collisionEnabled = layer->getProperty(
+          QStringLiteral("component.collision.enabled"));
+      if (!collisionEnabled || !collisionEnabled->getValue().toBool()) {
+        continue;
+      }
+      const auto shapeProperty = layer->getProperty(
+          QStringLiteral("component.collision.shape"));
+      if (shapeProperty && shapeProperty->getValue().toInt() == 3) {
+        const auto body = physicsWorld
+            ? physicsWorld->findLayerBody(layer->id(), -1)
+            : ArtifactCore::SharedPtr<ArtifactCore::RigidBody2D>{};
+        drawRigidPolygonColliderOverlay(renderer_.get(), layer, body);
+        continue;
+      }
+      const QTransform colliderTransform = layer->hasRigidBodyPhysics()
+          ? layer->getGlobalTransform()
+          : layer->getGlobalTransformAt(currentFrame.framePosition());
+      ::Artifact::drawLayerEditorColliderOverlay(
+          renderer_.get(), layer, colliderTransform);
     }
   }
   if (showAudioWaveformOverlay_ || showAudioSpectrumOverlay_) {
@@ -1614,6 +1709,30 @@ void CompositionRenderController::Impl::drawViewportOverlayPass(
 
   if (selectedLayer) {
 
+    // Show the authored 2D collider in the Composition viewport while the
+    // layer is selected. Use the live body pose while physics is active; the
+    // frame-evaluated authored pose remains appropriate before simulation.
+    if (!selectedLayer->is3D()) {
+      const auto shapeProperty = selectedLayer->getProperty(
+          QStringLiteral("component.collision.shape"));
+      const bool polygon = shapeProperty &&
+          shapeProperty->getValue().toInt() == 3;
+      const auto body = polygon && physicsWorld
+          ? physicsWorld->findLayerBody(selectedLayer->id(), -1)
+          : ArtifactCore::SharedPtr<ArtifactCore::RigidBody2D>{};
+      if (polygon && body) {
+        drawRigidPolygonColliderOverlay(renderer_.get(), selectedLayer, body);
+      } else {
+        const QTransform colliderTransform =
+            selectedLayer->hasRigidBodyPhysics()
+                ? selectedLayer->getGlobalTransform()
+                : selectedLayer->getGlobalTransformAt(
+                      currentFrame.framePosition());
+        ::Artifact::drawLayerEditorColliderOverlay(
+            renderer_.get(), selectedLayer, colliderTransform);
+      }
+    }
+
     if (auto *selectedModel = dynamic_cast<Artifact3DLayer *>(selectedLayer.get());
         selectedModel) {
       const QMatrix4x4 selectionView = viewportOrientationMatricesValid_
@@ -1679,6 +1798,32 @@ void CompositionRenderController::Impl::drawViewportOverlayPass(
         ::Artifact::drawJointAnchorOverlay(
             renderer_.get(), selectedLayer, selectedLayer->jointTargetLayer(),
             jointState);
+      }
+
+      if (colliderEditMode_ && !selectedLayer->is3D() &&
+          !selectedLayer->isLocked() &&
+          !selectedLayer->isSelectionLocked()) {
+        const bool previewMatchesSelection =
+            colliderEditDragHandle_ != 0 &&
+            colliderEditDragLayer_.lock() == selectedLayer;
+        const auto editState = previewMatchesSelection
+            ? colliderEditPreview_
+            : selectedLayer->collision2DEditState();
+        if (editState.enabled && editState.supportsDirectSizeEditing()) {
+          ::Artifact::ColliderEditOverlayState colliderState;
+          colliderState.shape =
+              ArtifactCore::collider2DShapeToPersistedValue(editState.shape);
+          colliderState.sourceBounds = editState.sourceBounds;
+          colliderState.offset = editState.offset;
+          colliderState.width = editState.width;
+          colliderState.height = editState.height;
+          colliderState.radius = editState.radius;
+          colliderState.readout = colliderEditReadout_;
+          colliderState.hoveredHandle = hoveredColliderEditHandle_;
+          colliderState.draggingHandle = colliderEditDragHandle_;
+          ::Artifact::drawColliderEditOverlay(
+              renderer_.get(), selectedLayer, colliderState);
+        }
       }
 
       // Keep the active layer's gizmo path above, while also showing the
@@ -4088,7 +4233,7 @@ void CompositionRenderController::Impl::drawSelectionEditingOverlay(
 
   // The projected-frame/3D gizmo has its own lifetime.  Do not make its
   // first draw depend on the legacy 2D gizmo having been initialized yet.
-  if (showGizmoOverlay_ && (gizmo_ || gizmo3D_)) {
+  if (showGizmoOverlay_ && (gizmo_ || gizmo3D_) && !colliderEditMode_) {
 
     ArtifactCore::ProfileScope _profGizmo("GizmoMask",
 

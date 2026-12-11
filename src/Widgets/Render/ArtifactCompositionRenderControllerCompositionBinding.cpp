@@ -376,6 +376,16 @@ void CompositionRenderController::setComposition(
 
     ArtifactCompositionPtr composition) {
 
+  if (composition != impl_->previewPipeline_.composition() &&
+      (impl_->colliderEditMode_ || impl_->colliderEditDragHandle_ != 0)) {
+    impl_->colliderEditMode_ = false;
+    impl_->colliderEditDragHandle_ = 0;
+    impl_->hoveredColliderEditHandle_ = 0;
+    impl_->colliderEditDragLayer_.reset();
+    impl_->colliderEditBefore_ = {};
+    impl_->colliderEditPreview_ = {};
+  }
+
   if (impl_->gizmoSession_.owner != GizmoOwner::None &&
       composition != impl_->previewPipeline_.composition()) {
     cancelGizmoInteraction();
@@ -641,6 +651,16 @@ ArtifactCompositionPtr CompositionRenderController::composition() const {
 }
 
 void CompositionRenderController::setSelectedLayerId(const LayerID &id) {
+  if (impl_->selectedLayerId_ != id &&
+      (impl_->colliderEditMode_ || impl_->colliderEditDragHandle_ != 0)) {
+    impl_->colliderEditMode_ = false;
+    impl_->colliderEditDragHandle_ = 0;
+    impl_->hoveredColliderEditHandle_ = 0;
+    impl_->colliderEditDragLayer_.reset();
+    impl_->colliderEditBefore_ = {};
+    impl_->colliderEditPreview_ = {};
+    impl_->invalidateOverlayComposite();
+  }
   if (impl_->selectedLayerId_ != id &&
       impl_->gizmoSession_.owner != GizmoOwner::None) {
     cancelGizmoInteraction();

@@ -45,6 +45,7 @@ import Layer.Blend;
 import Artifact.Layer.InitParams;
 import Artifact.Layer.Abstract;
 import Utils.Path;
+import Utils.String.UniString;
 
 namespace Artifact {
 using namespace ArtifactCore;

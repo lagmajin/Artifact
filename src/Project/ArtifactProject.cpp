@@ -1526,11 +1526,15 @@ ArtifactProject::ArtifactProject() :impl_(new Impl())
   publishProjectChangedEvent();
  }
 
- bool ArtifactProject::addImportedComposition(ArtifactCompositionPtr comp, const QString& name)
+bool ArtifactProject::addImportedComposition(ArtifactCompositionPtr comp,
+                                            const QString& name,
+                                            bool publishEvents)
  {
  if (!impl_->addImportedComposition(comp, name)) return false;
-  publishCompositionCreatedEvent(comp->id());
+  if (publishEvents) {
+    publishCompositionCreatedEvent(comp->id());
     publishProjectChangedEvent();
+  }
  return true;
  }
 

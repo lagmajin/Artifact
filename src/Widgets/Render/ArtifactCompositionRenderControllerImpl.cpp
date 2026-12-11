@@ -180,6 +180,7 @@ import Core.Diagnostics.Trace;
 import Artifact.Composition.Abstract;
 
 import Artifact.Layer.Abstract;
+import Physics.Collider2DEdit;
 import Artifact.Layer.Particle;
 import Artifact.Layer.MpmSand2D;
 import Artifact.Layer.EnvironmentMap;
@@ -2565,6 +2566,14 @@ public:
   QPointF jointOwnerAnchorBefore_{};
   QPointF jointTargetAnchorBefore_{};
   int hoveredJointAnchor_ = 0; // 0 = none, 1 = owner, 2 = target
+  bool colliderEditMode_ = false;
+  int colliderEditDragHandle_ = 0;
+  int hoveredColliderEditHandle_ = 0;
+  ArtifactAbstractLayerWeak colliderEditDragLayer_;
+  ArtifactCore::Collider2DEditState colliderEditBefore_;
+  ArtifactCore::Collider2DEditState colliderEditPreview_;
+  QPointF colliderEditDragStartLocal_;
+  QString colliderEditReadout_;
   ArtifactAbstractLayerWeak draggingCameraPoiLayer_;
   ArtifactCore::Coordinates::LayerParentPoint3 cameraPoiBefore_{};
   ArtifactCore::Coordinates::WorldPoint3 cameraPoiDragPlanePoint_{};

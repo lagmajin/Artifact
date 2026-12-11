@@ -354,13 +354,56 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
   physicsObj[QStringLiteral("cloneInitialVelocityY")] =
       static_cast<double>(impl_->clonePhysicsInitialVelocityY_);
   physicsObj[QStringLiteral("cloneMaxBounces")] = impl_->clonePhysicsMaxBounces_;
+  physicsObj[QStringLiteral("rigidBody2DImpulseX")] =
+      static_cast<double>(impl_->rigidBody2DImpulseX_);
+  physicsObj[QStringLiteral("rigidBody2DImpulseY")] =
+      static_cast<double>(impl_->rigidBody2DImpulseY_);
+  {
+    QJsonObject animated;
+    const auto serializeImpulseChannel = [&animated, this](
+        const QString& path) {
+      const auto channel = getProperty(path);
+      if (!channel) return;
+      const auto serialized =
+          ArtifactCore::PropertySerializationBridge::serializeProperty(channel);
+      if (serialized.keyframes.isEmpty() && serialized.expression.isEmpty() &&
+          serialized.envelopes.isEmpty()) {
+        return;
+      }
+      animated[path] = QJsonObject{
+          {QStringLiteral("keyframes"), serialized.keyframes},
+          {QStringLiteral("expression"), serialized.expression},
+          {QStringLiteral("envelopes"), serialized.envelopes}};
+    };
+    serializeImpulseChannel(QStringLiteral("physics.impulse.x"));
+    serializeImpulseChannel(QStringLiteral("physics.impulse.y"));
+    if (!animated.isEmpty()) {
+      physicsObj[QStringLiteral("rigidBody2DImpulseAnimatedProperties")] =
+          animated;
+    }
+  }
   obj["physics"] = physicsObj;
   // Keep legacy aliases for projects/readers that predate the nested form.
   obj[QStringLiteral("clonePhysicsInitialVelocityY")] =
       static_cast<double>(impl_->clonePhysicsInitialVelocityY_);
   obj[QStringLiteral("clonePhysicsMaxBounces")] =
       impl_->clonePhysicsMaxBounces_;
+  obj["softBodyHairMode"] = impl_->softBodyHairMode_;
   obj["softBodyPhysicsEnabled"] = impl_->softBodyPhysicsEnabled_;
+  obj["softBodyGridColumns"] = impl_->softBodyGridColumns_;
+  obj["softBodyGridRows"] = impl_->softBodyGridRows_;
+  obj["softBodyGridStiffness"] =
+      static_cast<double>(impl_->softBodyGridStiffness_);
+  obj["softBodyGridShearStiffness"] =
+      static_cast<double>(impl_->softBodyGridShearStiffness_);
+  obj["softBodyGridBendStiffness"] =
+      static_cast<double>(impl_->softBodyGridBendStiffness_);
+  obj["softBodyPinTopRow"] = impl_->softBodyPinTopRow_;
+  obj["softBodyTearingEnabled"] = impl_->softBodyTearingEnabled_;
+  obj["softBodyMaxStrain"] =
+      static_cast<double>(impl_->softBodyMaxStrain_);
+  obj["softBodyAreaPreservationStiffness"] =
+      static_cast<double>(impl_->softBodyAreaPreservationStiffness_);
   obj["cloth3DPhysicsEnabled"] = impl_->cloth3DPhysicsEnabled_;
   obj["materialPhysicsEnabled"] = impl_->materialPhysicsEnabled_;
   obj["materialPhysicsPreset"] = impl_->materialPhysicsPreset_;
@@ -477,6 +520,13 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
   componentsObj["layoutEnabled"] = impl_->layoutComponentEnabled_;
   componentsObj["collisionEnabled"] = impl_->collisionComponentEnabled_;
   componentsObj["collisionBodyType"] = impl_->collisionBodyType_;
+  componentsObj["collisionWithOtherLayers"] =
+      impl_->collisionWithOtherLayers_;
+  componentsObj["collisionSelfEnabled"] = impl_->collisionSelfEnabled_;
+  componentsObj["collisionLayer"] =
+      static_cast<int>(impl_->collisionLayer_);
+  componentsObj["collisionMask"] =
+      static_cast<int>(impl_->collisionMask_);
   componentsObj["collisionShape"] = impl_->collisionShape_;
   componentsObj["collisionMass"] =
       static_cast<double>(impl_->collisionMass_);
@@ -1074,6 +1124,14 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
       impl_->clonePhysicsMaxBounces_ = std::clamp(
           physicsObj.value(QStringLiteral("cloneMaxBounces"))
               .toInt(impl_->clonePhysicsMaxBounces_), 0, 32);
+      impl_->rigidBody2DImpulseX_ = static_cast<float>(finiteClamped(
+          physicsObj.value(QStringLiteral("rigidBody2DImpulseX"))
+              .toDouble(impl_->rigidBody2DImpulseX_),
+          impl_->rigidBody2DImpulseX_, -100000.0, 100000.0));
+      impl_->rigidBody2DImpulseY_ = static_cast<float>(finiteClamped(
+          physicsObj.value(QStringLiteral("rigidBody2DImpulseY"))
+              .toDouble(impl_->rigidBody2DImpulseY_),
+          impl_->rigidBody2DImpulseY_, -100000.0, 100000.0));
       impl_->physicsComponent_.reset();
       // Seed the property cache so clone physics timing reads the loaded
       // values even before the first Inspector rebuild.
@@ -1084,6 +1142,37 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
       persistentLayerProperty(QStringLiteral("physics.maxBounces"),
                               PropertyType::Integer,
                               QVariant(impl_->clonePhysicsMaxBounces_), -91);
+      persistentLayerProperty(QStringLiteral("physics.impulse.x"),
+                              PropertyType::Float,
+                              QVariant(static_cast<double>(
+                                  impl_->rigidBody2DImpulseX_)), -91);
+      persistentLayerProperty(QStringLiteral("physics.impulse.y"),
+                              PropertyType::Float,
+                              QVariant(static_cast<double>(
+                                  impl_->rigidBody2DImpulseY_)), -90);
+      const auto animated = physicsObj.value(
+          QStringLiteral("rigidBody2DImpulseAnimatedProperties")).toObject();
+      if (!animated.isEmpty()) {
+        static_cast<void>(getLayerPropertyGroups());
+        const auto restoreImpulseChannel = [&animated, this](
+            const QString& path) {
+          if (!animated.contains(path)) return;
+          const auto channel = getProperty(path);
+          if (!channel) return;
+          const QJsonObject entry = animated.value(path).toObject();
+          SerializedProperty serialized;
+          serialized.keyframes =
+              entry.value(QStringLiteral("keyframes")).toArray();
+          serialized.expression =
+              entry.value(QStringLiteral("expression")).toString();
+          serialized.envelopes =
+              entry.value(QStringLiteral("envelopes")).toArray();
+          ArtifactCore::PropertySerializationBridge::deserializeProperty(
+              channel, serialized);
+        };
+        restoreImpulseChannel(QStringLiteral("physics.impulse.x"));
+        restoreImpulseChannel(QStringLiteral("physics.impulse.y"));
+      }
   }
   if (obj.contains(QStringLiteral("clonePhysicsInitialVelocityY"))) {
     const double value = obj.value(QStringLiteral("clonePhysicsInitialVelocityY"))
@@ -1105,9 +1194,59 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
                             PropertyType::Integer,
                             QVariant(impl_->clonePhysicsMaxBounces_), -91);
   }
+  impl_->softBodyHairMode_ = obj.value(QStringLiteral("softBodyHairMode")).toBool(false);
+  impl_->softBodyGridColumns_ = std::clamp(
+      obj.value(QStringLiteral("softBodyGridColumns"))
+          .toInt(6), 2, 32);
+  impl_->softBodyGridRows_ = std::clamp(
+      obj.value(QStringLiteral("softBodyGridRows"))
+          .toInt(6), 2, 32);
+  const double gridStiffness =
+      obj.value(QStringLiteral("softBodyGridStiffness"))
+          .toDouble(1.0);
+  impl_->softBodyGridStiffness_ = static_cast<float>(
+      std::isfinite(gridStiffness)
+          ? std::clamp(gridStiffness, 0.0, 1.0)
+          : 1.0);
+  const double gridShearStiffness =
+      obj.value(QStringLiteral("softBodyGridShearStiffness"))
+          .toDouble(0.5);
+  impl_->softBodyGridShearStiffness_ = static_cast<float>(
+      std::isfinite(gridShearStiffness)
+          ? std::clamp(gridShearStiffness, 0.0, 1.0)
+          : 0.5);
+  const double gridBendStiffness =
+      obj.value(QStringLiteral("softBodyGridBendStiffness"))
+          .toDouble(0.3);
+  impl_->softBodyGridBendStiffness_ = static_cast<float>(
+      std::isfinite(gridBendStiffness)
+          ? std::clamp(gridBendStiffness, 0.0, 1.0)
+          : 0.3);
+  impl_->softBodyPinTopRow_ =
+      obj.value(QStringLiteral("softBodyPinTopRow"))
+          .toBool(false);
+  impl_->softBodyTearingEnabled_ =
+      obj.value(QStringLiteral("softBodyTearingEnabled"))
+          .toBool(false);
+  const double maxStrain =
+      obj.value(QStringLiteral("softBodyMaxStrain"))
+          .toDouble(2.0);
+  impl_->softBodyMaxStrain_ = static_cast<float>(
+      std::isfinite(maxStrain)
+          ? std::clamp(maxStrain, 1.0, 10.0)
+          : 2.0);
+  const double areaPreservationStiffness =
+      obj.value(QStringLiteral("softBodyAreaPreservationStiffness"))
+          .toDouble(0.0);
+  impl_->softBodyAreaPreservationStiffness_ = static_cast<float>(
+      std::isfinite(areaPreservationStiffness)
+          ? std::clamp(areaPreservationStiffness, 0.0, 1.0)
+          : 0.0);
   if (obj.contains("softBodyPhysicsEnabled") &&
       obj["softBodyPhysicsEnabled"].toBool(false)) {
-      enableSoftBodyPhysicsGrid();
+      enableSoftBodyPhysicsGrid(impl_->softBodyGridColumns_,
+                                impl_->softBodyGridRows_,
+                                impl_->softBodyGridStiffness_);
   }
   if (obj.contains("cloth3DPhysicsEnabled") &&
       obj["cloth3DPhysicsEnabled"].toBool(false)) {
@@ -1320,6 +1459,16 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
             componentsObj.value(QStringLiteral("collisionEnabled")).toBool(false);
         impl_->collisionBodyType_ = std::clamp(
             componentsObj.value(QStringLiteral("collisionBodyType")).toInt(0), 0, 2);
+        impl_->collisionWithOtherLayers_ = componentsObj.value(
+            QStringLiteral("collisionWithOtherLayers")).toBool(true);
+        impl_->collisionSelfEnabled_ = componentsObj.value(
+            QStringLiteral("collisionSelfEnabled")).toBool(true);
+        impl_->collisionLayer_ = static_cast<std::uint8_t>(std::clamp(
+            componentsObj.value(QStringLiteral("collisionLayer")).toInt(0),
+            0, 15));
+        impl_->collisionMask_ = static_cast<std::uint16_t>(std::clamp(
+            componentsObj.value(QStringLiteral("collisionMask")).toInt(65535),
+            0, 65535));
         impl_->collisionShape_ = std::clamp(
             componentsObj.value(QStringLiteral("collisionShape")).toInt(0), 0,
             3);

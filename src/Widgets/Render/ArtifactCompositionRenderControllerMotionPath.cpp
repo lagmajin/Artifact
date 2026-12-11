@@ -176,6 +176,8 @@ import Graphics.RenderGraph;
 import Core.Diagnostics.Trace;
 
 import Artifact.Composition.Abstract;
+import Physics.System;
+import Physics2D;
 
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Particle;
@@ -850,6 +852,274 @@ void CompositionRenderController::Impl::renderMotionPathOverlayForLayer(
   const int motionPathFps =
       std::max(1, static_cast<int>(std::round(comp->frameRate().framerate())));
   const auto posTimes = motionPathPositionKeyTimes(layer, motionPathFps);
+
+  // Dynamic and kinematic 2D bodies have no authored position keys until
+  // Bake. Show their cached simulation path in the existing Motion Path
+  // overlay without exporting or copying the full physics sidecar.
+  if (!layer->is3D() && currentFrameNum >= comp->physics2DSimulationStartFrame()) {
+    const auto collisionEnabled = layer->getProperty(
+        QStringLiteral("component.collision.enabled"));
+    const bool isCollisionEnabled =
+        collisionEnabled && collisionEnabled->getValue().toBool();
+    auto& physics = ArtifactCore::PhysicsSystem::instance();
+    const auto rigidWorld = isCollisionEnabled
+        ? physics.getCompositionRigidWorld(comp->id())
+        : nullptr;
+    const auto currentBody = rigidWorld
+        ? rigidWorld->findLayerBody(layer->id(), -1)
+        : nullptr;
+    if (isCollisionEnabled && currentBody &&
+        currentBody->type() != ArtifactCore::RigidBody2D::Type::Static) {
+      using PhysicsTrailPoint = ArtifactCore::CompositionRigidBodyPose2D;
+      constexpr std::int64_t kPhysicsTrailHistoryFrames = 96;
+      constexpr std::size_t kPhysicsTrailCapacity =
+          static_cast<std::size_t>(kPhysicsTrailHistoryFrames + 1);
+      std::array<PhysicsTrailPoint, kPhysicsTrailCapacity> trail{};
+      const std::int64_t currentFrame = currentFrameNum;
+      const std::size_t availableHistory = std::min(
+          static_cast<std::size_t>(kPhysicsTrailHistoryFrames),
+          physics.physicsTimelineSettings().maxCachedFrames > 0
+              ? physics.physicsTimelineSettings().maxCachedFrames - 1
+              : 0);
+      const auto historyDistance = static_cast<std::int64_t>(availableHistory);
+      const auto minimumFrame = std::numeric_limits<std::int64_t>::min();
+      const std::int64_t historyStart =
+          currentFrame < minimumFrame + historyDistance
+              ? minimumFrame
+              : currentFrame - historyDistance;
+      const std::int64_t firstFrame = std::max(
+          comp->physics2DSimulationStartFrame(),
+          historyStart);
+      const std::size_t sampleCount = static_cast<std::size_t>(
+          currentFrame - firstFrame + 1);
+      std::size_t bodyIndex = 0;
+      if (sampleCount > 0 && physics.compositionRigidBodyIndexAtFrame(
+                                  comp->id(), currentFrame, layer->id(), -1,
+                                  bodyIndex)) {
+        physics.compositionRigidBodyPosesInRange(
+            comp->id(), firstFrame, currentFrame, bodyIndex, layer->id(), -1,
+            trail.data(), sampleCount);
+      }
+
+      // The current simulation frame must exist; gaps in older history break
+      // the line instead of implying motion across uncached frames.
+      if (sampleCount > 0 && trail[sampleCount - 1].valid) {
+        const float trailThickness = std::max(1.0f, 1.35f * invZoom);
+        const float pointRadius = std::max(1.4f, 2.0f * invZoom);
+
+        // Show a small number of collider-shaped afterimages along the path.
+        // The physics snapshot position is the collider center, and its angle
+        // is the Box2D body rotation in composition coordinates.
+        const auto shapeProperty = layer->getProperty(
+            QStringLiteral("component.collision.shape"));
+        const int colliderShape = shapeProperty
+            ? std::clamp(shapeProperty->getValue().toInt(), 0, 3)
+            : 0;
+        if (colliderShape == 3) {
+          // Use the solver's bounded effective hull instead of expanding the
+          // layer's full source outline in the viewport render loop.
+          std::array<QVector2D,
+                     ArtifactCore::RigidBody2D::MaximumPolygonColliderVertices>
+              polygonHull{};
+          const std::size_t polygonHullCount =
+              static_cast<std::size_t>(std::clamp(
+                  currentBody->polygonColliderVertexCount(), 0,
+                  ArtifactCore::RigidBody2D::MaximumPolygonColliderVertices));
+          for (std::size_t vertex = 0; vertex < polygonHullCount; ++vertex) {
+            polygonHull[vertex] = currentBody->polygonColliderVertexAt(
+                static_cast<int>(vertex));
+          }
+          if (polygonHullCount >= 3) {
+            const std::size_t ghostStride = std::max<std::size_t>(
+                1, sampleCount > 1 ? (sampleCount - 1 + 6) / 7 : 1);
+            for (std::size_t index = 0; index + 1 < sampleCount;
+                 index += ghostStride) {
+              const auto& point = trail[index];
+              if (!point.valid) continue;
+              const float cosine = std::cos(point.angle);
+              const float sine = std::sin(point.angle);
+              const float age = static_cast<float>(index) /
+                  static_cast<float>(sampleCount - 1);
+              const FloatColor ghostColor{
+                  0.20f, 0.82f, 1.0f, 0.12f + 0.34f * age};
+              for (std::size_t vertex = 0; vertex < polygonHullCount; ++vertex) {
+                const auto& local = polygonHull[vertex];
+                const auto& next = polygonHull[(vertex + 1) % polygonHullCount];
+                const Detail::float2 start{
+                    point.position.x() + local.x() * cosine - local.y() * sine,
+                    point.position.y() + local.x() * sine + local.y() * cosine};
+                const Detail::float2 end{
+                    point.position.x() + next.x() * cosine - next.y() * sine,
+                    point.position.y() + next.x() * sine + next.y() * cosine};
+                renderer_->drawThickLineLocal(
+                    start, end, std::max(1.0f, 1.15f * invZoom),
+                    ghostColor);
+              }
+            }
+          }
+        } else {
+          const QRectF localBounds = layer->localBounds();
+          const auto finiteFloatProperty =
+              [layer](const QString& path, float fallback) {
+                const auto property = layer->getProperty(path);
+                const double value = property
+                    ? property->getValue().toDouble()
+                    : static_cast<double>(fallback);
+                if (!std::isfinite(value)) return fallback;
+                const float converted = static_cast<float>(value);
+                return std::isfinite(converted) ? converted : fallback;
+              };
+          const float offsetX = finiteFloatProperty(
+              QStringLiteral("component.collision.offsetX"), 0.0f);
+          const float offsetY = finiteFloatProperty(
+              QStringLiteral("component.collision.offsetY"), 0.0f);
+          const QPointF localCenter = localBounds.center() +
+              QPointF(static_cast<qreal>(offsetX),
+                      static_cast<qreal>(offsetY));
+          const QTransform authored =
+              layer->getGlobalTransformAt(currentFrameNum);
+          const QPointF authoredCenter = authored.map(localCenter);
+          const float authoredAngle = static_cast<float>(
+              std::atan2(authored.m12(), authored.m11()));
+          QTransform inverseRotation;
+          inverseRotation.rotateRadians(-authoredAngle);
+          const float scaleX = static_cast<float>(
+              std::hypot(authored.m11(), authored.m12()));
+          const float scaleY = static_cast<float>(
+              std::hypot(authored.m21(), authored.m22()));
+          const bool validGhostGeometry = localBounds.isValid() &&
+              std::isfinite(localBounds.width()) &&
+              std::isfinite(localBounds.height()) &&
+              localBounds.width() > 0.0 && localBounds.height() > 0.0 &&
+              authored.isAffine() &&
+              std::isfinite(authoredCenter.x()) &&
+              std::isfinite(authoredCenter.y()) &&
+              std::isfinite(authoredAngle) && std::isfinite(scaleX) &&
+              std::isfinite(scaleY) && scaleX > 0.0f && scaleY > 0.0f;
+
+          if (validGhostGeometry && colliderShape == 2) {
+            const float authoredRadius = finiteFloatProperty(
+                QStringLiteral("component.collision.radius"), 0.0f);
+            const float radius = authoredRadius > 0.0f
+                ? authoredRadius
+                : static_cast<float>(std::max(localBounds.width(),
+                                              localBounds.height()) * 0.5);
+            const float worldRadius = radius * std::max(scaleX, scaleY);
+            if (std::isfinite(worldRadius) && worldRadius > 0.0f) {
+              const std::size_t ghostStride = std::max<std::size_t>(
+                  1, sampleCount > 1 ? (sampleCount - 1 + 6) / 7 : 1);
+              for (std::size_t index = 0; index + 1 < sampleCount;
+                   index += ghostStride) {
+                const auto& point = trail[index];
+                if (!point.valid) continue;
+                const float age = static_cast<float>(index) /
+                    static_cast<float>(sampleCount - 1);
+                renderer_->drawCircle(
+                    point.position.x(), point.position.y(), worldRadius,
+                    FloatColor{0.20f, 0.82f, 1.0f,
+                               0.12f + 0.34f * age},
+                    std::max(1.0f, 1.15f * invZoom), false);
+              }
+            }
+          } else if (validGhostGeometry) {
+            const float authoredWidth = finiteFloatProperty(
+                QStringLiteral("component.collision.width"), 0.0f);
+            const float authoredHeight = finiteFloatProperty(
+                QStringLiteral("component.collision.height"), 0.0f);
+            const float width = colliderShape == 1 && authoredWidth > 0.0f
+                ? authoredWidth
+                : static_cast<float>(localBounds.width());
+            const float height = colliderShape == 1 && authoredHeight > 0.0f
+                ? authoredHeight
+                : static_cast<float>(localBounds.height());
+            if (std::isfinite(width) && std::isfinite(height) &&
+                width > 0.0f && height > 0.0f) {
+              const QRectF localBox(
+                  localCenter.x() - width * 0.5,
+                  localCenter.y() - height * 0.5, width, height);
+              const std::array<QPointF, 4> localCorners{
+                  localBox.topLeft(), localBox.topRight(),
+                  localBox.bottomRight(), localBox.bottomLeft()};
+              std::array<QPointF, 4> bodyLocalCorners{};
+              for (std::size_t corner = 0; corner < localCorners.size();
+                   ++corner) {
+                bodyLocalCorners[corner] = inverseRotation.map(
+                    authored.map(localCorners[corner]) - authoredCenter);
+              }
+              const std::size_t ghostStride = std::max<std::size_t>(
+                  1, sampleCount > 1 ? (sampleCount - 1 + 6) / 7 : 1);
+              for (std::size_t index = 0; index + 1 < sampleCount;
+                   index += ghostStride) {
+                const auto& point = trail[index];
+                if (!point.valid) continue;
+                const float cosine = std::cos(point.angle);
+                const float sine = std::sin(point.angle);
+                const float age = static_cast<float>(index) /
+                    static_cast<float>(sampleCount - 1);
+                const FloatColor ghostColor{
+                    0.20f, 0.82f, 1.0f, 0.12f + 0.34f * age};
+                for (std::size_t corner = 0;
+                     corner < bodyLocalCorners.size(); ++corner) {
+                  const auto& local = bodyLocalCorners[corner];
+                  const auto& next = bodyLocalCorners[
+                      (corner + 1) % bodyLocalCorners.size()];
+                  const Detail::float2 start{
+                      point.position.x() +
+                          static_cast<float>(local.x()) * cosine -
+                          static_cast<float>(local.y()) * sine,
+                      point.position.y() +
+                          static_cast<float>(local.x()) * sine +
+                          static_cast<float>(local.y()) * cosine};
+                  const Detail::float2 end{
+                      point.position.x() +
+                          static_cast<float>(next.x()) * cosine -
+                          static_cast<float>(next.y()) * sine,
+                      point.position.y() +
+                          static_cast<float>(next.x()) * sine +
+                          static_cast<float>(next.y()) * cosine};
+                  renderer_->drawThickLineLocal(
+                      start, end, std::max(1.0f, 1.15f * invZoom),
+                      ghostColor);
+                }
+              }
+            }
+          }
+        }
+
+        bool hasPrevious = false;
+        PhysicsTrailPoint previous;
+        for (std::size_t index = 0; index < sampleCount; ++index) {
+          const auto& point = trail[index];
+          if (!point.valid) {
+            hasPrevious = false;
+            continue;
+          }
+          const float age = sampleCount > 1
+              ? static_cast<float>(index) /
+                    static_cast<float>(sampleCount - 1)
+              : 1.0f;
+          const FloatColor trailColor{0.20f, 0.82f, 1.0f,
+                                      0.18f + 0.68f * age};
+          if (hasPrevious) {
+            renderer_->drawThickLineLocal(
+                {previous.position.x(), previous.position.y()},
+                {point.position.x(), point.position.y()},
+                trailThickness, trailColor);
+          }
+          renderer_->drawCircle(point.position.x(), point.position.y(),
+                                pointRadius, trailColor, 1.0f, true);
+          previous = point;
+          hasPrevious = true;
+        }
+        const auto& current = trail[sampleCount - 1];
+        renderer_->drawCircle(
+            current.position.x(), current.position.y(),
+            std::max(4.0f, 5.0f * invZoom),
+            FloatColor{1.0f, 0.84f, 0.26f, 0.96f}, 1.4f, false);
+      }
+    }
+  }
+
   if (posTimes.empty()) {
     motionPathCache_.valid = false;
     motionPathCacheByLayer_.remove(layerCacheKey);

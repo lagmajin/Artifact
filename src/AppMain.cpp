@@ -6691,6 +6691,22 @@ int Artifact::runApplication(int argc, char *argv[]) {
         QStringLiteral("Inspector"), QStringLiteral("eager-widget"),
         QStringLiteral("startup-default-right-editing-surface"),
         [mw]() { return new ArtifactInspectorWidget(mw); });
+    inspectorWidget->setColliderEditRequestHandler(
+        [compositionEditor](const QString &expectedCompositionId,
+                            const QString &expectedLayerId) {
+          auto *controller = compositionEditor
+                                 ? compositionEditor->renderController()
+                                 : nullptr;
+          if (!controller) return;
+          const auto composition = controller->composition();
+          if (!composition ||
+              composition->id().toString() != expectedCompositionId ||
+              controller->selectedLayerId().toString() != expectedLayerId ||
+              !controller->canEditCollider()) {
+            return;
+          }
+          controller->setColliderEditMode(true);
+        });
     inspectorWidget->setMinimumWidth(240);
     mw->addDockedWidget(QStringLiteral("Inspector"), DockArea::Right,
                         inspectorWidget);
@@ -8082,6 +8098,248 @@ int Artifact::runApplication(int argc, char *argv[]) {
       mw->hide();
       queueService->startRenderQueueAt(jobIndex);
       qInfo() << "[TextAnimationVideoFixture] rendering 24 frames to"
+              << outputPath;
+    });
+  }
+
+  if (uiTestExecutable &&
+      qEnvironmentVariableIsSet("ARTIFACT_UI_TEST_TEXT_FAST_ANIMATION")) {
+    QTimer::singleShot(0, mw, [mw, projectService]() {
+      const QString outputPath = qEnvironmentVariable(
+          "ARTIFACT_UI_TEST_TEXT_FAST_ANIMATION_OUTPUT").trimmed();
+      const QString resultPath = qEnvironmentVariable(
+          "ARTIFACT_UI_TEST_TEXT_FAST_ANIMATION_RESULT").trimmed();
+      const auto finish = [mw, resultPath](
+                              const bool passed, const QString& reason,
+                              QJsonObject details = {}) {
+        QJsonObject result;
+        for (auto it = details.constBegin(); it != details.constEnd(); ++it) {
+          result.insert(it.key(), it.value());
+        }
+        result[QStringLiteral("status")] = passed
+            ? QStringLiteral("passed") : QStringLiteral("failed");
+        result[QStringLiteral("reason")] = reason;
+        if (!resultPath.isEmpty()) {
+          QSaveFile file(resultPath);
+          if (file.open(QIODevice::WriteOnly)) {
+            file.write(QJsonDocument(result).toJson(QJsonDocument::Indented));
+            file.commit();
+          }
+        }
+        qInfo().noquote() << "[TextFastAnimationFixture]"
+                          << (passed ? "passed:" : "failed:") << reason;
+        if (mw) mw->hide();
+        QCoreApplication::exit(passed ? 0 : 1);
+      };
+      if (!mw || !projectService || outputPath.isEmpty() || resultPath.isEmpty()) {
+        finish(false, QStringLiteral("fixture services or output paths are missing"));
+        return;
+      }
+
+      auto& projectManager = ArtifactProjectManager::getInstance();
+      if (projectManager.isProjectCreated()) {
+        finish(false, QStringLiteral("refusing to replace an existing project"));
+        return;
+      }
+      projectManager.createProject(
+          QStringLiteral("TextFastAnimationFixture_%1")
+              .arg(QCoreApplication::applicationPid()), false);
+      if (!projectManager.isProjectCreated()) {
+        finish(false, QStringLiteral("temporary project creation failed"));
+        return;
+      }
+
+      // Fast-feeling motion: the title slams in from off-screen left within
+      // five frames (~166 px/frame at comp scale), punches scale, then
+      // settles. Per-glyph animators add a two-frames-per-character stagger
+      // so early frames are still arriving while the layer transform has
+      // already landed. This complements the slow complex-script fixture.
+      const ArtifactCore::FloatColor background(0.025f, 0.035f, 0.06f, 1.0f);
+      ArtifactCompositionInitParams compositionParams(
+          ArtifactCore::UniString(QStringLiteral("Fast text animation")),
+          background);
+      compositionParams.setResolution(960, 540);
+      compositionParams.setFrameRate(30.0);
+      compositionParams.setDurationSeconds(3.0);
+      projectService->createComposition(compositionParams);
+      const auto composition = projectService->currentComposition().lock();
+      if (!composition) {
+        finish(false, QStringLiteral("composition creation failed"));
+        return;
+      }
+      composition->setFrameRange(ArtifactCore::FrameRange(0, 90));
+
+      ArtifactTextLayerInitParams textParams(QStringLiteral("Fast title"));
+      projectService->addLayerToCurrentComposition(textParams);
+      const auto textLayer = ArtifactCore::dynamicPointerCast<ArtifactTextLayer>(
+          composition->frontMostLayer());
+      if (!textLayer) {
+        finish(false, QStringLiteral("text layer creation failed"));
+        return;
+      }
+      textLayer->setText(ArtifactCore::UniString(QStringLiteral(
+          "FAST TITLES 高速")));
+      textLayer->setFontSize(72.0f);
+      textLayer->setTextColor(ArtifactCore::FloatColor(0.94f, 0.97f, 1.0f, 1.0f));
+      textLayer->setLayoutMode(TextLayoutMode::Box);
+      textLayer->setMaxWidth(900.0f);
+      textLayer->setBoxHeight(300.0f);
+
+      const auto addKeys = [&textLayer](
+                               const QString& propertyPath,
+                               const std::vector<std::pair<int, double>>& keys) {
+        const auto property = textLayer->getProperty(propertyPath);
+        if (!property) return false;
+        for (const auto& [frame, value] : keys) {
+          property->addKeyFrame(RationalTime(frame, 30), QVariant(value),
+                                InterpolationType::Bezier, 0.42f, 0.0f,
+                                0.58f, 1.0f);
+        }
+        return true;
+      };
+      const bool layerKeysConfigured =
+          addKeys(QStringLiteral("transform.position.x"),
+                  {{0, -350.0}, {5, 480.0}, {8, 458.0}, {12, 480.0}}) &&
+          addKeys(QStringLiteral("transform.position.y"),
+                  {{0, 310.0}, {5, 270.0}}) &&
+          addKeys(QStringLiteral("transform.scale.x"),
+                  {{0, 1.35}, {5, 1.0}, {9, 1.05}, {14, 1.0}}) &&
+          addKeys(QStringLiteral("transform.scale.y"),
+                  {{0, 1.35}, {5, 1.0}, {9, 1.05}, {14, 1.0}}) &&
+          addKeys(QStringLiteral("transform.rotation"),
+                  {{0, -6.0}, {7, 0.0}});
+      if (!layerKeysConfigured) {
+        finish(false, QStringLiteral("fast transform keyframes could not be set"));
+        return;
+      }
+
+      const auto configureAnimator = [
+          &textLayer](const QString& propertyId, const int index,
+                      const QString& expression) {
+        if (!textLayer->addAnimatorProperty(propertyId)) return false;
+        const QString prefix = QStringLiteral("text.animators.%1.").arg(index);
+        return textLayer->setLayerPropertyValue(
+                   prefix + QStringLiteral("expression"), expression) &&
+               textLayer->setLayerPropertyValue(
+                   prefix + QStringLiteral("expressionEnabled"), true);
+      };
+      const auto setAnimatorValue = [&textLayer](const int index,
+                                                  const QString& property,
+                                                  const QVariant& value) {
+        return textLayer->setLayerPropertyValue(
+            QStringLiteral("text.animators.%1.%2").arg(index).arg(property),
+            value);
+      };
+      // Per-glyph slam: each character starts 70px above its place and
+      // transparent, landing over six frames starting two frames after the
+      // previous character. `time` is seconds; textIndex counts clusters.
+      const QString slamDecay = QStringLiteral(
+          "pow(1 - clamp((time * 30 - textIndex * 2) / 6, 0, 1), 2)");
+      const QString slamArrive = QStringLiteral(
+          "1 - pow(1 - clamp((time * 30 - textIndex * 2) / 6, 0, 1), 2)");
+      const bool animatorsConfigured =
+          configureAnimator(QStringLiteral("position"), 0, slamDecay) &&
+          setAnimatorValue(0, QStringLiteral("positionX"), 0.0) &&
+          setAnimatorValue(0, QStringLiteral("positionY"), -70.0) &&
+          setAnimatorValue(0, QStringLiteral("units"), 2) &&
+          setAnimatorValue(0, QStringLiteral("shape"), 5) &&
+          setAnimatorValue(0, QStringLiteral("order"), 3) &&
+          setAnimatorValue(0, QStringLiteral("anchorGrouping"), 1) &&
+          configureAnimator(QStringLiteral("opacity"), 1, slamArrive) &&
+          setAnimatorValue(1, QStringLiteral("opacity"), 1.0) &&
+          setAnimatorValue(1, QStringLiteral("units"), 2) &&
+          setAnimatorValue(1, QStringLiteral("shape"), 5) &&
+          setAnimatorValue(1, QStringLiteral("order"), 3) &&
+          configureAnimator(QStringLiteral("tracking"), 2, slamDecay) &&
+          setAnimatorValue(2, QStringLiteral("tracking"), 6.0) &&
+          setAnimatorValue(2, QStringLiteral("units"), 4) &&
+          setAnimatorValue(2, QStringLiteral("order"), 2) &&
+          setAnimatorValue(2, QStringLiteral("anchorGrouping"), 2);
+      if (!animatorsConfigured) {
+        finish(false, QStringLiteral("fast text animator configuration failed"));
+        return;
+      }
+      textLayer->updateImage();
+      const QJsonObject fixtureDetails{
+          {QStringLiteral("animator_count"), textLayer->animatorCount()},
+          {QStringLiteral("frame_range"), QStringLiteral("0..90 at 30fps")},
+          {QStringLiteral("peak_position_velocity_px_per_frame"), 166.0},
+          {QStringLiteral("glyph_stagger_frames"), 2}};
+
+      auto* queueService = ArtifactRenderQueueService::instance();
+      if (!queueService) {
+        finish(false, QStringLiteral("render queue service unavailable"));
+        return;
+      }
+      queueService->removeAllRenderQueues();
+      queueService->addRenderQueueForComposition(
+          composition->id(), QStringLiteral("Fast text animation test"));
+      const int jobIndex = queueService->jobCount() - 1;
+      if (jobIndex < 0) {
+        finish(false, QStringLiteral("render queue job creation failed"));
+        return;
+      }
+      queueService->setJobNameAt(jobIndex, QStringLiteral("Fast text animation"));
+      queueService->setJobOutputPathAt(jobIndex, outputPath);
+      queueService->setJobTimeoutMsAt(jobIndex, 180000);
+      queueService->setJobFrameTimeoutMsAt(jobIndex, 30000);
+      queueService->setJobOutputSettingsAt(
+          jobIndex, QStringLiteral("MP4"), QStringLiteral("H.264"),
+          QStringLiteral("high"), 640, 360, 30.0, 1200);
+      queueService->setJobRenderBackendAt(
+          jobIndex, qEnvironmentVariable(
+                        "ARTIFACT_UI_TEST_TEXT_FAST_ANIMATION_BACKEND",
+                        QStringLiteral("gpu")));
+      queueService->setJobEncoderBackendAt(
+          jobIndex, qEnvironmentVariable(
+                        "ARTIFACT_UI_TEST_TEXT_FAST_ANIMATION_ENCODER",
+                        QStringLiteral("auto")));
+      if (!queueService->setJobSelectiveSettingsAt(
+              jobIndex,
+              {{QStringLiteral("frameRangeMode"), 2},
+               {QStringLiteral("resolutionPreset"), 0}})) {
+        finish(false, QStringLiteral("custom frame range mode could not be set"));
+        return;
+      }
+      queueService->setJobFrameRangeAt(jobIndex, 0, 90);
+      int configuredStartFrame = -1;
+      int configuredEndFrame = -1;
+      queueService->jobFrameRangeAt(jobIndex, &configuredStartFrame,
+                                    &configuredEndFrame);
+      const auto configuredRangeMode = queueService->jobSelectiveSettingsAt(
+          jobIndex).value(QStringLiteral("frameRangeMode")).toInt();
+      if (configuredStartFrame != 0 || configuredEndFrame != 90 ||
+          configuredRangeMode != 2) {
+        finish(false, QStringLiteral("custom 90-frame range was not retained"));
+        return;
+      }
+      queueService->setAllJobsCompletedCallback(
+          [queueService, jobIndex, outputPath, finish, fixtureDetails]() {
+            const QString status = queueService->jobStatusAt(jobIndex);
+            const QFileInfo outputInfo(outputPath);
+            const bool passed = status == QStringLiteral("Completed") &&
+                                outputInfo.isFile() && outputInfo.size() > 0;
+            finish(passed,
+                   passed ? QStringLiteral("render queue produced an MP4")
+                          : QStringLiteral("render queue %1: %2")
+                                .arg(status,
+                                     queueService->jobErrorMessageAt(jobIndex)),
+                   fixtureDetails);
+          });
+      QTimer::singleShot(240000, mw,
+                         [queueService, jobIndex, finish]() {
+        const QString status = queueService->jobStatusAt(jobIndex);
+        if (status == QStringLiteral("Completed")) return;
+        if (status == QStringLiteral("Pending") ||
+            status == QStringLiteral("Rendering")) {
+          queueService->cancelRenderQueueAt(jobIndex);
+        }
+        finish(false, QStringLiteral("render queue watchdog expired: %1")
+                          .arg(status));
+      });
+      mw->hide();
+      queueService->startRenderQueueAt(jobIndex);
+      qInfo() << "[TextFastAnimationFixture] rendering 90 frames to"
               << outputPath;
     });
   }
@@ -10307,6 +10565,114 @@ int Artifact::runApplication(int argc, char *argv[]) {
   }
 
   if (uiTestExecutable &&
+      qEnvironmentVariableIsSet("ARTIFACT_UI_TEST_AUDIO_MIXER")) {
+    QTimer::singleShot(0, mw, [mw, projectService]() {
+      if (!mw || !projectService) {
+        qWarning() << "[AudioMixerUiFixture] application services unavailable";
+        return;
+      }
+
+      auto &projectManager = ArtifactProjectManager::getInstance();
+      if (projectManager.isProjectCreated()) {
+        qWarning() << "[AudioMixerUiFixture] refusing to replace an existing project";
+        return;
+      }
+
+      const QString projectName = QStringLiteral("AudioMixerUiFixture_%1")
+                                      .arg(QCoreApplication::applicationPid());
+      projectManager.createProject(projectName, false);
+      if (!projectManager.isProjectCreated()) {
+        qWarning() << "[AudioMixerUiFixture] temporary project creation failed";
+        return;
+      }
+
+      auto compositionParams = ArtifactCompositionInitParams::hdPreset();
+      compositionParams.setDurationSeconds(10.0);
+      projectService->createComposition(compositionParams);
+
+      QString audioPath =
+          qEnvironmentVariable("ARTIFACT_UI_TEST_AUDIO_MIXER_AUDIO_PATH").trimmed();
+      if (audioPath.isEmpty() || !QFileInfo::exists(audioPath)) {
+        QDir dir(QCoreApplication::applicationDirPath());
+        for (int depth = 0; depth < 8; ++depth) {
+          const QString candidate = dir.filePath(
+              QStringLiteral("tests/fixtures/contents-viewer-audio.wav"));
+          if (QFileInfo::exists(candidate)) {
+            audioPath = candidate;
+            break;
+          }
+          if (!dir.cdUp()) {
+            break;
+          }
+        }
+      }
+      if (audioPath.isEmpty() || !QFileInfo::exists(audioPath)) {
+        qWarning() << "[AudioMixerUiFixture] audio fixture file missing";
+        return;
+      }
+
+      const QStringList audioNames = {
+          QStringLiteral("Narration"),
+          QStringLiteral("Music Bed"),
+      };
+      for (const QString &name : audioNames) {
+        ArtifactAudioInitParams layerParams(name);
+        layerParams.setAudioPath(audioPath);
+        projectService->addLayerToCurrentComposition(layerParams);
+      }
+      qInfo() << "[AudioMixerUiFixture] created composition with"
+              << audioNames.size() << "audio layers from" << audioPath;
+
+      QTimer::singleShot(1200, mw, [mw]() {
+        if (!mw) {
+          return;
+        }
+        const QString mixerDockId = QStringLiteral("Audio Mixer");
+        if (!mw->hasDock(mixerDockId)) {
+          qWarning() << "[AudioMixerUiFixture] audio mixer dock unavailable";
+          return;
+        }
+        const QStringList dockIds = mw->dockIds();
+        // Show first so the lazy dock widget is created, then name it for
+        // screenshot targeting. Observation only: no new event wiring. The
+        // deferred retry covers lazy creation completing after this tick.
+        mw->setDockVisible(mixerDockId, true);
+        mw->activateDock(mixerDockId);
+        const auto nameMixerWidget = [mw]() {
+          const auto widgets = mw->findChildren<QWidget *>();
+          for (QWidget *widget : widgets) {
+            if (widget &&
+                widget->accessibleName() ==
+                    QStringLiteral("Composition Audio Mixer")) {
+              widget->setObjectName(
+                  QStringLiteral("audioMixerUiFixtureWidget"));
+              break;
+            }
+          }
+        };
+        nameMixerWidget();
+        QTimer::singleShot(300, mw, nameMixerWidget);
+        const int previousMutationDepth =
+            mw->property("artifactProgrammaticDockMutationDepth").toInt();
+        mw->setProperty("artifactProgrammaticDockMutationDepth",
+                        previousMutationDepth + 1);
+        for (const QString &dockId : dockIds) {
+          if (dockId != mixerDockId) {
+            mw->setDockVisible(dockId, false);
+          }
+        }
+        mw->setDockVisible(mixerDockId, true);
+        mw->activateDock(mixerDockId);
+        mw->showNormal();
+        mw->resize(1280, 800);
+        mw->setProperty("artifactProgrammaticDockMutationDepth",
+                        previousMutationDepth);
+        qInfo() << "[AudioMixerUiFixture] showing Audio Mixer dock";
+      });
+    });
+  }
+
+  if (uiTestExecutable &&
       qEnvironmentVariableIsSet("ARTIFACT_UI_TEST_TIMELINE")) {
     QTimer::singleShot(0, mw, [mw, projectService]() {
       if (!mw || !projectService) {
@@ -10458,6 +10824,8 @@ int Artifact::runApplication(int argc, char *argv[]) {
           "ARTIFACT_UI_TEST_COMPONENTS_NO_WINDOW") &&
       !qEnvironmentVariableIsSet(
           "ARTIFACT_UI_TEST_TEXT_ANIMATION_VIDEO") &&
+      !qEnvironmentVariableIsSet(
+          "ARTIFACT_UI_TEST_TEXT_FAST_ANIMATION") &&
       !qEnvironmentVariableIsSet("ARTIFACT_UI_TEST_LIGHT_LEAK")) {
     QTimer::singleShot(0, mw, [mw]() { mw->show(); });
   }

@@ -648,9 +648,9 @@ else()
     set_property(TARGET ArtifactRenderSupport PROPERTY CXX_MODULE_STD OFF)
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(ArtifactRenderSupport PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /EHsc)
+    target_compile_options(ArtifactRenderSupport PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /EHsc /WX- /permissive-)
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactRenderSupport PRIVATE /Zc:__cplusplus /utf-8 /wd5050)
+    target_compile_options(ArtifactRenderSupport PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
 endif()
 target_include_directories(ArtifactRenderSupport PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -678,6 +678,9 @@ target_include_directories(ArtifactRenderSupportContracts PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src"
 )
 target_link_libraries(ArtifactRenderSupportContracts PUBLIC ArtifactCore)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactRenderSupportContracts PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 target_link_libraries(ArtifactRenderSupport PUBLIC ArtifactRenderSupportContracts)
 
 set(ARTIFACT_ASSET_MODULES
@@ -717,9 +720,9 @@ else()
     set_property(TARGET ArtifactAsset PROPERTY CXX_MODULE_STD OFF)
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(ArtifactAsset PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
+    target_compile_options(ArtifactAsset PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactAsset PRIVATE /Zc:__cplusplus /utf-8 /wd5050)
+    target_compile_options(ArtifactAsset PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
 endif()
 target_include_directories(ArtifactAsset PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -840,6 +843,9 @@ else()
 endif()
 target_include_directories(ArtifactColorPalette PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorPalette PUBLIC ArtifactCore)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactColorPalette PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 add_library(ArtifactColorNode STATIC)
 set_target_properties(ArtifactColorNode PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON FOLDER "Artifact/Libraries")
@@ -851,6 +857,9 @@ else()
 endif()
 target_include_directories(ArtifactColorNode PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorNode PUBLIC ArtifactCore)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactColorNode PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 add_library(ArtifactColorSettings STATIC)
 set_target_properties(ArtifactColorSettings PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON FOLDER "Artifact/Libraries")
@@ -862,6 +871,9 @@ else()
 endif()
 target_include_directories(ArtifactColorSettings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorSettings PUBLIC ArtifactCore)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactColorSettings PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 add_library(ArtifactColorManagement STATIC)
 set_target_properties(ArtifactColorManagement PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON FOLDER "Artifact/Libraries")
@@ -873,6 +885,9 @@ else()
 endif()
 target_include_directories(ArtifactColorManagement PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorManagement PUBLIC ArtifactCore)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactColorManagement PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 add_library(ArtifactColorGrading STATIC)
 set_target_properties(ArtifactColorGrading PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON FOLDER "Artifact/Libraries")
@@ -884,6 +899,9 @@ else()
 endif()
 target_include_directories(ArtifactColorGrading PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorGrading PUBLIC ArtifactCore)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactColorGrading PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 target_link_libraries(ArtifactColor INTERFACE ArtifactColorManagement ArtifactColorGrading)
 
 set(ARTIFACT_GPU_FOUNDATION_MODULES
@@ -978,6 +996,7 @@ else()
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
     target_compile_options(ArtifactRender PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /EHsc
+    /WX- /permissive-
         "/FI${CMAKE_CURRENT_SOURCE_DIR}/../ArtifactCore/include/Compat/QtListForward.h")
     target_compile_definitions(ArtifactRender PRIVATE
         PLATFORM_WIN32
@@ -987,7 +1006,7 @@ if(ARTIFACT_COMPILER_MSVC_CL)
         _WIN32_WINNT=0x0A00
     )
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactRender PRIVATE /Zc:__cplusplus /utf-8 /wd5050)
+    target_compile_options(ArtifactRender PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
     target_compile_definitions(ArtifactRender PRIVATE
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -1027,7 +1046,7 @@ target_include_directories(ArtifactRenderTextSmoke PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine"
 )
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactRenderTextSmoke PRIVATE $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> /permissive-)
+    target_compile_options(ArtifactRenderTextSmoke PRIVATE $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> /permissive- /WX- /wd5050 /EHsc)
 endif()
 
 set(ARTIFACT_EFFECT_CONTRACT_MODULES
@@ -1514,6 +1533,9 @@ target_include_directories(ArtifactEffectsKeying PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsKeying PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsKeying PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 target_compile_definitions(ArtifactEffectsKeying PRIVATE PLATFORM_WIN32)
 
 # Blur effects are another cohesive spatial operator family.  Isolate the
@@ -1558,6 +1580,9 @@ target_include_directories(ArtifactEffectsBlur PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsBlur PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsBlur PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Procedural generators are kept in a small dedicated pack so generator
 # changes do not widen the remaining spatial-effects target.
@@ -1599,6 +1624,9 @@ target_include_directories(ArtifactEffectsGenerate PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsGenerate PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsGenerate PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Stateless distortion operators share the same image/property/parallel
 # boundary and are isolated from the remaining spatial-effects pack.
@@ -1650,6 +1678,9 @@ target_include_directories(ArtifactEffectsDistort PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsDistort PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsDistort PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Stylize operators share the same image/property/GPU-compute boundary and
 # are isolated from the remaining spatial-effects pack.
@@ -1697,6 +1728,9 @@ target_include_directories(ArtifactEffectsStylize PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsStylize PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsStylize PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Glow and directional-light operators share the same image/property and
 # optional GPU-compute boundary, so keep the complete glow family together.
@@ -1752,6 +1786,9 @@ target_include_directories(ArtifactEffectsGlow PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsGlow PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsGlow PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Lens distortion and optics compensation share the distortion-processing
 # boundary even though their current source entries live in different packs.
@@ -1793,6 +1830,9 @@ target_include_directories(ArtifactEffectsOptics PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsOptics PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsOptics PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Wave distortion is kept as a focused pack because it has a distinct
 # procedural operator contract and GPU-compute implementation.
@@ -1832,6 +1872,9 @@ target_include_directories(ArtifactEffectsWave PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsWave PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsWave PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Remaining image filters share the common GPU operator boundary and are kept
 # together so the residual Spatial target stays focused.
@@ -1881,6 +1924,9 @@ target_include_directories(ArtifactEffectsFilters PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsFilters PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsFilters PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # AddNoise is kept as a focused GPU/image operator pack.
 set(ARTIFACT_EFFECTS_NOISE_MODULES
@@ -1921,6 +1967,9 @@ target_include_directories(ArtifactEffectsNoise PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsNoise PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsNoise PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # SurfaceFX has a distinct graphics-surface contract and remains separate from
 # the generic image-effect packs.
@@ -1965,6 +2014,9 @@ target_link_libraries(ArtifactEffectsSurfaceFX PUBLIC
     ArtifactCoreAudio
     ArtifactRender
     ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsSurfaceFX PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # AutoMosaic has a distinct face-detection/CV boundary, so keep it outside the
 # generic spatial residual pack.
@@ -2004,6 +2056,9 @@ target_include_directories(ArtifactEffectsAutoMosaic PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsAutoMosaic PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsAutoMosaic PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Motion/flow rasterizers share Effect.Context and image-history semantics;
 # isolate them from the larger stateless rasterizer pack.
@@ -2051,6 +2106,9 @@ target_include_directories(ArtifactEffectsMotion PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsMotion PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsMotion PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Digital artifact operators share the frame-context/image boundary and are
 # isolated from the broader rasterizer pack.
@@ -2100,6 +2158,9 @@ target_include_directories(ArtifactEffectsDigital PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsDigital PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsDigital PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Pattern generators form a cohesive image/Property pack independent of the
 # remaining rasterizer operators.
@@ -2147,6 +2208,9 @@ target_include_directories(ArtifactEffectsPatterns PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsPatterns PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsPatterns PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Chromatic operators share the image/color-aberration boundary and are kept
 # separate from the remaining rasterizer effects.
@@ -2188,6 +2252,9 @@ target_include_directories(ArtifactEffectsChromatic PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsChromatic PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsChromatic PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Shadow operators share the same image/Property boundary and are kept in a
 # focused pack.
@@ -2231,6 +2298,9 @@ target_include_directories(ArtifactEffectsShadows PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsShadows PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsShadows PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Context-aware raster operators share the frame-context/image boundary and
 # are isolated from the stateless rasterizer remainder.
@@ -2276,6 +2346,9 @@ target_include_directories(ArtifactEffectsContextual PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsContextual PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsContextual PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Time-aware raster operators share Effect.Context and frame sampling
 # semantics, so isolate them from the stateless rasterizer remainder.
@@ -2317,6 +2390,9 @@ target_include_directories(ArtifactEffectsTemporalContext PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsTemporalContext PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsTemporalContext PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Final image-finishing operators share the common image/Property/GPU boundary
 # and are isolated from the rasterizer residual target.
@@ -2362,6 +2438,9 @@ target_include_directories(ArtifactEffectsFinishing PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentTools"
 )
 target_link_libraries(ArtifactEffectsFinishing PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactEffectsFinishing PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Spatial effects are independent per-frame operators.  Keep this pack separate
 # from color and history-dependent effects so new spatial effects do not widen
@@ -2721,6 +2800,12 @@ set_target_properties(Artifact ArtifactUiTest ArtifactAppRuntime PROPERTIES
     CXX_STANDARD 23
     CXX_STANDARD_REQUIRED ON
 )
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactAppRuntime PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactUiTest PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 set_target_properties(Artifact ArtifactUiTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
@@ -2807,7 +2892,7 @@ add_dependencies(Artifact ArtifactPythonAPIScripts)
 
 # Strict MSVC-cl only flags
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(Artifact PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
+    target_compile_options(Artifact PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive-)
     target_compile_definitions(Artifact PRIVATE
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -2815,10 +2900,10 @@ if(ARTIFACT_COMPILER_MSVC_CL)
         GLOG_USE_GLOG_EXPORT
         _WIN32_WINNT=0x0A00
     )
-    target_compile_options(Artifact PRIVATE /WX-)
+    target_compile_options(Artifact PRIVATE /WX- /wd5050 /permissive- /EHsc)
 elseif(ARTIFACT_FRONTEND_MSVC)
     # clang-cl / icx-cl (MSVC-like frontend)
-    target_compile_options(Artifact PRIVATE /Zc:__cplusplus /utf-8 /WX- /wd5050)
+    target_compile_options(Artifact PRIVATE /Zc:__cplusplus /utf-8 /WX- /wd5050 /permissive- /EHsc)
     target_compile_definitions(Artifact PRIVATE 
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -2949,7 +3034,7 @@ else()
     set_property(TARGET ArtifactGpuFoundation PROPERTY CXX_MODULE_STD OFF)
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(ArtifactGpuFoundation PRIVATE /Zf /Zc:__cplusplus /utf-8 /wd5050)
+    target_compile_options(ArtifactGpuFoundation PRIVATE /Zf /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
     target_compile_definitions(ArtifactGpuFoundation PRIVATE
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -2957,7 +3042,7 @@ if(ARTIFACT_COMPILER_MSVC_CL)
         _WIN32_WINNT=0x0A00
     )
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactGpuFoundation PRIVATE /Zc:__cplusplus /utf-8 /wd5050)
+    target_compile_options(ArtifactGpuFoundation PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
     target_compile_definitions(ArtifactGpuFoundation PRIVATE
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -3040,6 +3125,9 @@ target_include_directories(ArtifactTextRenderTargetRuntime PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentCore/Primitives/interface")
 target_link_libraries(ArtifactTextRenderTargetRuntime PUBLIC
     Qt6::Core Qt6::Gui ${DILIGENT_LIBS})
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactTextRenderTargetRuntime PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 # Contract-only boundary for the glyph submitter.  The implementation is
 # intentionally added in a later G2 step; keeping the interface in its own
@@ -3065,10 +3153,16 @@ target_include_directories(ArtifactTextGlyphSubmitterRuntime PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine/DiligentCore/Primitives/interface")
 target_link_libraries(ArtifactTextGlyphSubmitterRuntime PUBLIC
     ArtifactCoreTextRuntime Qt6::Core Qt6::Gui ${DILIGENT_LIBS})
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactTextGlyphSubmitterRuntime PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 
 add_executable(ArtifactTextGlyphSmoke EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/../experiments/TextAnimatorLab/artifact_text_glyph_smoke.cpp")
 target_compile_features(ArtifactTextGlyphSmoke PRIVATE cxx_std_23)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactTextGlyphSmoke PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 target_sources(ArtifactTextGlyphSmoke
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/Render/ArtifactTextGlyphShaderSources.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/Render/ArtifactTextGlyphSubmitter.cpp"
@@ -3125,21 +3219,21 @@ if(WIN32)
     )
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(ArtifactEffectContract PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
-    target_compile_options(ArtifactEffectsColor PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
-    target_compile_options(ArtifactEffectsTemporal PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
-    target_compile_options(ArtifactEffectsOptics PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
-    target_compile_options(ArtifactEffectsAutoMosaic PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
-    target_compile_options(ArtifactEffectsSpatial INTERFACE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
-    target_compile_options(ArtifactEffectsRasterizer INTERFACE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
-    target_compile_options(ArtifactEffectsResidual INTERFACE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050)
+    target_compile_options(ArtifactEffectContract PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive-)
+    target_compile_options(ArtifactEffectsColor PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsTemporal PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsOptics PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive-)
+    target_compile_options(ArtifactEffectsAutoMosaic PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive-)
+    target_compile_options(ArtifactEffectsSpatial INTERFACE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsRasterizer INTERFACE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsResidual INTERFACE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectContract PRIVATE /Zc:__cplusplus /utf-8 /wd5050)
-    target_compile_options(ArtifactEffectsColor PRIVATE /Zc:__cplusplus /utf-8 /wd5050)
-    target_compile_options(ArtifactEffectsTemporal PRIVATE /Zc:__cplusplus /utf-8 /wd5050)
-    target_compile_options(ArtifactEffectsSpatial INTERFACE /Zc:__cplusplus /utf-8 /wd5050)
-    target_compile_options(ArtifactEffectsRasterizer INTERFACE /Zc:__cplusplus /utf-8 /wd5050)
-    target_compile_options(ArtifactEffectsResidual INTERFACE /Zc:__cplusplus /utf-8 /wd5050)
+    target_compile_options(ArtifactEffectContract PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsColor PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsTemporal PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsSpatial INTERFACE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsRasterizer INTERFACE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsResidual INTERFACE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
 endif()
 
 # Qt6
@@ -3395,6 +3489,9 @@ else()
     set_property(TARGET ArtifactAppCoreSupport PROPERTY CXX_MODULE_STD OFF)
 endif()
 target_link_libraries(ArtifactAppCoreSupport PRIVATE ArtifactCore)
+if(ARTIFACT_FRONTEND_MSVC)
+    target_compile_options(ArtifactAppCoreSupport PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+endif()
 foreach(_artifact_shared_compile_property IN ITEMS
     COMPILE_DEFINITIONS
     COMPILE_OPTIONS
@@ -3476,10 +3573,10 @@ if(ARTIFACT_FEATURE_PROXY_WORKER)
         target_link_libraries(ArtifactProxyWorker PRIVATE mfplat mfreadwrite mfuuid mf ole32)
     endif()
     if(ARTIFACT_COMPILER_MSVC_CL)
-        target_compile_options(ArtifactProxyWorker PRIVATE /Zf /Zc:__cplusplus /utf-8 /WX-)
+        target_compile_options(ArtifactProxyWorker PRIVATE /Zf /Zc:__cplusplus /utf-8 /WX- /wd5050 /permissive- /EHsc)
         target_compile_definitions(ArtifactProxyWorker PRIVATE PLATFORM_WIN32 _WIN32_WINNT=0x0A00)
     elseif(ARTIFACT_FRONTEND_MSVC)
-        target_compile_options(ArtifactProxyWorker PRIVATE /Zc:__cplusplus /utf-8 /WX-)
+        target_compile_options(ArtifactProxyWorker PRIVATE /Zc:__cplusplus /utf-8 /WX- /wd5050 /permissive- /EHsc)
         target_compile_definitions(ArtifactProxyWorker PRIVATE PLATFORM_WIN32 _WIN32_WINNT=0x0A00)
     endif()
     add_dependencies(Artifact ArtifactProxyWorker)

@@ -82,6 +82,8 @@ struct LayerRigidBodyContactState {
   ArtifactCore::LayerID lastOtherLayerId;
   QPointF lastPoint;
   QPointF lastNormal;
+  QPointF maxImpactPoint;
+  QPointF maxImpactNormal;
   float maxImpactSpeed = 0.0f;
 };
 
@@ -622,6 +624,8 @@ public:
   const LayerEvaluationState& layerEvaluationState() const;
   void resetFractureState();
   void applyFractureImpact(const ArtifactCore::FractureImpact& impact);
+  void applyFractureImpact(const ArtifactCore::FractureImpact& impact,
+                           const QPointF& localImpactPoint);
   void drawFractureOverlay(ArtifactIRenderer* renderer, const QMatrix4x4& baseTransform,
                            const QSizeF& sourceSize, float opacityScale = 1.0f,
                            Diligent::ITextureView* sourceTexture = nullptr);

@@ -84,6 +84,24 @@ void drawJointAnchorOverlay(ArtifactIRenderer *renderer,
                             const ArtifactAbstractLayerPtr &targetLayer,
                             const JointAnchorOverlayState &state);
 
+// Read-only DTO for the selected Box/Circle collider modal overlay. Geometry
+// stays layer-local so the renderer follows the authored parent transform.
+struct ColliderEditOverlayState {
+  int shape = 0;
+  QRectF sourceBounds;
+  QPointF offset;
+  float width = 0.0f;
+  float height = 0.0f;
+  float radius = 0.0f;
+  QString readout;
+  int hoveredHandle = 0;
+  int draggingHandle = 0;
+};
+
+void drawColliderEditOverlay(ArtifactIRenderer *renderer,
+                             const ArtifactAbstractLayerPtr &layer,
+                             const ColliderEditOverlayState &state);
+
 enum class SelectionFrameHandle : int {
   None,
   TopLeft,

@@ -49,6 +49,9 @@ import Artifact.Composition.InitParams;
 import Artifact.Layer.InitParams;
 import Artifact.AI.WorkspaceAutomationQueueAccess;
 import Translation.Manager;
+import Utils.String.UniString;
+import Artifact.Project.Importer;
+import Frame.Range;
 
 namespace Artifact {
 using namespace ArtifactCore;

@@ -32,6 +32,7 @@ import Artifact.Project.HookBridge;
 
 
 import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
 import Event.Bus;
 import Utils.Id;
 import Artifact.Project;
@@ -105,6 +106,19 @@ namespace Artifact {
       };
       walk(root);
     }
+  }
+
+  void publishLoadedProjectCompositionEvents(
+      const ArtifactProjectPtr& projectPtr)
+  {
+    forEachProjectComposition(
+        projectPtr, [](const ArtifactCompositionPtr& composition) {
+          if (composition) {
+            ArtifactCore::globalEventBus().publish<CompositionCreatedEvent>(
+                CompositionCreatedEvent{composition->id().toString(),
+                                        QString()});
+          }
+        });
   }
 
   bool saveComponentBakeSidecar(
@@ -698,6 +712,7 @@ bool ArtifactProjectManager::loadFromFile(const QString& fullpath)
    // from the previously active project.
    impl_->projectDisplayName_ = impl_->currentProjectPtr_->settings().projectName();
    publishProjectCreatedEvent(impl_->projectDisplayName_);
+   publishLoadedProjectCompositionEvents(impl_->currentProjectPtr_);
    auto report = ArtifactProjectHealthChecker::check(impl_->currentProjectPtr_.get());
    if (!report.isHealthy) {
     qWarning() << "[loadFromFile] health issues detected:" << report.issues.size();
@@ -1062,6 +1077,7 @@ void ArtifactProjectManager::loadFromFileAsync(const QString& fullpath,
         // Keep the asynchronous load path consistent with the synchronous one.
         impl_->projectDisplayName_ = impl_->currentProjectPtr_->settings().projectName();
         publishProjectCreatedEvent(impl_->projectDisplayName_);
+        publishLoadedProjectCompositionEvents(impl_->currentProjectPtr_);
       }
 
       if (onFinished) onFinished(importResult);

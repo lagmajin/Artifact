@@ -84,7 +84,7 @@ ensureSoftBody(const ArtifactCore::LayerID& layerId);
 ArtifactCore::SharedPtr<ArtifactCore::SoftBodySolver> createSoftBodyGrid(
     const ArtifactCore::LayerID& layerId, float left, float top, float width,
     float height, int columns, int rows, float pointMass, float stiffness,
-    bool pinTopRow);
+    bool pinTopRow, float shearStiffness, float bendStiffness);
 void removeSoftBody(const ArtifactCore::LayerID& layerId);
 void clearSoftBodyColliders(const ArtifactCore::LayerID& layerId);
 void registerSoftBodyCollider(const ArtifactCore::LayerID& layerId,

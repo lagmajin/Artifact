@@ -768,6 +768,20 @@ bool CompositionRenderController::isInteractionBusy() const {
 bool CompositionRenderController::cancelGizmoInteraction() {
   if (impl_->gizmoSessionEnding_) return false;
   Impl::GizmoSessionEndGuard endSession(*impl_);
+  // Collider drag state is preview-only. Escape discards it without touching
+  // authored values or the fixed-step world and leaves no modal owner active.
+  if (impl_->colliderEditMode_ || impl_->colliderEditDragHandle_ != 0) {
+    impl_->colliderEditMode_ = false;
+    impl_->colliderEditDragHandle_ = 0;
+    impl_->hoveredColliderEditHandle_ = 0;
+    impl_->colliderEditDragLayer_.reset();
+    impl_->colliderEditBefore_ = {};
+    impl_->colliderEditPreview_ = {};
+    impl_->invalidateOverlayComposite();
+    finishViewportInteraction();
+    markRenderDirty();
+    return true;
+  }
   if (!impl_->orbitParameterDrag_.path.isEmpty()) {
     impl_->orbitParameterDrag_ = {};
     finishViewportInteraction();

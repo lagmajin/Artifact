@@ -1341,6 +1341,20 @@ bool ArtifactAudioLayer::getAudio(ArtifactCore::AudioSegment& outSegment,
   const bool pitchShiftActive =
       !useTimeRemapEarly && std::abs(impl_->pitchShiftSemitones_) > 1e-6f;
   const bool useStretchedWindow = preservePitchActive || pitchShiftActive;
+  const int outChannels = std::max(1, impl_->sourceChannelCount_);
+  AudioChannelLayout outLayout = AudioChannelLayout::Stereo;
+  const auto initializeOutput = [&]() {
+    outLayout = AudioChannelLayout::Stereo;
+    if (outChannels == 1) outLayout = AudioChannelLayout::Mono;
+    else if (outChannels == 2) outLayout = AudioChannelLayout::Stereo;
+    else if (outChannels == 6) outLayout = AudioChannelLayout::Surround51;
+    else if (outChannels == 8) outLayout = AudioChannelLayout::Surround71;
+    outSegment.sampleRate = sampleRate;
+    outSegment.layout = outLayout;
+    outSegment.channelData.resize(outChannels);
+    outSegment.setFrameCount(frameCount);
+    outSegment.zero();
+  };
   if (useStretchedWindow) {
     std::lock_guard<std::mutex> stretchLock(impl_->stretchedWindowMutex_);
     auto& cache = impl_->stretchedWindowCache_;
@@ -1479,6 +1493,7 @@ bool ArtifactAudioLayer::getAudio(ArtifactCore::AudioSegment& outSegment,
          stretchedOffset >= static_cast<long double>(stretchedLen))) {
       return false;
     }
+    initializeOutput();
     const auto stretchedSampleAt = [&](double position, int channel) {
       const qint64 frame0 = static_cast<qint64>(std::floor(position));
       if (frame0 < 0 || frame0 >= stretchedLen) {
@@ -1625,17 +1640,7 @@ bool ArtifactAudioLayer::getAudio(ArtifactCore::AudioSegment& outSegment,
       }
   }
 
-  const int outChannels = std::max(1, impl_->sourceChannelCount_);
-  AudioChannelLayout outLayout = AudioChannelLayout::Stereo;
-  if (outChannels == 1) outLayout = AudioChannelLayout::Mono;
-  else if (outChannels == 2) outLayout = AudioChannelLayout::Stereo;
-  else if (outChannels == 6) outLayout = AudioChannelLayout::Surround51;
-  else if (outChannels == 8) outLayout = AudioChannelLayout::Surround71;
-  outSegment.sampleRate = sampleRate;
-  outSegment.layout = outLayout;
-  outSegment.channelData.resize(outChannels);
-  outSegment.setFrameCount(frameCount);
-  outSegment.zero();
+  initializeOutput();
 
   if (!std::isfinite(samplePosition)) {
     return false;

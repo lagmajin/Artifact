@@ -44,7 +44,7 @@ if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
         /Zf
         /Zc:__cplusplus
         /utf-8
-        /wd5050
+        /WX- /wd5050 /permissive- /EHsc
     )
     target_compile_definitions(ArtifactDockFoundation PRIVATE
         PLATFORM_WIN32
@@ -52,6 +52,10 @@ if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
         _SILENCE_CXX23_ALIGNED_STORAGE_DEPRECATION_WARNING
         _WIN32_WINNT=0x0A00
     )
+endif()
+
+if(ARTIFACT_FRONTEND_MSVC AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    target_compile_options(ArtifactDockFoundation PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc /utf-8)
 endif()
 
 install(TARGETS ArtifactDockFoundation

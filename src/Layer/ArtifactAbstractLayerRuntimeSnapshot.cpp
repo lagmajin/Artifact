@@ -1,9 +1,14 @@
 module;
 #include <stop_token>
+#include <algorithm>
+#include <cmath>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QPointF>
+#include <QRectF>
 #include <QString>
+#include <QVector3D>
 
 #include <cstddef>
 #include <cstdint>
@@ -89,6 +94,10 @@ QJsonObject ArtifactAbstractLayer::serializeComponentRuntimeSnapshot(
   QJsonObject object;
   object.insert(QStringLiteral("version"), 1);
   object.insert(QStringLiteral("fracture"), fracture);
+  object.insert(QStringLiteral("fractureImpactPoint"),
+                componentSnapshotVectorToJson(QVector3D(
+                    static_cast<float>(data->fractureImpactPoint.x()),
+                    static_cast<float>(data->fractureImpactPoint.y()), 0.0f)));
   object.insert(QStringLiteral("particles"), particles);
   object.insert(QStringLiteral("fractureMotionLastFrame"),
                 componentSnapshotFrameToJson(data->fractureMotionLastFrame));
@@ -109,6 +118,24 @@ ArtifactAbstractLayer::deserializeComponentRuntimeSnapshot(
   }
 
   auto data = makeShared<LayerComponentRuntimeSnapshotData>();
+  if (object.contains(QStringLiteral("fractureImpactPoint"))) {
+    const QVector3D point = componentSnapshotVectorFromJson(
+        object.value(QStringLiteral("fractureImpactPoint")));
+    if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+      return {};
+    }
+    const QRectF bounds = localBounds();
+    data->fractureImpactPoint = bounds.isValid()
+        ? QPointF(std::clamp(static_cast<qreal>(point.x()), bounds.left(),
+                             bounds.right()),
+                  std::clamp(static_cast<qreal>(point.y()), bounds.top(),
+                             bounds.bottom()))
+        : QPointF(point.x(), point.y());
+  } else {
+    const QRectF bounds = localBounds();
+    data->fractureImpactPoint = bounds.isValid()
+        ? bounds.center() : QPointF();
+  }
   const QJsonObject fracture =
       object.value(QStringLiteral("fracture")).toObject();
   const int kind = fracture.value(QStringLiteral("kind")).toInt();

@@ -4896,6 +4896,11 @@ QImage ArtifactIRenderer::Impl::readbackChannelToImage(ArtifactIRenderer::Channe
   auto createAsyncResources = [&](RefCntAutoPtr<ITexture>& outStaging,
                                   RefCntAutoPtr<IFence>& outFence,
                                   const char* name) -> bool {
+    // The caller only selects an idle ring slot, so resources from a previous
+    // viewport size can be released before creating the resized pair. Diligent
+    // requires empty output references and rejects overwriting RefCntAutoPtr.
+    outStaging = nullptr;
+    outFence = nullptr;
     TextureDesc stagDesc;
     stagDesc.Name           = name;
     stagDesc.Type           = RESOURCE_DIM_TEX_2D;
