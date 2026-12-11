@@ -43,6 +43,7 @@ struct FractureRenderElement {
 
 struct LayerComponentRuntimeSnapshotData {
   ArtifactCore::FractureState fractureState;
+  bool fractureRigidBodyPhysics = false;
   ArtifactCore::NamedVector<ArtifactCore::ParticleVertex> componentParticles{
       ArtifactCore::ContainerName{"Layer.ComponentRuntimeParticles"}};
   std::int64_t fractureMotionLastFrame = std::numeric_limits<std::int64_t>::min();

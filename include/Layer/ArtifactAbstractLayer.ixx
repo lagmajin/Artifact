@@ -23,6 +23,7 @@ module;
 #include <QTransform>
 #include <QVariant>
 #include <QMatrix4x4>
+#include <QVector2D>
 #include <QVector3D>
 #include <TextureView.h>
 #define DILIGENT_BASICMATH_DISABLE_HASH_SUPPORT
@@ -619,9 +620,18 @@ public:
   void setJointBroken(bool broken);
   const ArtifactCore::FractureState& fractureState() const;
   const ArtifactCore::NamedVector<ArtifactCore::FractureShardMotion>& fractureShardMotions() const;
+  bool fractureSourceHidden() const;
   const LayerEvaluationState& layerEvaluationState() const;
   void resetFractureState();
   void applyFractureImpact(const ArtifactCore::FractureImpact& impact);
+  void applyFractureImpactAt(const ArtifactCore::FractureImpact& impact,
+                             const QPointF& localImpactPoint,
+                             bool queueEvent = true);
+  bool applyRigidBodyFractureImpact(float approachSpeed, float effectiveMass,
+                                    const QPointF& canvasImpactPoint,
+                                    const QVector2D& fallbackDirection);
+  bool syncFractureRigidBodyMotions(float deltaSeconds, std::int64_t frame);
+  void removeFractureRigidBodies();
   void drawFractureOverlay(ArtifactIRenderer* renderer, const QMatrix4x4& baseTransform,
                            const QSizeF& sourceSize, float opacityScale = 1.0f,
                            Diligent::ITextureView* sourceTexture = nullptr);

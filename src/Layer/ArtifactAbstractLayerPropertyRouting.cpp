@@ -1254,6 +1254,11 @@ const QHash<QString, RoutedPropertyMeta>& routedPropertyMetaTable() {
         [](const ArtifactAbstractLayerImpl& i) {
           return QVariant(i.fracturePreset_);
         }}},
+      {QStringLiteral("fracture.pattern"),
+       {PropertyType::Integer, -86,
+        [](const ArtifactAbstractLayerImpl& i) {
+          return QVariant(i.fracturePattern_);
+        }}},
       {QStringLiteral("fracture.crackThreshold"),
        {PropertyType::Float, -82,
         [](const ArtifactAbstractLayerImpl& i) {
@@ -2327,6 +2332,17 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     notifyLayerMutation(this, LayerDirtyFlag::Effect,
                         LayerDirtyReason::PropertyChanged);
     syncRoutedPropertyCache(QStringLiteral("fracture.preset"));
+    return true;
+  }
+  if (propertyPath == QStringLiteral("fracture.pattern")) {
+    const int pattern = std::clamp(value.toInt(), -1, 4);
+    if (impl_->fracturePattern_ != pattern) {
+      impl_->fracturePattern_ = pattern;
+      resetFractureState();
+    }
+    notifyLayerMutation(this, LayerDirtyFlag::Effect,
+                        LayerDirtyReason::PropertyChanged);
+    syncRoutedPropertyCache(QStringLiteral("fracture.pattern"));
     return true;
   }
   if (propertyPath == QStringLiteral("fracture.crackThreshold")) {

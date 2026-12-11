@@ -60,6 +60,7 @@ import Time.TimeRemap;
 import Artifact.Layer.Settings;
 import Artifact.Layer.Physics;
 import Artifact.Layer.Component.System;
+import Artifact.Composition.Abstract;
 import Artifact.Layer.Modifier;
 import Artifact.Layer.Matte;
 import Artifact.Layer.MaskMatteState;
@@ -98,6 +99,17 @@ using namespace ArtifactCore;
 using LayerAbstractUtilities::finiteClampedValue;
 using namespace LayerAbstractUtilities;
 namespace LayerPhysics = LayerPhysicsBridge;
+
+namespace {
+constexpr int kFractureRigidBodyCloneIndexBase = -1000000;
+constexpr float kPixelsPerSecondReference = 120.0f;
+constexpr float kPi = 3.14159265358979323846f;
+
+int fractureRigidBodyCloneIndex(const std::size_t shardIndex) {
+  return kFractureRigidBodyCloneIndexBase -
+         static_cast<int>(shardIndex);
+}
+}  // namespace
 
 void notifyLayerMutation(ArtifactAbstractLayer* layer, LayerDirtyFlag flag,
                          LayerDirtyReason reason);
@@ -386,7 +398,7 @@ void ArtifactAbstractLayer::drawFractureOverlay(ArtifactIRenderer* renderer,
       impl_->fractureMotionLastFrame_ != std::numeric_limits<int64_t>::min() &&
       frame != impl_->fractureMotionLastFrame_ + 1 &&
       frame != impl_->fractureMotionLastFrame_;
-  if (discontinuousFractureFrame) {
+  if (discontinuousFractureFrame && !impl_->fractureRigidBodyPhysics_) {
     resetFractureState();
   }
   if (impl_->fractureEnabled_ && impl_->fractureTriggerFrame_ >= 0) {
@@ -1505,6 +1517,10 @@ void ArtifactAbstractLayer::drawFractureOverlay(ArtifactIRenderer* renderer,
     FractureSettings prefractureSettings = makeFracturePreset(
         static_cast<FracturePreset>(std::clamp(
             impl_->fracturePreset_, 0, static_cast<int>(FracturePreset::Dust))));
+    if (impl_->fracturePattern_ >= 0) {
+      prefractureSettings.pattern = static_cast<FracturePattern>(
+          std::clamp(impl_->fracturePattern_, 0, 4));
+    }
     prefractureSettings.shardCount = std::max(1, impl_->fractureShardCount_);
     const auto physicsLod = LayerPhysics::fractureLodScale();
     prefractureSettings.shardCount = std::max(
@@ -1568,6 +1584,9 @@ void ArtifactAbstractLayer::drawFractureOverlay(ArtifactIRenderer* renderer,
           48.0f * std::clamp(physicsLod.debris, 0.0f, 1.0f))));
   const float dt = needsReset ? 0.0f : (1.0f / std::max(1.0, effectiveLayerFrameRate(this)));
   for (auto& shard : impl_->fractureState_.shards) {
+    if (impl_->fractureRigidBodyPhysics_) {
+      continue;
+    }
     ArtifactCore::stepFractureShardMotion(shard, dt, settings);
     applyFragmentFieldsAndFloorCollision(this, shard, baseTransform, dt);
   }
@@ -1684,12 +1703,14 @@ void ArtifactAbstractLayer::drawFractureOverlay(ArtifactIRenderer* renderer,
 }
 
 void ArtifactAbstractLayer::resetFractureState() {
+  removeFractureRigidBodies();
   ArtifactCore::resetFractureState(impl_->fractureState_);
   impl_->prefractureResult_ = FractureResult{};
   impl_->componentEvaluationState_.fragments.clear();
   impl_->componentEvaluationState_.fragmentGeometry.clear();
   impl_->componentEvaluationState_.clearTransientEvents();
   impl_->fractureMotionLastFrame_ = std::numeric_limits<int64_t>::min();
+  impl_->fractureRigidBodyPhysics_ = false;
   impl_->fractureTriggerLastFrame_ = std::numeric_limits<int64_t>::min();
   impl_->lastCollisionImpactFrame_ = std::numeric_limits<int64_t>::min();
   impl_->lastRigidWindForceFrame_ = std::numeric_limits<int64_t>::min();
@@ -1701,6 +1722,14 @@ void ArtifactAbstractLayer::resetFractureState() {
 }
 
 void ArtifactAbstractLayer::applyFractureImpact(const FractureImpact& impact) {
+  const QRectF bounds = localBounds();
+  applyFractureImpactAt(impact,
+      bounds.isValid() ? bounds.center() : QPointF());
+}
+
+void ArtifactAbstractLayer::applyFractureImpactAt(
+    const FractureImpact& impact, const QPointF& localImpactPoint,
+    const bool queueEvent) {
   if (!impl_->fractureEnabled_ &&
       !impl_->particleEmitterComponentEnabled_) {
     return;
@@ -1711,13 +1740,21 @@ void ArtifactAbstractLayer::applyFractureImpact(const FractureImpact& impact) {
   evaluationState.pendingParticleSpawns.clear();
   const QString ownerLayerId = id().toString();
   const QRectF impactBounds = localBounds();
+  const QPointF safeImpactPoint = impactBounds.isValid()
+      ? QPointF(std::clamp(localImpactPoint.x(), impactBounds.left(),
+                           impactBounds.right()),
+                std::clamp(localImpactPoint.y(), impactBounds.top(),
+                           impactBounds.bottom()))
+      : QPointF();
   const QVector3D impactPosition(
-      static_cast<float>(impactBounds.center().x()),
-      static_cast<float>(impactBounds.center().y()), 0.0f);
-  evaluationState.pendingFractures.push_back(LayerFractureEvent{
-      SimulationEntityId{ownerLayerId, QStringLiteral("layer.source"), 0, 0},
-      impactPosition, QVector3D(0.0f, impact.impulse, 0.0f), impact.stress,
-      static_cast<std::uint32_t>(std::max(1, impl_->fractureShardCount_))});
+      static_cast<float>(safeImpactPoint.x()),
+      static_cast<float>(safeImpactPoint.y()), 0.0f);
+  if (queueEvent) {
+    evaluationState.pendingFractures.push_back(LayerFractureEvent{
+        SimulationEntityId{ownerLayerId, QStringLiteral("layer.source"), 0, 0},
+        impactPosition, QVector3D(0.0f, impact.impulse, 0.0f), impact.stress,
+        static_cast<std::uint32_t>(std::max(1, impl_->fractureShardCount_))});
+  }
 
   const auto emitImpactParticles = [this, &impact]() {
     if (!impl_->particleEmitterComponentEnabled_ ||
@@ -1826,6 +1863,10 @@ void ArtifactAbstractLayer::applyFractureImpact(const FractureImpact& impact) {
   FractureSettings settings;
   settings = makeFracturePreset(static_cast<FracturePreset>(
       std::clamp(impl_->fracturePreset_, 0, static_cast<int>(FracturePreset::Dust))));
+  if (impl_->fracturePattern_ >= 0) {
+    settings.pattern = static_cast<FracturePattern>(
+        std::clamp(impl_->fracturePattern_, 0, 4));
+  }
   settings.shardCount = std::max(1, impl_->fractureShardCount_);
   settings.crackThreshold = impl_->fractureCrackThreshold_;
   settings.shatterThreshold = impl_->fractureShatterThreshold_;
@@ -1854,11 +1895,15 @@ void ArtifactAbstractLayer::applyFractureImpact(const FractureImpact& impact) {
   ArtifactCore::primeFractureShardMotion(impl_->fractureState_, settings, impact, localBounds());
   if (!impl_->fractureState_.shards.empty() &&
       (!impl_->prefractureResult_.valid ||
+       std::hypot(impl_->prefractureResult_.impactPoint.x() -
+                      static_cast<float>(safeImpactPoint.x()),
+                  impl_->prefractureResult_.impactPoint.y() -
+                      static_cast<float>(safeImpactPoint.y())) > 0.5f ||
        impl_->prefractureResult_.shards.size() !=
            impl_->fractureState_.shards.size())) {
     FractureEffect prefracture;
     prefracture.setSourceBounds(localBounds());
-    prefracture.setImpactPoint(localBounds().center());
+    prefracture.setImpactPoint(safeImpactPoint);
     prefracture.setSettings(settings);
     if (prefracture.generate()) {
       impl_->prefractureResult_ = prefracture.result();
@@ -1868,6 +1913,295 @@ void ArtifactAbstractLayer::applyFractureImpact(const FractureImpact& impact) {
                       &impl_->prefractureResult_,
                       impl_->componentEvaluationState_);
   emitImpactParticles();
+}
+
+bool ArtifactAbstractLayer::applyRigidBodyFractureImpact(
+    const float approachSpeed, const float effectiveMass,
+    const QPointF& canvasImpactPoint, const QVector2D& fallbackDirection) {
+  if (!impl_ || !impl_->fractureEnabled_ ||
+      impl_->fractureRigidBodyPhysics_ ||
+      !std::isfinite(approachSpeed) || approachSpeed <= 0.02f ||
+      !std::isfinite(effectiveMass) || effectiveMass <= 0.0f) {
+    return false;
+  }
+  auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+      impl_->composition_.data());
+  if (!composition) return false;
+  const auto world = LayerPhysics::compositionRigidWorld(composition->id());
+  if (!world) return false;
+
+  const std::int64_t frame = currentTimelineFrame(this);
+  const QTransform rest = getGlobalTransformAt(frame);
+  bool invertible = false;
+  const QTransform inverse = rest.inverted(&invertible);
+  const QPointF localImpactPoint = invertible
+      ? inverse.map(canvasImpactPoint)
+      : localBounds().center();
+  const QPointF inverseOrigin = inverse.map(QPointF());
+
+  QVector2D inheritedWorldVelocity;
+  for (std::size_t index = 0; index < world->bodyCount(); ++index) {
+    const auto& body = world->bodyAt(index);
+    if (body && body->ownerLayerId == id() && body->cloneIndex == -1) {
+      inheritedWorldVelocity = body->linearVelocity();
+      break;
+    }
+  }
+  const QVector2D inheritedLocalVelocity = invertible
+      ? QVector2D(inverse.map(QPointF(inheritedWorldVelocity.x(),
+                                     inheritedWorldVelocity.y())) -
+                  inverseOrigin)
+      : inheritedWorldVelocity;
+
+  const float speedRatio = approachSpeed / kPixelsPerSecondReference;
+  const float normalizedEnergy = std::clamp(
+      0.5f * effectiveMass * speedRatio * speedRatio *
+          std::max(0.0f, impl_->fractureImpactSensitivity_),
+      0.0f, 100000.0f);
+  FractureImpact impact;
+  impact.impulse = normalizedEnergy * 0.75f;
+  impact.stress = normalizedEnergy * 0.25f;
+  impact.speed = speedRatio;
+  impact.area = 1.0f;
+  applyFractureImpactAt(impact, localImpactPoint, false);
+  if (impl_->fractureState_.kind != FractureStateKind::Shattered ||
+      impl_->fractureState_.shards.empty() ||
+      !impl_->prefractureResult_.valid ||
+      impl_->prefractureResult_.shards.size() !=
+          impl_->fractureState_.shards.size()) {
+    return false;
+  }
+
+  const QRectF bounds = localBounds();
+  const float boundsDiagonal = std::max(
+      1.0f, static_cast<float>(std::hypot(bounds.width(), bounds.height())));
+  const float baseSpeed = std::max(
+      15.0f, impact.impulse * 120.0f * 0.18f);
+  QVector2D fallbackLocal = fallbackDirection;
+  if (invertible) {
+    fallbackLocal = QVector2D(
+        inverse.map(QPointF(fallbackDirection.x(), fallbackDirection.y())) -
+        inverseOrigin);
+  }
+  if (fallbackLocal.lengthSquared() > 0.000001f) {
+    fallbackLocal.normalize();
+  } else {
+    fallbackLocal = QVector2D(0.0f, -1.0f);
+  }
+
+  for (std::size_t index = 0;
+       index < impl_->fractureState_.shards.size(); ++index) {
+    auto& motion = impl_->fractureState_.shards[index];
+    const auto& source = impl_->prefractureResult_.shards[index];
+    motion.position = source.sourceCentroid;
+    const QVector2D offset(
+        source.sourceCentroid.x() - static_cast<float>(localImpactPoint.x()),
+        source.sourceCentroid.y() - static_cast<float>(localImpactPoint.y()));
+    const float distance = offset.length();
+    QVector2D direction = distance > 0.001f ? offset / distance
+                                            : fallbackLocal;
+    if (direction.lengthSquared() <= 0.000001f) direction = fallbackLocal;
+    const float distanceRatio = std::clamp(
+        distance / boundsDiagonal, 0.0f, 1.0f);
+    const float shardSpeed = baseSpeed * (0.4f + distanceRatio * 0.6f);
+    motion.velocity = QVector3D(
+        inheritedLocalVelocity.x() + direction.x() * shardSpeed,
+        inheritedLocalVelocity.y() + direction.y() * shardSpeed, 0.0f);
+    motion.rotation = 0.0f;
+    motion.age = 0.0f;
+    motion.opacity = 1.0f;
+    motion.active = true;
+  }
+
+  const float baseAngle = static_cast<float>(
+      std::atan2(rest.m12(), rest.m11()));
+  QTransform inverseRotation;
+  inverseRotation.rotateRadians(-baseAngle);
+  const float targetMass = std::clamp(
+      impl_->collisionMass_, 0.001f, 1000000.0f);
+  float totalShardWeight = 0.0f;
+  for (const auto& shard : impl_->prefractureResult_.shards) {
+    totalShardWeight += std::max(0.0f, shard.mass);
+  }
+  if (!std::isfinite(totalShardWeight) || totalShardWeight <= 0.0f) {
+    totalShardWeight = static_cast<float>(
+        impl_->prefractureResult_.shards.size());
+  }
+
+  NamedVector<SharedPtr<RigidBody2D>> createdBodies{
+      ContainerName{"Artifact.FractureRigidBodies"}};
+  createdBodies.reserve(impl_->prefractureResult_.shards.size());
+  constexpr std::size_t kMaxPolygonVertices = 8;
+  const float friction = std::clamp(impl_->collisionFriction_, 0.0f, 1.0f);
+  const float restitution = std::clamp(
+      impl_->physicsComponent_.settings().restitution, 0.0f, 1.0f);
+  // Physics2D's public polygon boundary accepts std::vector vertices;
+  // reuse this bounded workspace for the whole impact event.
+  std::vector<QVector2D> vertices;
+  vertices.reserve(kMaxPolygonVertices);
+  for (std::size_t index = 0;
+       index < impl_->prefractureResult_.shards.size(); ++index) {
+    const auto& source = impl_->prefractureResult_.shards[index];
+    if (source.polygon.size() < 3) break;
+    vertices.clear();
+    const QPointF sourceCenter(source.sourceCentroid.x(),
+                               source.sourceCentroid.y());
+    const auto& motion = impl_->fractureState_.shards[index];
+    const QPointF worldCenter = rest.map(
+        QPointF(motion.position.x(), motion.position.y()));
+    const std::size_t sourceVertexCount =
+        static_cast<std::size_t>(source.polygon.size());
+    const std::size_t vertexCount = std::min(
+        sourceVertexCount, kMaxPolygonVertices);
+    for (std::size_t vertex = 0; vertex < vertexCount; ++vertex) {
+      const std::size_t sourceIndex =
+          sourceVertexCount <= kMaxPolygonVertices
+              ? vertex
+              : vertex * sourceVertexCount / kMaxPolygonVertices;
+      const QPointF mapped = rest.map(
+          source.polygon[static_cast<int>(sourceIndex)]) -
+          rest.map(sourceCenter);
+      const QPointF local = inverseRotation.map(mapped);
+      vertices.emplace_back(static_cast<float>(local.x()),
+                            static_cast<float>(local.y()));
+    }
+    double twiceArea = 0.0;
+    for (std::size_t vertex = 0; vertex < vertices.size(); ++vertex) {
+      const QVector2D& first = vertices[vertex];
+      const QVector2D& second = vertices[(vertex + 1) % vertices.size()];
+      twiceArea += static_cast<double>(first.x()) * second.y() -
+                   static_cast<double>(second.x()) * first.y();
+    }
+    const float shardWeight = source.mass > 0.0f ? source.mass : 1.0f;
+    const float fragmentMass = targetMass * shardWeight / totalShardWeight;
+    const float polygonArea = std::max(
+        0.001f, static_cast<float>(std::abs(twiceArea) * 0.5));
+    auto body = world->addPolygonBody(
+        static_cast<float>(worldCenter.x()),
+        static_cast<float>(worldCenter.y()), vertices, true,
+        fragmentMass / polygonArea, friction, restitution);
+    if (!body) break;
+    body->ownerLayerId = id();
+    body->cloneIndex = fractureRigidBodyCloneIndex(index);
+    body->setMassAndInertia(fragmentMass, 1.0f);
+    body->setTransform(
+        QVector2D(static_cast<float>(worldCenter.x()),
+                  static_cast<float>(worldCenter.y())),
+        baseAngle + motion.rotation * kPi / 180.0f);
+    const QPointF mappedVelocity = rest.map(
+        QPointF(motion.velocity.x(), motion.velocity.y())) -
+        rest.map(QPointF());
+    body->setLinearVelocity(QVector2D(
+        static_cast<float>(mappedVelocity.x()),
+        static_cast<float>(mappedVelocity.y())));
+    body->setAngularVelocity(motion.angularVelocity.z() * kPi / 180.0f);
+    const float damping = std::clamp(
+        (1.0f - impl_->fractureShardDamping_) * 60.0f, 0.0f, 60.0f);
+    body->setLinearDamping(damping);
+    body->setAngularDamping(damping);
+    body->setAwake(true);
+    createdBodies.push_back(body);
+  }
+
+  if (createdBodies.size() != impl_->prefractureResult_.shards.size()) {
+    for (const auto& body : createdBodies) world->removeBody(body);
+    return false;
+  }
+
+  for (std::size_t index = 0; index < world->bodyCount();) {
+    const auto body = world->bodyAt(index);
+    if (body && body->ownerLayerId == id() && body->cloneIndex == -1) {
+      world->removeBody(body);
+      continue;
+    }
+    ++index;
+  }
+  impl_->fractureRigidBodyPhysics_ = true;
+  return true;
+}
+
+bool ArtifactAbstractLayer::syncFractureRigidBodyMotions(
+    const float deltaSeconds, const std::int64_t frame) {
+  if (!impl_ || !impl_->fractureRigidBodyPhysics_ ||
+      !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0f) {
+    return false;
+  }
+  auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+      impl_->composition_.data());
+  if (!composition) return false;
+  const auto world = LayerPhysics::compositionRigidWorld(composition->id());
+  if (!world) return false;
+  const QTransform rest = getGlobalTransformAt(frame);
+  bool invertible = false;
+  const QTransform inverse = rest.inverted(&invertible);
+  if (!invertible) return false;
+  const QPointF inverseOrigin = inverse.map(QPointF());
+  const float baseAngle = static_cast<float>(
+      std::atan2(rest.m12(), rest.m11()));
+
+  bool topologyChanged = false;
+  std::size_t index = 0;
+  while (index < world->bodyCount()) {
+    const auto body = world->bodyAt(index);
+    if (!body || body->ownerLayerId != id() ||
+        body->cloneIndex > kFractureRigidBodyCloneIndexBase) {
+      ++index;
+      continue;
+    }
+    const std::size_t shardIndex = static_cast<std::size_t>(
+        kFractureRigidBodyCloneIndexBase - body->cloneIndex);
+    if (shardIndex >= impl_->fractureState_.shards.size()) {
+      world->removeBody(body);
+      topologyChanged = true;
+      continue;
+    }
+    auto& shard = impl_->fractureState_.shards[shardIndex];
+    shard.age += deltaSeconds;
+    shard.opacity = std::clamp(
+        1.0f - shard.age / std::max(shard.lifetime, 0.001f), 0.0f, 1.0f);
+    if (shard.age >= shard.lifetime) {
+      shard.active = false;
+      shard.opacity = 0.0f;
+      world->removeBody(body);
+      topologyChanged = true;
+      continue;
+    }
+    const QVector2D worldPosition = body->position();
+    const QPointF localPosition = inverse.map(
+        QPointF(worldPosition.x(), worldPosition.y()));
+    const QVector2D worldVelocity = body->linearVelocity();
+    const QPointF localVelocity = inverse.map(
+        QPointF(worldVelocity.x(), worldVelocity.y())) - inverseOrigin;
+    shard.position.setX(static_cast<float>(localPosition.x()));
+    shard.position.setY(static_cast<float>(localPosition.y()));
+    shard.velocity.setX(static_cast<float>(localVelocity.x()));
+    shard.velocity.setY(static_cast<float>(localVelocity.y()));
+    shard.rotation = (body->angle() - baseAngle) * 180.0f / kPi;
+    shard.angularVelocity.setZ(body->angularVelocity() * 180.0f / kPi);
+    ++index;
+  }
+  return topologyChanged;
+}
+
+void ArtifactAbstractLayer::removeFractureRigidBodies() {
+  if (!impl_) return;
+  auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
+      impl_->composition_.data());
+  if (composition) {
+    const auto world = LayerPhysics::compositionRigidWorld(composition->id());
+    if (world) {
+      for (std::size_t index = 0; index < world->bodyCount();) {
+        const auto body = world->bodyAt(index);
+        if (body && body->ownerLayerId == id() &&
+            body->cloneIndex <= kFractureRigidBodyCloneIndexBase) {
+          world->removeBody(body);
+          continue;
+        }
+        ++index;
+      }
+    }
+  }
+  impl_->fractureRigidBodyPhysics_ = false;
 }
 
 } // namespace Artifact

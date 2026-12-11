@@ -1,6 +1,7 @@
 module;
 #include <QUuid>
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -398,6 +399,7 @@ void ArtifactAbstractLayerImpl::syncBuiltinComponentDescriptors() {
 
   auto fracture = makeFractureComponentDescriptor(fractureEnabled_);
   fracture.settings[QStringLiteral("preset")] = fracturePreset_;
+  fracture.settings[QStringLiteral("pattern")] = fracturePattern_;
   fracture.settings[QStringLiteral("shardCount")] = fractureShardCount_;
   fracture.settings[QStringLiteral("crackThreshold")] =
       static_cast<double>(fractureCrackThreshold_);
@@ -1584,7 +1586,8 @@ bool ArtifactAbstractLayer::hasRigidBodyPhysics() const {
     world = LayerPhysics::compositionRigidWorld(composition->id());
   }
   if (!world) return false;
-  for (const auto& body : world->getBodies()) {
+  for (std::size_t index = 0; index < world->bodyCount(); ++index) {
+    const auto& body = world->bodyAt(index);
     if (body && body->cloneIndex >= -1 && body->ownerLayerId == id()) return true;
   }
   return false;
@@ -1666,6 +1669,13 @@ const FractureState& ArtifactAbstractLayer::fractureState() const {
 
 const NamedVector<FractureShardMotion>& ArtifactAbstractLayer::fractureShardMotions() const {
   return impl_->fractureState_.shards;
+}
+
+bool ArtifactAbstractLayer::fractureSourceHidden() const {
+  return impl_ && impl_->fractureState_.kind == FractureStateKind::Shattered &&
+      std::isfinite(impl_->fractureState_.damage) &&
+      impl_->fractureState_.damage > 0.0f &&
+      !impl_->fractureState_.shards.empty();
 }
 
 void ArtifactAbstractLayer::enableSoftBodyPhysics() {
@@ -1770,6 +1780,7 @@ void ArtifactAbstractLayer::disableCloth3DPhysics() {
 }
 
 void ArtifactAbstractLayer::enableRigidBodyPhysics() {
+  if (impl_->fractureRigidBodyPhysics_) return;
   if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
           impl_->composition_.data());
       composition && currentTimelineFrame(this) <
@@ -1964,6 +1975,7 @@ void ArtifactAbstractLayer::syncSoftBodyPhysicsColliderToBounds() {
 }
 
 void ArtifactAbstractLayer::syncRigidBodyPhysicsToBounds() {
+  if (impl_->fractureRigidBodyPhysics_) return;
   auto world = LayerPhysics::rigidWorld(id());
   if (auto* composition = dynamic_cast<ArtifactAbstractComposition*>(
           impl_->composition_.data());
@@ -2124,7 +2136,8 @@ void ArtifactAbstractLayer::syncKinematicRigidBodyToAuthoredTransform() {
   const float angle = static_cast<float>(std::atan2(authored.m12(), authored.m11()));
   if (!std::isfinite(static_cast<float>(center.x())) ||
       !std::isfinite(static_cast<float>(center.y())) || !std::isfinite(angle)) return;
-  for (const auto& body : world->getBodies()) {
+  for (std::size_t index = 0; index < world->bodyCount(); ++index) {
+    const auto& body = world->bodyAt(index);
     if (!body || body->cloneIndex != -1 || body->ownerLayerId != id()) continue;
     body->setTransform(QVector2D(center), angle);
     body->setLinearVelocity({0.0f, 0.0f});
@@ -4031,6 +4044,7 @@ LayerComponentRuntimeSnapshot
 ArtifactAbstractLayer::captureComponentRuntimeSnapshot() const {
   auto snapshot = makeShared<LayerComponentRuntimeSnapshotData>();
   snapshot->fractureState = impl_->fractureState_;
+  snapshot->fractureRigidBodyPhysics = impl_->fractureRigidBodyPhysics_;
   snapshot->componentParticles = impl_->componentParticles_;
   snapshot->fractureMotionLastFrame = impl_->fractureMotionLastFrame_;
   snapshot->componentParticlesLastFrame = impl_->componentParticlesLastFrame_;
@@ -4055,6 +4069,7 @@ bool ArtifactAbstractLayer::restoreComponentRuntimeSnapshot(
     return false;
   }
   impl_->fractureState_ = data->fractureState;
+  impl_->fractureRigidBodyPhysics_ = data->fractureRigidBodyPhysics;
   impl_->componentParticles_ = data->componentParticles;
   impl_->fractureMotionLastFrame_ = data->fractureMotionLastFrame;
   impl_->componentParticlesLastFrame_ = data->componentParticlesLastFrame;

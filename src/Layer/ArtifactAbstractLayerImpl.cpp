@@ -186,6 +186,7 @@ public:
     bool celestialOrbitChannelsCached_ = false;
     bool fractureEnabled_ = false;
     int fracturePreset_ = static_cast<int>(FracturePreset::Glass);
+    int fracturePattern_ = -1; // -1 follows the selected profile.
     float fractureCrackThreshold_ = 1.0f;
     float fractureShatterThreshold_ = 2.5f;
     int fractureShardCount_ = 16;
@@ -213,6 +214,7 @@ public:
     float fragmentClonerOutputTimeOffsetFrames_ = 0.0f;
     FractureState fractureState_;
     FractureResult prefractureResult_;
+    bool fractureRigidBodyPhysics_ = false;
     mutable int64_t fractureMotionLastFrame_ = std::numeric_limits<int64_t>::min();
     mutable DynamicsChannel1D motionX_;
     mutable DynamicsChannel1D motionY_;

@@ -945,6 +945,18 @@ ArtifactAbstractLayer::getLayerPropertyGroups() const {
   fracturePresetProp->setSoftRange(0.0, 5.0);
   fractureGroup.addProperty(fracturePresetProp);
 
+  auto fracturePatternProp =
+      makeProp(QStringLiteral("fracture.pattern"), PropertyType::Integer,
+               impl_->fracturePattern_, -86);
+  fracturePatternProp->setDisplayLabel(QStringLiteral("Pattern"));
+  fracturePatternProp->setTooltip(
+      QStringLiteral("Fracture algorithm: -1 follows Profile, 0=Radial, 1=Grid, 2=Voronoi, 3=Hybrid, 4=Splinter."));
+  fracturePatternProp->setInlineHelp(
+      QStringLiteral("-1 = Profile default; 0–4 = explicit algorithm."));
+  fracturePatternProp->setHardRange(-1.0, 4.0);
+  fracturePatternProp->setSoftRange(-1.0, 4.0);
+  fractureGroup.addProperty(fracturePatternProp);
+
   auto fractureCrackThresholdProp =
       makeProp(QStringLiteral("fracture.crackThreshold"), PropertyType::Float,
                static_cast<double>(impl_->fractureCrackThreshold_), -82);

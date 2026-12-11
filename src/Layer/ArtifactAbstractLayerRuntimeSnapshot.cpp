@@ -42,6 +42,8 @@ QJsonObject ArtifactAbstractLayer::serializeComponentRuntimeSnapshot(
   fracture.insert(QStringLiteral("lastImpact"), data->fractureState.lastImpact);
   fracture.insert(QStringLiteral("crackProgress"),
                   data->fractureState.crackProgress);
+  fracture.insert(QStringLiteral("rigidBodyPhysics"),
+                  data->fractureRigidBodyPhysics);
   QJsonArray shards;
   for (const auto& shard : data->fractureState.shards) {
     QJsonObject object;
@@ -123,6 +125,8 @@ ArtifactAbstractLayer::deserializeComponentRuntimeSnapshot(
       fracture.value(QStringLiteral("lastImpact")).toDouble());
   data->fractureState.crackProgress = static_cast<float>(
       fracture.value(QStringLiteral("crackProgress")).toDouble());
+  data->fractureRigidBodyPhysics =
+      fracture.value(QStringLiteral("rigidBodyPhysics")).toBool(false);
   const QJsonArray shards = fracture.value(QStringLiteral("shards")).toArray();
   constexpr qsizetype kMaxPersistedShards = 65536;
   if (shards.size() > kMaxPersistedShards) {
