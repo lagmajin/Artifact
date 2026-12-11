@@ -179,6 +179,7 @@
     }
   },
   "render_queue": {
+    "job_tooltip_frame_range": "نطاق الإطارات: %1–%2",
     "accessible_name": "قائمة انتظار التصيير",
     "accessible_description": "راجع مهام تصيير التكوينات وأعد ترتيبها وراقبها.",
     "title": "مدير التصيير",

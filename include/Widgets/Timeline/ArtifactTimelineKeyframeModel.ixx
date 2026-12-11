@@ -6,6 +6,7 @@ module;
 #include <QVariant>
 #include <vector>
 #include <functional>
+#include <QVector>
 #include <wobjectdefs.h>
 
 export module Artifact.Timeline.KeyframeModel;
@@ -37,6 +38,12 @@ struct DopeSheetKeyframeEntry {
   LayerID layerId;
   QString propertyPath;
   KeyFrame keyframe;
+};
+
+struct TimelineKeyframeMove {
+  CompositionID compositionId;
+  DopeSheetKeyframeRef source;
+  RationalTime destination;
 };
 
 class ArtifactTimelineKeyframeModel : public QObject {
@@ -79,6 +86,8 @@ public:
                     const QString& propertyPath,
                     const RationalTime& fromTime,
                     const RationalTime& toTime);
+
+  bool moveKeyframesTogether(const QVector<TimelineKeyframeMove>& moves);
 
   bool removeKeyframe(const CompositionID& compId,
                       const LayerID& layerId,

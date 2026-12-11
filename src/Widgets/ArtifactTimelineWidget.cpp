@@ -24,6 +24,15 @@ module;
 #include <QMetaObject>
 #include <QMenu>
 #include <QInputDialog>
+#include <QDialog>
+#include <QSlider>
+#include <QGraphicsItem>
+#include <QGraphicsScene>
+#include <QGraphicsView>
+#include <QFocusEvent>
+#include <QKeyEvent>
+#include <QTreeWidget>
+#include <QVBoxLayout>
 #include <QJsonDocument>
 #include <QSettings>
 #include <QMouseEvent>
@@ -101,6 +110,7 @@ import Artifact.Widgets.Timeline.GlobalSwitches;
 import Artifact.Widgets.TimelinePresentation;
 import Artifact.Service.ActiveContext;
 import Artifact.Service.Project;
+import Artifact.Project.Items;
 import Artifact.Service.Playback;
 import Input.Surface.Manager;
 import Artifact.Service.ActiveContext;
@@ -629,6 +639,140 @@ protected:
 
 private:
   Callback callback_;
+};
+
+class TimelineSecondsSlider final : public QSlider {
+public:
+  explicit TimelineSecondsSlider(QWidget* parent)
+      : QSlider(Qt::Horizontal, parent) {}
+
+  std::function<void(int)> onValue;
+
+protected:
+  void sliderChange(SliderChange change) override {
+    QSlider::sliderChange(change);
+    if (change == SliderValueChange && onValue) onValue(value());
+  }
+};
+
+class MultiCompositionTrackView final : public QGraphicsView {
+public:
+  using QGraphicsView::QGraphicsView;
+  std::function<void(double)> moveSelected;
+  std::function<void(double)> seek;
+  void cancelInteraction() {
+    cancelDrag();
+    scrubbing_ = false;
+  }
+
+protected:
+  void mousePressEvent(QMouseEvent* event) override {
+    if (draggingKey_ || scrubbing_) {
+      event->accept();
+      return;
+    }
+    const QPoint point = event->position().toPoint();
+    press_ = mapToScene(point);
+    auto* item = itemAt(point);
+    draggingKey_ = event->button() == Qt::LeftButton && item &&
+                   item->data(0).isValid() && event->modifiers() == Qt::NoModifier;
+    if (draggingKey_) {
+      setFocus(Qt::MouseFocusReason);
+      if (!item->isSelected()) {
+        scene()->clearSelection();
+        item->setSelected(true);
+      }
+      for (auto* selected : scene()->selectedItems()) {
+        if (selected->data(0).isValid()) dragItems_.push_back({selected, selected->pos()});
+      }
+      event->accept();
+      return;
+    }
+    if (event->button() == Qt::LeftButton && press_.y() < 24 && seek) {
+      scrubbing_ = true;
+      seek(press_.x());
+      return;
+    }
+    QGraphicsView::mousePressEvent(event);
+  }
+
+  void mouseMoveEvent(QMouseEvent* event) override {
+    if (draggingKey_) {
+      const double delta = mapToScene(event->position().toPoint()).x() - press_.x();
+      for (const auto& item : dragItems_) {
+        item.marker->setPos(item.origin.x() + delta, item.origin.y());
+      }
+      return;
+    }
+    if (scrubbing_ && seek) {
+      seek(mapToScene(event->position().toPoint()).x());
+      return;
+    }
+    QGraphicsView::mouseMoveEvent(event);
+  }
+
+  void mouseReleaseEvent(QMouseEvent* event) override {
+    if (event->button() != Qt::LeftButton) {
+      QGraphicsView::mouseReleaseEvent(event);
+      return;
+    }
+    if (std::exchange(scrubbing_, false)) return;
+    if (draggingKey_) {
+      const double delta = mapToScene(event->position().toPoint()).x() - press_.x();
+      cancelDrag();
+      if (std::abs(delta) >= 4.0 && moveSelected) moveSelected(delta);
+      return;
+    }
+    QGraphicsView::mouseReleaseEvent(event);
+  }
+
+  void keyPressEvent(QKeyEvent* event) override {
+    if (draggingKey_ && event->key() == Qt::Key_Escape) {
+      cancelDrag();
+      event->accept();
+      return;
+    }
+    QGraphicsView::keyPressEvent(event);
+  }
+
+  void focusOutEvent(QFocusEvent* event) override {
+    cancelInteraction();
+    QGraphicsView::focusOutEvent(event);
+  }
+
+private:
+  struct DragItem {
+    QGraphicsItem* marker;
+    QPointF origin;
+  };
+
+  void cancelDrag() {
+    for (const auto& item : dragItems_) item.marker->setPos(item.origin);
+    dragItems_.clear();
+    draggingKey_ = false;
+  }
+
+  QVector<DragItem> dragItems_;
+  QPointF press_;
+  bool draggingKey_ = false;
+  bool scrubbing_ = false;
+};
+
+class MultiCompositionKeyframeDialog final : public QDialog {
+public:
+  using QDialog::QDialog;
+  std::function<void(bool)> stepHistory;
+
+protected:
+  void keyPressEvent(QKeyEvent* event) override {
+    if (stepHistory && (event->matches(QKeySequence::Undo) ||
+                        event->matches(QKeySequence::Redo))) {
+      stepHistory(event->matches(QKeySequence::Redo));
+      event->accept();
+      return;
+    }
+    QDialog::keyPressEvent(event);
+  }
 };
 
 QString audioWaveformCacheKey(const CompositionID &compositionId,
@@ -4884,6 +5028,7 @@ public:
   QVector<LayerID> searchResultLayerIds_;
   int searchResultIndex_ = -1;
    QVector<TimelineRowDescriptor> trackRows_;
+   bool modifiedPropertiesEmpty_ = false;
    std::vector<CurveTrack> curveTracks_;
    // updateCurvePropertyList() runs per seek; rebuild the QListWidget only
    // when the channel inventory actually changed.
@@ -6303,6 +6448,8 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
   displayModeCombo->addItem(tt("timeline.display_mode_keyframes_only", "Keyframes Only"), static_cast<int>(TimelineLayerDisplayMode::KeyframesOnly));
   displayModeCombo->addItem(tt("timeline.display_mode_audio", "Audio"), static_cast<int>(TimelineLayerDisplayMode::AudioOnly));
   displayModeCombo->addItem(tt("timeline.display_mode_video", "Video"), static_cast<int>(TimelineLayerDisplayMode::VideoOnly));
+  displayModeCombo->addItem(tt("timeline.display_mode_modified_properties", "Modified Properties"),
+                            static_cast<int>(TimelineLayerDisplayMode::ModifiedProperties));
   displayModeCombo->setItemIcon(
       0, QIcon(ArtifactCore::resolveIconPath(
              QStringLiteral("Studio/photo_filter.svg"))));
@@ -6605,8 +6752,14 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
   // identity changes and avoids Qt signal cross-threading issues.
   impl_->eventBusSubscriptions_.push_back(
       impl_->eventBus_.subscribe<TimelineVisibleRowsChangedEvent>(
-          [this](const TimelineVisibleRowsChangedEvent &) {
-            QMetaObject::invokeMethod(this, [this]() {
+          [this, layerTreeView, displayModeCombo](const TimelineVisibleRowsChangedEvent &) {
+            QMetaObject::invokeMethod(this, [this, layerTreeView, displayModeCombo]() {
+              const int modeIndex = displayModeCombo->findData(
+                  static_cast<int>(layerTreeView->displayMode()));
+              if (modeIndex >= 0 && modeIndex != displayModeCombo->currentIndex()) {
+                const QSignalBlocker blocker(displayModeCombo);
+                displayModeCombo->setCurrentIndex(modeIndex);
+              }
               refreshTracks();
               updateSelectionState();
               updateSearchState();
@@ -7110,9 +7263,393 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
                            Accessibility::scaledSize(34));
   moreButton->setToolTip(QStringLiteral("Timeline options"));
   moreButton->setAccessibleName(QStringLiteral("Timeline options"));
-  moreButton->setCallback([switchesMenu, moreButton]() {
-    switchesMenu->exec(moreButton->mapToGlobal(
-        QPoint(0, moreButton->height())));
+  auto *multiCompositionAction = switchesMenu->addAction(tr("Multi-Composition Keyframes"));
+  moreButton->setCallback([this, switchesMenu, moreButton, multiCompositionAction]() {
+    if (switchesMenu->exec(moreButton->mapToGlobal(QPoint(0, moreButton->height())))
+        != multiCompositionAction) return;
+    auto *service = ArtifactProjectService::instance();
+    if (!service || !service->hasProject()) return;
+
+    MultiCompositionKeyframeDialog dialog(this);
+    dialog.setWindowTitle(tr("Multi-Composition Keyframes"));
+    dialog.resize(720, 500);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *timeLabel = new QLabel(&dialog);
+    auto *ruler = new TimelineSecondsSlider(&dialog);
+    ruler->setAccessibleName(tr("Shared playhead (seconds)"));
+    ruler->setTickPosition(QSlider::TicksBelow);
+    layout->addWidget(timeLabel);
+    layout->addWidget(ruler);
+    auto *scene = new QGraphicsScene(&dialog);
+    auto *tracks = new MultiCompositionTrackView(scene, &dialog);
+    tracks->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    tracks->setDragMode(QGraphicsView::RubberBandDrag);
+    tracks->setMinimumHeight(180);
+    layout->addWidget(tracks, 2);
+    auto *tree = new QTreeWidget(&dialog);
+    tree->setHeaderLabels({tr("Composition / Layer / Property"), tr("Time (s)")});
+    tree->setColumnWidth(0, 500);
+    tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    tree->setUniformRowHeights(true);
+    layout->addWidget(tree);
+    auto *status = new QLabel(&dialog);
+    layout->addWidget(status);
+    auto *choose = new TimelineToolCallbackButton(&dialog);
+    choose->setText(tr("Choose and Reorder Compositions…"));
+    layout->addWidget(choose);
+    auto *preview = new TimelineToolCallbackButton(&dialog);
+    preview->setText(tr("Preview Current Row’s Composition"));
+    layout->addWidget(preview);
+    auto *move = new TimelineToolCallbackButton(&dialog);
+    move->setText(tr("Offset Selected Keys…"));
+    layout->addWidget(move);
+    auto *undoButton = new TimelineToolCallbackButton(&dialog);
+    undoButton->setText(tr("Undo"));
+    layout->addWidget(undoButton);
+    auto *redoButton = new TimelineToolCallbackButton(&dialog);
+    redoButton->setText(tr("Redo"));
+    layout->addWidget(redoButton);
+
+    struct RowKey {
+      CompositionID compositionId;
+      DopeSheetKeyframeRef key;
+    };
+    QVector<RowKey> rowKeys;
+    QStringList availableIds;
+    const auto collectCompositions = [&](auto&& self, const ProjectItem* item) -> void {
+      if (!item) return;
+      if (item->type() == eProjectItemType::Composition) {
+        const auto id = static_cast<const CompositionItem*>(item)->compositionId.toString();
+        if (!availableIds.contains(id)) availableIds.append(id);
+      }
+      for (const auto *child : item->children) self(self, child);
+    };
+    const auto refreshCompositionChoices = [&] {
+      availableIds.clear();
+      for (const auto *item : service->projectItems()) {
+        collectCompositions(collectCompositions, item);
+      }
+    };
+    refreshCompositionChoices();
+    QStringList visibleIds = availableIds;
+    ArtifactTimelineKeyframeModel model;
+    constexpr double ticksPerSecond = 1000.0;
+    constexpr double trackOrigin = 192.0;
+    double pixelsPerSecond = 100.0;
+    double trackBottom = 24.0;
+    QGraphicsLineItem *playhead = nullptr;
+    ArtifactCompositionWeakPtr scrubComposition;
+    double focusFps = 0.0;
+    int64_t focusFrames = 0;
+    qint64 lastSeek = -1;
+    const auto updateTimeLabel = [&](int tick) {
+      timeLabel->setText(tr("%1 s / %2 s").arg(
+          QString::number(tick / ticksPerSecond, 'f', 3),
+          QString::number(ruler->maximum() / ticksPerSecond, 'f', 3)));
+      if (playhead) {
+        const double x = trackOrigin + (tick / ticksPerSecond) * pixelsPerSecond;
+        playhead->setLine(x, 0.0, x, trackBottom);
+      }
+    };
+    const auto updateFocus = [&] {
+      const auto focusedComposition = service->currentComposition().lock();
+      scrubComposition = focusedComposition;
+      lastSeek = -1;
+      focusFps = focusedComposition ? focusedComposition->frameRate().framerate() : 0.0;
+      focusFrames = focusedComposition ? timelineCompositionFrameCount(focusedComposition, 1) : 0;
+      preview->setToolTip(focusedComposition
+          ? tr("Previewing %1").arg(focusedComposition->settings().compositionName().toQString())
+          : tr("No composition to preview"));
+    };
+    const auto populate = [&](const QVector<TimelineKeyframeMove>& selection = {}) {
+      tracks->cancelInteraction();
+      tree->clear();
+      rowKeys.clear();
+      playhead = nullptr;
+      scene->clear();
+      trackBottom = 24.0;
+      double durationSeconds = 0.0;
+      for (const auto& idText : visibleIds) {
+        const auto composition = safeCompositionLookup(CompositionID(idText));
+        if (!composition) continue;
+        const double fps = composition->frameRate().framerate();
+        if (std::isfinite(fps) && fps > 0.0) {
+          durationSeconds = std::max(durationSeconds,
+              timelineCompositionFrameCount(composition, 1) / fps);
+        }
+      }
+      pixelsPerSecond = durationSeconds > 0.0
+          ? std::min(100.0, 12000.0 / durationSeconds) : 100.0;
+      const double width = std::max(640.0, trackOrigin + durationSeconds * pixelsPerSecond + 24.0);
+      const auto textColor = tracks->palette().color(QPalette::Text);
+      const auto bandColor = tracks->palette().color(QPalette::AlternateBase);
+      const auto accent = tracks->palette().color(QPalette::Highlight);
+      QPolygonF keyDiamond;
+      keyDiamond << QPointF(0, -5) << QPointF(5, 0)
+                 << QPointF(0, 5) << QPointF(-5, 0);
+      const double tickStep = std::max(1.0, std::ceil(75.0 / pixelsPerSecond));
+      for (int i = 0; i <= 160 && i * tickStep <= durationSeconds; ++i) {
+        auto *label = scene->addSimpleText(tr("%1 s").arg(i * tickStep));
+        label->setBrush(QBrush(textColor));
+        label->setPos(trackOrigin + i * tickStep * pixelsPerSecond, 1.0);
+      }
+      updateFocus();
+      for (const auto& idText : visibleIds) {
+          const CompositionID id(idText);
+          const auto composition = safeCompositionLookup(id);
+          if (!composition) continue;
+          const double fps = composition->frameRate().framerate();
+          const bool validFps = std::isfinite(fps) && fps > 0.0;
+          scene->addRect(0.0, trackBottom, width, 24.0, QPen(Qt::NoPen), QBrush(bandColor));
+          auto *sectionLabel = scene->addSimpleText(
+              composition->settings().compositionName().toQString());
+          sectionLabel->setBrush(QBrush(textColor));
+          sectionLabel->setPos(4.0, trackBottom + 2.0);
+          trackBottom += 24.0;
+          auto *section = new QTreeWidgetItem(tree, {
+              composition->settings().compositionName().toQString(),
+              tr("%1 fps").arg(composition->frameRate().framerate())});
+          section->setData(0, Qt::UserRole + 1, idText);
+          section->setExpanded(true);
+          for (const auto& layer : composition->allLayerRef()) {
+            if (!layer) continue;
+            auto *layerLabel = scene->addSimpleText(
+                tracks->fontMetrics().elidedText(layer->layerName(), Qt::ElideRight, 170));
+            layerLabel->setBrush(QBrush(textColor));
+            layerLabel->setPos(16.0, trackBottom + 2.0);
+            if (validFps) {
+              const double first = layer->inPoint().framePosition() / fps;
+              const double span = (static_cast<double>(layer->outPoint().framePosition()) -
+                                   layer->inPoint().framePosition()) / fps;
+              scene->addRect(trackOrigin + first * pixelsPerSecond, trackBottom + 4.0,
+                             std::max(0.0, span * pixelsPerSecond), 14.0,
+                             QPen(Qt::NoPen), QBrush(accent));
+            }
+            auto *layerRow = new QTreeWidgetItem(section, {layer->layerName()});
+            layerRow->setFlags(layerRow->flags() & ~Qt::ItemIsSelectable);
+            trackBottom += 22.0;
+            QHash<QString, double> propertyLanes;
+            for (const auto& entry : model.collectDopeSheetKeyframesForLayer(id, layer->id())) {
+              const QString propertyLabel =
+                  ArtifactTimelineKeyframeModel::displayLabelForPropertyPath(entry.propertyPath);
+              const double seconds = validFps
+                  ? entry.keyframe.time.rescaledTo(layer->keyframeTimeScale()) / fps
+                  : entry.keyframe.time.toSeconds();
+              auto *keyRow = new QTreeWidgetItem(layerRow, {
+                  propertyLabel, QString::number(seconds, 'f', 3)});
+              keyRow->setData(0, Qt::UserRole, static_cast<qlonglong>(rowKeys.size()));
+              const bool selected = std::any_of(selection.cbegin(), selection.cend(),
+                  [&](const TimelineKeyframeMove& move) {
+                    return move.compositionId == id && move.source.layerId == entry.layerId &&
+                           move.source.propertyPath == entry.propertyPath &&
+                           move.destination == entry.keyframe.time;
+                  });
+              if (std::isfinite(seconds)) {
+                auto lane = propertyLanes.constFind(entry.propertyPath);
+                if (lane == propertyLanes.cend()) {
+                  propertyLanes.insert(entry.propertyPath, trackBottom);
+                  lane = propertyLanes.constFind(entry.propertyPath);
+                  auto *label = scene->addSimpleText(tracks->fontMetrics().elidedText(
+                      propertyLabel, Qt::ElideRight, 154));
+                  label->setBrush(QBrush(textColor));
+                  label->setPos(28.0, trackBottom + 1.0);
+                  trackBottom += 19.0;
+                }
+                auto *marker = scene->addPolygon(
+                    keyDiamond, QPen(Qt::black), QBrush(QColor(255, 214, 110)));
+                marker->setPos(trackOrigin + seconds * pixelsPerSecond, lane.value() + 9.0);
+                marker->setFlag(QGraphicsItem::ItemIsSelectable);
+                marker->setZValue(3.0);
+                marker->setData(0, static_cast<qlonglong>(rowKeys.size()));
+                if (selected) marker->setSelected(true);
+                marker->setToolTip(keyRow->text(0) + QStringLiteral(" · ") + keyRow->text(1));
+              }
+              rowKeys.push_back({id, {entry.layerId, entry.propertyPath, entry.keyframe.time}});
+            }
+            layerRow->setExpanded(true);
+          }
+      }
+      scene->setSceneRect(0.0, 0.0, width, trackBottom);
+      playhead = scene->addLine(QLineF(), QPen(textColor));
+      playhead->setZValue(2.0);
+      const auto onValue = std::exchange(ruler->onValue, {});
+      const int lastTick = static_cast<int>(std::clamp(
+          std::ceil(durationSeconds * ticksPerSecond), 0.0,
+          static_cast<double>(std::numeric_limits<int>::max())));
+      ruler->setRange(0, lastTick);
+      ruler->setTickInterval(std::max(1000, lastTick / 12));
+      updateTimeLabel(ruler->value());
+      ruler->onValue = onValue;
+      const auto *history = UndoManager::instance();
+      undoButton->setEnabled(history && history->canUndo());
+      redoButton->setEnabled(history && history->canRedo());
+    };
+    populate();
+    if (std::isfinite(focusFps) && focusFps > 0.0) {
+      ruler->setValue(static_cast<int>(std::clamp(
+          std::round(currentFrame() / focusFps * ticksPerSecond),
+          0.0, static_cast<double>(ruler->maximum()))));
+      updateTimeLabel(ruler->value());
+    }
+    ruler->onValue = [&](int tick) {
+      updateTimeLabel(tick);
+      if (!std::isfinite(focusFps) || focusFps <= 0.0 || focusFrames <= 0) return;
+      const double frame = std::round(tick / ticksPerSecond * focusFps);
+      const auto target = static_cast<qint64>(std::clamp(
+          frame, 0.0, static_cast<double>(std::min<int64_t>(
+              focusFrames - 1, std::numeric_limits<int>::max()))));
+      if (auto *app = ArtifactApplicationManager::instance()) {
+        if (auto *context = app->activeContextService()) {
+          const auto composition = scrubComposition.lock();
+          if (composition && context->activeComposition().get() == composition.get() &&
+              target != lastSeek) {
+            lastSeek = target;
+            context->seekToFrame(target);
+          }
+        }
+      }
+    };
+    choose->setCallback([&] {
+      refreshCompositionChoices();
+      QDialog picker(&dialog);
+      picker.setWindowTitle(tr("Displayed Compositions"));
+      auto *pickerLayout = new QVBoxLayout(&picker);
+      auto *items = new QListWidget(&picker);
+      items->setDragDropMode(QAbstractItemView::InternalMove);
+      pickerLayout->addWidget(items);
+      QStringList order;
+      for (const auto& id : visibleIds) {
+        if (availableIds.contains(id)) order.append(id);
+      }
+      for (const auto& id : availableIds) {
+        if (!order.contains(id)) order.append(id);
+      }
+      for (const auto& id : order) {
+        const auto composition = safeCompositionLookup(CompositionID(id));
+        if (!composition) continue;
+        auto *item = new QListWidgetItem(
+            composition->settings().compositionName().toQString(), items);
+        item->setData(Qt::UserRole, id);
+        item->setCheckState(visibleIds.contains(id) ? Qt::Checked : Qt::Unchecked);
+        item->setFlags((item->flags() | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
+      }
+      auto *apply = new TimelineToolCallbackButton(&picker);
+      apply->setText(tr("Apply"));
+      apply->setCallback([&picker] { picker.accept(); });
+      pickerLayout->addWidget(apply);
+      if (picker.exec() != QDialog::Accepted) return;
+      visibleIds.clear();
+      for (int i = 0; i < items->count(); ++i) {
+        const auto *item = items->item(i);
+        if (item->checkState() == Qt::Checked) {
+          visibleIds.append(item->data(Qt::UserRole).toString());
+        }
+      }
+      populate();
+    });
+    preview->setCallback([&] {
+      auto *section = tree->currentItem();
+      if (!section) return;
+      while (section->parent()) section = section->parent();
+      const CompositionID id(section->data(0, Qt::UserRole + 1).toString());
+      if (!service->changeCurrentComposition(id).success) {
+        status->setText(tr("Could not switch the preview composition."));
+        return;
+      }
+      updateFocus();
+      status->setText(preview->toolTip());
+      // The existing composition switch publishes its change first.
+      QTimer::singleShot(0, &dialog, [&] {
+        if (ruler->onValue) ruler->onValue(ruler->value());
+      });
+    });
+    const auto moveKeys = [&](const QVector<qsizetype>& indices, double offset) {
+      QVector<TimelineKeyframeMove> moves;
+      moves.reserve(indices.size());
+      for (const auto index : indices) {
+        const auto& row = rowKeys.at(index);
+        const auto composition = safeCompositionLookup(row.compositionId);
+        const auto layer = composition ? composition->layerById(row.key.layerId)
+                                       : ArtifactAbstractLayerPtr{};
+        if (!layer) {
+          populate();
+          status->setText(tr("A selected layer is no longer available."));
+          return;
+        }
+        const double fps = composition->frameRate().framerate();
+        const double frame = std::round(
+            row.key.time.rescaledTo(layer->keyframeTimeScale()) + offset * fps);
+        if (!std::isfinite(fps) || fps <= 0.0 || !std::isfinite(frame) || frame < 0.0 ||
+            frame >= timelineCompositionFrameCount(composition, 1) ||
+            frame > static_cast<double>(std::numeric_limits<int>::max())) {
+          status->setText(tr("A destination is outside its composition."));
+          return;
+        }
+        const auto sourceFrame = row.key.time.rescaledTo(layer->keyframeTimeScale());
+        moves.push_back({row.compositionId, row.key, frame == sourceFrame
+            ? row.key.time : layer->keyframeTimeAtFrame(static_cast<int64_t>(frame))});
+      }
+      if (model.moveKeyframesTogether(moves)) {
+        populate(moves);
+        status->setText(tr("Keyframes moved."));
+      } else {
+        status->setText(tr("Could not move the selection. Check locked layers and overlapping keys."));
+      }
+    };
+    tracks->seek = [&](double x) {
+      const double tick = (x - trackOrigin) / pixelsPerSecond * ticksPerSecond;
+      ruler->setValue(static_cast<int>(std::clamp(std::round(tick), 0.0,
+                                                static_cast<double>(ruler->maximum()))));
+    };
+    const auto selectedMarkers = [&] {
+      QVector<qsizetype> indices;
+      for (const auto* item : scene->selectedItems()) {
+        if (item->data(0).isValid()) indices.push_back(item->data(0).toLongLong());
+      }
+      return indices;
+    };
+    tracks->moveSelected = [&](double pixels) {
+      moveKeys(selectedMarkers(), pixels / pixelsPerSecond);
+    };
+    move->setCallback([&] {
+      auto indices = selectedMarkers();
+      if (indices.isEmpty()) {
+        for (const auto* item : tree->selectedItems()) {
+          const auto index = item->data(0, Qt::UserRole);
+          if (index.isValid()) indices.push_back(index.toLongLong());
+        }
+      }
+      if (indices.isEmpty()) {
+        status->setText(tr("Select keyframes to offset."));
+        return;
+      }
+      bool confirmed = false;
+      const double offset = QInputDialog::getDouble(&dialog, tr("Offset Selected Keys"),
+          tr("Offset (seconds)"), 0.0, -86400.0, 86400.0, 4, &confirmed);
+      if (confirmed && offset != 0.0) moveKeys(indices, offset);
+    });
+    dialog.stepHistory = [&](bool redo) {
+      auto *history = UndoManager::instance();
+      if (!history || (redo ? !history->canRedo() : !history->canUndo())) return;
+      if (redo) {
+        history->redo();
+      } else {
+        history->undo();
+      }
+      populate();
+    };
+    undoButton->setCallback([&] { dialog.stepHistory(false); });
+    redoButton->setCallback([&] { dialog.stepHistory(true); });
+    dialog.exec();
+    dialog.stepHistory = {};
+    undoButton->setCallback({});
+    redoButton->setCallback({});
+    ruler->onValue = {};
+    tracks->seek = {};
+    tracks->moveSelected = {};
+    choose->setCallback({});
+    preview->setCallback({});
+    move->setCallback({});
   });
   searchBarLayout->addWidget(moreButton);
   searchBarLayout->addWidget(miniKeyEditorButton);
@@ -9363,6 +9900,12 @@ void ArtifactTimelineWidget::refreshTracks() {
   }
 
   impl_->trackRows_ = visibleRows;
+  impl_->modifiedPropertiesEmpty_ =
+      impl_->layerTimelinePanel_ &&
+      impl_->layerTimelinePanel_->displayMode() == TimelineLayerDisplayMode::ModifiedProperties &&
+      std::none_of(visibleRows.cbegin(), visibleRows.cend(), [](const auto& row) {
+        return row.kind == TimelineRowKind::Property;
+      });
   QVector<int> trackHeights;
   const int trackCount = std::max(1, static_cast<int>(visibleRows.size()));
   trackHeights.reserve(trackCount);
@@ -11025,7 +11568,10 @@ void ArtifactTimelineWidget::updateKeyframeState()
       summary += QStringLiteral(" | %1").arg(hoveredText);
     }
   }
-  impl_->keyframeStatusLabel_->setText(summary);
+  impl_->keyframeStatusLabel_->setVisible(impl_->modifiedPropertiesEmpty_);
+  impl_->keyframeStatusLabel_->setText(impl_->modifiedPropertiesEmpty_
+      ? tt("timeline.display_mode_modified_empty", "No modified properties visible")
+      : summary);
   if (impl_->easingLabButton_) {
     const bool hasSelection =
         impl_->painterTrackView_ &&

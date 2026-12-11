@@ -179,6 +179,7 @@
     }
   },
   "render_queue": {
+    "job_tooltip_frame_range": "Intervalo de quadros: %1–%2",
     "accessible_name": "Fila de renderização",
     "accessible_description": "Revise, reordene e monitore tarefas de renderização de composições.",
     "title": "Gerenciador de renderização",

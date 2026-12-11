@@ -97,6 +97,8 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     QString encoderBackend;
     QString renderBackend;
     QString outputPath;
+    QString outputDetails;
+    QString preflightDetails;
   };
 
   ArtifactRenderQueueService* service = nullptr;
@@ -309,8 +311,8 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
       e.status = service->jobStatusAt(i);
       e.progress = service->jobProgressAt(i);
       e.errorMessage = service->jobErrorMessageAt(i);
+      const auto preflight = service->preflightRenderQueueAt(i);
       if (e.errorMessage.trimmed().isEmpty()) {
-        const auto preflight = service->preflightRenderQueueAt(i);
         if (preflight.hasErrors()) {
           const QStringList details =
               ArtifactRenderQueueService::formatPreflightDetails(preflight);
@@ -322,6 +324,24 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
       e.encoderBackend = service->jobEncoderBackendAt(i);
       e.renderBackend = service->jobRenderBackendAt(i);
       e.outputPath = service->jobOutputPathAt(i);
+      e.preflightDetails = ArtifactRenderQueueService::formatPreflightDetails(preflight)
+                               .join(QLatin1Char('\n'));
+      int startFrame = 0;
+      int endFrame = 0;
+      if (service->jobFrameRangeAt(i, &startFrame, &endFrame)) {
+        e.outputDetails = rqText(QStringLiteral("job_tooltip_frame_range"),
+                                  QStringLiteral("Frame range: %1–%2"))
+                              .arg(startFrame).arg(endFrame);
+      }
+      QString format, codec, profile;
+      int width = 0, height = 0, bitrateKbps = 0;
+      double fps = 0.0;
+      if (service->jobOutputSettingsAt(i, &format, &codec, &profile,
+                                       &width, &height, &fps, &bitrateKbps)) {
+        if (!e.outputDetails.isEmpty()) e.outputDetails += QLatin1Char('\n');
+        e.outputDetails += QStringLiteral("%1 / %2 · %3 × %4 · %5 fps")
+                               .arg(format, codec).arg(width).arg(height).arg(fps);
+      }
       jobs.append(e);
     }
     updateJobList();
@@ -417,6 +437,10 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     if (!job.errorMessage.isEmpty()) {
       tooltip += QString("\nError: %1").arg(job.errorMessage);
     }
+    if (!job.outputDetails.isEmpty()) tooltip += QLatin1Char('\n') + job.outputDetails;
+    if (!job.preflightDetails.isEmpty() && !tooltip.contains(job.preflightDetails)) {
+      tooltip += QLatin1Char('\n') + job.preflightDetails;
+    }
     return {line, textColor, tooltip};
   }
 
@@ -437,6 +461,7 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     const auto data = buildJobLineData(index);
     item->setToolTip(data.tooltip);
     if (auto* card = static_cast<RenderQueueJobCard*>(jobListWidget->itemWidget(item))) {
+      card->setToolTip(data.tooltip);
       const auto& job = jobs[index];
       card->setJob(normalizeStatus(job.status), job.name,
                    QFileInfo(job.outputPath).fileName(),
@@ -475,6 +500,7 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
       item->setToolTip(data.tooltip);
       jobListWidget->addItem(item);
       auto* card = new RenderQueueJobCard(jobListWidget);
+      card->setToolTip(data.tooltip);
       card->selected = [this, item]() {
         if (!jobListWidget) return;
         jobListWidget->setCurrentItem(item);

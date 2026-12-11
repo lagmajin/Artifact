@@ -635,6 +635,13 @@
     }
   },
   "timeline": {
+    "trim_draw_over_work_area": "在工作區內將修剪結束從 0% 動畫至 100%",
+    "trim_draw_undo": "為修剪結束加入動畫",
+    "replace_source_this_layer": "僅替換此圖層的素材…",
+    "display_mode_modified_properties": "已修改的屬性",
+    "display_mode_modified_empty": "沒有可見的已修改屬性",
+    "loop_selected_layers": "將所選圖層設為工作區並循環播放",
+    "loop_selected_keys": "將所選關鍵影格範圍設為工作區並循環播放",
     "delete_clip": "刪除片段",
     "duplicate_clip": "複製片段",
     "split_at_playhead": "在播放頭處分割",
@@ -2459,6 +2466,7 @@
     "preflight_heading": "渲染預檢"
   },
   "render_queue": {
+    "job_tooltip_frame_range": "影格範圍：%1–%2",
     "accessible_name": "渲染佇列",
     "accessible_description": "檢視、排序並監控合成渲染工作。",
     "title": "渲染管理員",
@@ -2497,6 +2505,8 @@
     "queue_ready": "佇列已就緒"
   },
   "viewport": {
+    "breadcrumb_parent_compositions": "父層合成",
+    "breadcrumb_no_parent": "沒有父層合成",
     "effect_choice": {
       "option_label": "%1（%2）",
       "action_label": "%1 · %2：%3"

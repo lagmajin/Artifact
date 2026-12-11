@@ -179,6 +179,7 @@
     }
   },
   "render_queue": {
+    "job_tooltip_frame_range": "Rango de fotogramas: %1–%2",
     "accessible_name": "Cola de renderizado",
     "accessible_description": "Revisa, reordena y supervisa los trabajos de renderizado de composiciones.",
     "title": "Administrador de renderizado",

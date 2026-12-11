@@ -179,6 +179,7 @@
     }
   },
   "render_queue": {
+    "job_tooltip_frame_range": "Plage d’images : %1–%2",
     "accessible_name": "File de rendu",
     "accessible_description": "Consulter, réorganiser et suivre les tâches de rendu des compositions.",
     "title": "Gestionnaire de rendu",

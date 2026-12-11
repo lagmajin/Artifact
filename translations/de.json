@@ -179,6 +179,7 @@
     }
   },
   "render_queue": {
+    "job_tooltip_frame_range": "Framebereich: %1–%2",
     "accessible_name": "Renderwarteschlange",
     "accessible_description": "Renderaufträge von Kompositionen prüfen, sortieren und überwachen.",
     "title": "Renderverwaltung",

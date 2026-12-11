@@ -708,6 +708,13 @@
     }
   },
   "timeline": {
+    "trim_draw_over_work_area": "ワークエリアでトリム終了を 0% から 100% にアニメーション",
+    "trim_draw_undo": "トリム終了をアニメーション",
+    "replace_source_this_layer": "このレイヤーの素材を差し替え…",
+    "display_mode_modified_properties": "変更済みプロパティ",
+    "display_mode_modified_empty": "表示できる変更済みプロパティがありません",
+    "loop_selected_layers": "選択レイヤーをワークエリアに設定してループ再生",
+    "loop_selected_keys": "選択キーの範囲をワークエリアに設定してループ再生",
     "add_soft_keyframe": "ソフトキーをここに追加",
     "soft_keys": "ソフトキー",
     "mark_soft_keys": "選択キーをソフト化",
@@ -2602,6 +2609,7 @@
     "preflight_heading": "レンダー事前確認"
   },
   "render_queue": {
+    "job_tooltip_frame_range": "フレーム範囲：%1～%2",
     "accessible_name": "レンダーキュー",
     "accessible_description": "コンポジションのレンダージョブを確認、並べ替え、監視します。",
     "title": "レンダーマネージャー",
@@ -2640,6 +2648,8 @@
     "queue_ready": "キューの準備完了"
   },
   "viewport": {
+    "breadcrumb_parent_compositions": "親コンポジション",
+    "breadcrumb_no_parent": "親コンポジションはありません",
     "effect_choice": {
       "option_label": "%1（%2）",
       "action_label": "%1 · %2: %3"

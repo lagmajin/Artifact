@@ -235,7 +235,16 @@ public:
     hideHandler_ = std::move(handler);
   }
 
+  void setShowHandler(std::function<void()> handler) {
+    showHandler_ = std::move(handler);
+  }
+
 protected:
+  void showEvent(QShowEvent *event) override {
+    if (showHandler_) showHandler_();
+    QMenu::showEvent(event);
+  }
+
   void hideEvent(QHideEvent *event) override {
     QMenu::hideEvent(event);
     if (hideHandler_) {
@@ -245,6 +254,7 @@ protected:
 
 private:
   HideHandler hideHandler_;
+  std::function<void()> showHandler_;
 };
 
 QString trackerPanelText(const QString& key, const QString& fallback) {
@@ -10654,51 +10664,68 @@ public:
     renderController_->setLineDebugKindVisible(LineDebugKind::MaskHandle, true);
   }
 
-  QVector<ArtifactCore::CompositionID> compositionBreadcrumb(
-      const ArtifactCore::CompositionID &currentId) const {
-    QVector<ArtifactCore::CompositionID> chain;
+  QVector<ArtifactCore::CompositionID> parentCompositions(
+      const ArtifactCore::CompositionID &childId) const {
+    QVector<ArtifactCore::CompositionID> parents;
     auto *svc = ArtifactProjectService::instance();
-    if (!svc || currentId.isNil()) return chain;
-    chain.push_back(currentId);
-    QSet<QString> visited;
-    visited.insert(currentId.toString());
-    for (int depth = 0; depth < 32; ++depth) {
-      const auto childId = chain.front();
-      ArtifactCore::CompositionID parentId;
-      const auto items = svc->projectItems();
-      std::function<void(ProjectItem *)> visit = [&](ProjectItem *item) {
-        if (!item || !parentId.isNil()) return;
+    if (!svc || childId.isNil()) return parents;
+    QSet<const ProjectItem*> visitedItems;
+    const auto visit = [&](auto&& self, const ProjectItem *item) -> void {
+        if (!item || visitedItems.contains(item)) return;
+        visitedItems.insert(item);
         if (item->type() == eProjectItemType::Composition) {
-          auto *compItem = static_cast<CompositionItem *>(item);
-          const auto parent = svc->findComposition(compItem->compositionId).ptr.lock();
+          const auto parentId = static_cast<const CompositionItem*>(item)->compositionId;
+          if (parentId == childId || parents.contains(parentId)) return;
+          const auto parent = svc->findComposition(parentId).ptr.lock();
           if (parent) {
             for (const auto &layer : parent->allLayerRef()) {
               const auto precomp =
                   ArtifactCore::dynamicPointerCast<ArtifactCompositionLayer>(layer);
               if (precomp && precomp->sourceCompositionId() == childId) {
-                parentId = compItem->compositionId;
-                return;
+                parents.push_back(parentId);
+                break;
               }
             }
           }
         }
-        for (ProjectItem *child : item->children) visit(child);
-      };
-      for (ProjectItem *item : items) visit(item);
-      if (parentId.isNil() || visited.contains(parentId.toString())) break;
+        for (const ProjectItem *child : item->children) self(self, child);
+    };
+    for (const ProjectItem *item : svc->projectItems()) visit(visit, item);
+    return parents;
+  }
+
+  QVector<ArtifactCore::CompositionID> compositionBreadcrumb(
+      const ArtifactCore::CompositionID &currentId,
+      const QVector<ArtifactCore::CompositionID>& immediateParents) const {
+    QVector<ArtifactCore::CompositionID> chain;
+    if (currentId.isNil()) return chain;
+    chain.push_back(currentId);
+    QSet<QString> visited;
+    visited.insert(currentId.toString());
+    for (int depth = 0; depth < 32; ++depth) {
+      const auto parents = depth == 0 ? immediateParents : parentCompositions(chain.front());
+      if (parents.size() != 1) break;
+      const auto parentId = parents.front();
+      if (visited.contains(parentId.toString())) break;
       visited.insert(parentId.toString());
       chain.prepend(parentId);
     }
     return chain;
   }
 
-  void syncBreadcrumb(const ArtifactCompositionPtr &comp) {
+  void syncBreadcrumb(const ArtifactCompositionPtr &comp, bool refresh = false) {
     if (!breadcrumbButton_ || !breadcrumbMenu_) return;
     const auto currentId = comp ? comp->id() : ArtifactCore::CompositionID{};
-    if (currentId == breadcrumbCompositionId_) return;
+    if (!refresh && currentId == breadcrumbCompositionId_) return;
     breadcrumbCompositionId_ = currentId;
     breadcrumbMenu_->clear();
-    const auto chain = compositionBreadcrumb(currentId);
+    const auto parents = parentCompositions(currentId);
+    auto chain = compositionBreadcrumb(currentId, parents);
+    const bool sharedChild = parents.size() > 1;
+    if (sharedChild) {
+      chain = parents;
+      chain.push_back(currentId);
+    }
     if (chain.isEmpty()) {
       breadcrumbButton_->setText(QStringLiteral("Navigate"));
       breadcrumbButton_->setEnabled(false);
@@ -10713,10 +10740,8 @@ public:
       if (!item) {
         continue;
       }
-      const QString label = item->settings().compositionName().toQString().trimmed();
-      if (label.isEmpty()) {
-        continue;
-      }
+      QString label = item->settings().compositionName().toQString().trimmed();
+      if (label.isEmpty()) label = id.toString();
       displayChain.push_back(id);
       labels.push_back(label);
     }
@@ -10725,12 +10750,22 @@ public:
       breadcrumbButton_->setEnabled(false);
       return;
     }
-    breadcrumbButton_->setText(labels.join(QStringLiteral(" > ")));
-    breadcrumbButton_->setEnabled(displayChain.size() > 1);
+    breadcrumbButton_->setText(sharedChild ? labels.back()
+                                           : labels.join(QStringLiteral(" > ")));
+    breadcrumbButton_->setEnabled(!currentId.isNil());
+    if (sharedChild) {
+      breadcrumbMenu_->addSection(TranslationManager::instance().tr(
+          QStringLiteral("viewport.breadcrumb_parent_compositions"),
+          QStringLiteral("Parent Compositions")));
+    } else if (displayChain.size() == 1) {
+      breadcrumbMenu_->addSection(TranslationManager::instance().tr(
+          QStringLiteral("viewport.breadcrumb_no_parent"),
+          QStringLiteral("No parent composition")));
+    }
     for (int i = 0; i < displayChain.size(); ++i) {
       QAction *action = breadcrumbMenu_->addAction(labels.at(i));
-      action->setEnabled(i != displayChain.size() - 1);
       const auto id = displayChain.at(i);
+      action->setEnabled(id != currentId);
       QObject::connect(action, &QAction::triggered, breadcrumbMenu_, [this, id]() {
         if (auto *svc = ArtifactProjectService::instance()) {
           const auto result = svc->changeCurrentComposition(id);
@@ -14307,7 +14342,12 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
   impl_->breadcrumbButton_->setText(QStringLiteral("Navigate"));
   impl_->breadcrumbButton_->setToolTip(
       QStringLiteral("Navigate parent/child compositions"));
-  impl_->breadcrumbMenu_ = new QMenu(impl_->breadcrumbButton_);
+  auto *breadcrumbMenu = new ViewportStateMenu(impl_->breadcrumbButton_);
+  breadcrumbMenu->setShowHandler([this] {
+    if (!impl_ || !impl_->renderController_) return;
+    impl_->syncBreadcrumb(impl_->renderController_->composition(), true);
+  });
+  impl_->breadcrumbMenu_ = breadcrumbMenu;
   polishEditorMenu(impl_->breadcrumbMenu_, this);
   impl_->breadcrumbButton_->setMenu(impl_->breadcrumbMenu_);
   impl_->breadcrumbButton_->setPopupMode(QToolButton::InstantPopup);

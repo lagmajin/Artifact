@@ -708,6 +708,13 @@
     }
   },
   "timeline": {
+    "trim_draw_over_work_area": "Animate Trim End from 0% to 100% over Work Area",
+    "trim_draw_undo": "Animate Trim End",
+    "replace_source_this_layer": "Replace Source for This Layer…",
+    "display_mode_modified_properties": "Modified Properties",
+    "display_mode_modified_empty": "No modified properties visible",
+    "loop_selected_layers": "Set Work Area and Loop Selected Layers",
+    "loop_selected_keys": "Set Work Area and Loop Selected Keys",
     "add_soft_keyframe": "Add Soft Keyframe Here",
     "soft_keys": "Soft Keys",
     "mark_soft_keys": "Mark Selected as Soft",
@@ -2602,6 +2609,7 @@
     "preflight_heading": "Render preflight checks"
   },
   "render_queue": {
+    "job_tooltip_frame_range": "Frame range: %1–%2",
     "accessible_name": "Render Queue",
     "accessible_description": "Review, reorder, and monitor composition render jobs.",
     "title": "Render Manager",
@@ -2640,6 +2648,8 @@
     "queue_ready": "Queue ready"
   },
   "viewport": {
+    "breadcrumb_parent_compositions": "Parent Compositions",
+    "breadcrumb_no_parent": "No parent composition",
     "effect_choice": {
       "option_label": "%1 (%2)",
       "action_label": "%1 · %2: %3"

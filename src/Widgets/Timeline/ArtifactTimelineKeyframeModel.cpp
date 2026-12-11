@@ -5,6 +5,7 @@ module;
 #include <memory>
 #include <QStringList>
 #include <QHash>
+#include <QSet>
 #include <QVector>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -24,6 +25,7 @@ import Artifact.Layer.Abstract.Utilities;
 import Property.Abstract;
 import Time.Rational;
 import Undo.UndoManager;
+import Artifact.Timeline.KeyframeUndoCommand;
 
 namespace Artifact {
 
@@ -736,6 +738,121 @@ bool ArtifactTimelineKeyframeModel::moveKeyframe(const CompositionID& compId,
         return true;
     }
     return false;
+}
+
+bool ArtifactTimelineKeyframeModel::moveKeyframesTogether(
+    const QVector<TimelineKeyframeMove>& moves) {
+    struct Change {
+        CompositionID compositionId;
+        LayerID layerId;
+        QString path;
+        std::vector<KeyFrame> before;
+        std::vector<KeyFrame> after;
+        QVector<RationalTime> movedTimes;
+        int64_t frameScale;
+        int64_t durationFrames;
+        QSet<int64_t> destinationFrames;
+    };
+    QVector<Change> changes;
+    bool moved = false;
+    auto* undo = UndoManager::instance();
+    auto* service = ArtifactProjectService::instance();
+    if (!undo || !service) return false;
+
+    for (const auto& move : moves) {
+        const auto& source = move.source;
+        if (!source.isValid() || !std::isfinite(move.destination.toSeconds()) ||
+            move.destination.toSeconds() < 0.0) return false;
+        auto change = std::find_if(changes.begin(), changes.end(), [&](const Change& item) {
+            return item.compositionId == move.compositionId &&
+                   item.layerId == source.layerId && item.path == source.propertyPath;
+        });
+        if (change == changes.end()) {
+            const auto lookup = resolveLayerProperty(
+                move.compositionId, source.layerId, source.propertyPath);
+            if (!lookup.success || lookup.layer->isLocked() ||
+                !lookup.prop->isAnimatable()) return false;
+            const auto composition = service->findComposition(move.compositionId).ptr.lock();
+            if (!composition) return false;
+            const auto keys = lookup.prop->getKeyFrames();
+            changes.push_back(Change{move.compositionId, source.layerId,
+                                     source.propertyPath, keys, keys, {},
+                                     lookup.layer->keyframeTimeScale(),
+                                     composition->frameRange().duration(), {}});
+            change = changes.end() - 1;
+        }
+        const auto key = std::find_if(change->before.cbegin(), change->before.cend(),
+            [&](const KeyFrame& frame) { return frame.time == source.time; });
+        if (key == change->before.cend() || change->movedTimes.contains(source.time)) {
+            return false;
+        }
+        change->movedTimes.push_back(source.time);
+        if (source.time != move.destination) {
+            const auto frame = move.destination.rescaledTo(change->frameScale);
+            if (frame < 0 || frame >= change->durationFrames ||
+                move.destination != RationalTime(frame, change->frameScale)) return false;
+            change->destinationFrames.insert(frame);
+        }
+        change->after[key - change->before.cbegin()].time = move.destination;
+        moved |= !(source.time == move.destination);
+    }
+    if (!moved) return false;
+
+    for (auto& change : changes) {
+        QSet<int64_t> occupiedDestinations;
+        for (const auto& key : change.after) {
+            const auto frame = key.time.rescaledTo(change.frameScale);
+            if (!change.destinationFrames.contains(frame)) continue;
+            if (occupiedDestinations.contains(frame)) return false;
+            occupiedDestinations.insert(frame);
+        }
+        std::sort(change.after.begin(), change.after.end(),
+                  [](const KeyFrame& a, const KeyFrame& b) { return a.time < b.time; });
+        if (std::adjacent_find(change.after.cbegin(), change.after.cend(),
+                [](const KeyFrame& a, const KeyFrame& b) { return a.time == b.time; })
+            != change.after.cend()) return false;
+    }
+
+    const auto apply = [changes = std::move(changes)](bool forward) {
+        QVector<ArtifactCore::AbstractPropertyPtr> properties;
+        QVector<ArtifactAbstractLayerPtr> layers;
+        properties.reserve(changes.size());
+        layers.reserve(changes.size());
+        const auto sameKey = [](const KeyFrame& a, const KeyFrame& b) {
+            return a.time == b.time && a.value == b.value &&
+                   a.interpolation == b.interpolation &&
+                   a.cp1_x == b.cp1_x && a.cp1_y == b.cp1_y &&
+                   a.cp2_x == b.cp2_x && a.cp2_y == b.cp2_y &&
+                   a.roving == b.roving && a.anchor == b.anchor &&
+                   a.colorLabel == b.colorLabel && a.soft == b.soft;
+        };
+        for (const auto& change : changes) {
+            const auto lookup = resolveLayerProperty(
+                change.compositionId, change.layerId, change.path);
+            if (!lookup.success || lookup.layer->isLocked() ||
+                !lookup.prop->isAnimatable()) return false;
+            const auto actual = lookup.prop->getKeyFrames();
+            const auto& expected = forward ? change.before : change.after;
+            if (!std::is_permutation(actual.begin(), actual.end(),
+                                     expected.begin(), expected.end(), sameKey)) return false;
+            properties.push_back(lookup.prop);
+            layers.push_back(lookup.layer);
+        }
+        for (qsizetype i = 0; i < changes.size(); ++i) {
+            restorePropertyKeyframes(properties[i], forward ? changes[i].after : changes[i].before);
+        }
+        for (qsizetype i = 0; i < changes.size(); ++i) {
+            const auto& change = changes[i];
+            if (change.path.startsWith(QStringLiteral("deformation2D."))) {
+                layers[i]->syncDeformation2DControlProperty(change.path);
+            }
+            notifyLayerChanged(layers[i], change.compositionId, change.layerId);
+        }
+        return true;
+    };
+    return undo->push(std::make_unique<TimelineKeyframeSnapshotCommand>(
+        tr("Move Keyframes Across Compositions"),
+        [apply] { return apply(true); }, [apply] { return apply(false); }));
 }
 
 bool ArtifactTimelineKeyframeModel::removeKeyframe(const CompositionID& compId,

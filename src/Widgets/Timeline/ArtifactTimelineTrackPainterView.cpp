@@ -82,6 +82,9 @@ import Artifact.Timeline.KeyframeModel;
 import Artifact.Timeline.KeyBinding;
 import Artifact.Service.Project;
 import Artifact.Service.Playback;
+import Artifact.Playback.Types;
+import Artifact.Layer.Shape;
+import Shape.Operator;
 import Artifact.Service.ActiveContext;
 import Event.Bus;
 import Artifact.Event.Layer.Change.Types;
@@ -10507,6 +10510,7 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
   QAction *moveSelectedToPlayheadAct = nullptr;
   QAction *fitSelectedToWorkAreaAct = nullptr;
   QAction *setWorkAreaToSelectedAct = nullptr;
+  QAction *loopSelectedLayersAct = nullptr;
   QAction *editBlendModeAct = nullptr;
   QAction *editOpacityAct = nullptr;
   QAction *editAudioFadesAct = nullptr;
@@ -10552,6 +10556,8 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
         rangeMenu->addAction(tt("timeline.fit_selected_to_work_area", "Fit Selected to Work Area"));
     setWorkAreaToSelectedAct =
         rangeMenu->addAction(tt("timeline.set_work_area_to_selected", "Set Work Area to Selected"));
+    loopSelectedLayersAct = rangeMenu->addAction(
+        tt("timeline.loop_selected_layers", "Set Work Area and Loop Selected Layers"));
     if (composition) {
       const auto &clip = impl_->clips_[clipHit.clipIndex];
       const auto clipLayer = composition->layerById(clip.layerId);
@@ -10576,7 +10582,7 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
       if (supportsSourceRelink) {
         QMenu *mediaMenu = menu.addMenu(tt("timeline.media", "Media"));
         relinkSourceAct = mediaMenu->addAction(
-            tt("timeline.relink_source", "Relink Source..."));
+            tt("timeline.replace_source_this_layer", "Replace Source for This Layer…"));
         if (!sourcePath.isEmpty()) {
           revealSourceFolderAct = mediaMenu->addAction(
               tt("timeline.reveal_source_folder", "Reveal Source Folder"));
@@ -10607,9 +10613,114 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
     deleteClipAct = menu.addAction(tt("timeline.delete_layer", "Delete Layer"));
   }
 
+  const auto loopWorkArea = [&](const ArtifactCore::FrameRange& requested) {
+    auto *playback = ArtifactPlaybackService::instance();
+    if (!playback || playback->currentComposition() != composition ||
+        !requested.isValid() || requested.isEmpty()) return false;
+    const bool changed = playback->setWorkAreaRange(composition, requested);
+    const auto applied = composition->workAreaRange();
+    if (applied.start() == requested.start() && applied.end() == requested.end()) {
+      playback->pause();
+      playback->setPlaybackRangeMode(PlaybackRangeMode::WorkArea);
+      playback->setLooping(true);
+      playback->playFromFrame(FramePosition(applied.start()));
+    }
+    return changed;
+  };
+  QAction *loopSelectedKeysAct = nullptr;
+  ArtifactCore::FrameRange selectedKeyRange;
+  if (composition && selectedMarkers.size() >= 2) {
+    qint64 first = std::numeric_limits<qint64>::max();
+    qint64 last = std::numeric_limits<qint64>::min();
+    for (const auto& marker : selectedMarkers) {
+      if (!std::isfinite(marker.frame) ||
+          marker.frame < static_cast<double>(std::numeric_limits<int>::min()) ||
+          marker.frame > static_cast<double>(std::numeric_limits<int>::max())) continue;
+      const auto frame = static_cast<qint64>(std::llround(marker.frame));
+      first = std::min(first, frame);
+      last = std::max(last, frame);
+    }
+    if (first < last) {
+      selectedKeyRange = ArtifactCore::FrameRange(first, last + 1);
+      selectedKeyRange.clip(composition->frameRange());
+      if (selectedKeyRange.isValid() && !selectedKeyRange.isEmpty()) {
+        loopSelectedKeysAct = menu.addAction(tt(
+            "timeline.loop_selected_keys", "Set Work Area and Loop Selected Keys"));
+      }
+    }
+  }
+  QAction *drawTrimOverWorkAreaAct = nullptr;
+  ArtifactCore::AbstractPropertyPtr offeredTrimProperty;
+  const auto trimEndProperty = [&](const ArtifactAbstractLayerPtr& layer)
+      -> ArtifactCore::AbstractPropertyPtr {
+    if (!layer || !targetPropertyPath.startsWith(QStringLiteral("shape.operator.")) ||
+        !targetPropertyPath.endsWith(QStringLiteral(".end"))) return {};
+    bool indexValid = false;
+    const int index = targetPropertyPath.section(QLatin1Char('.'), 2, 2).toInt(&indexValid);
+    const auto shape = ArtifactCore::dynamicPointerCast<ArtifactShapeLayer>(layer);
+    if (!indexValid || !shape || index < 0 || index >= shape->shapeOperatorCount() ||
+        shape->shapeOperatorTypeAt(index) != ArtifactCore::ShapeOperatorType::TrimPaths) return {};
+    return findLayerPropertyByPath(layer, targetPropertyPath);
+  };
+  const auto trimDrawRange = [&](const ArtifactAbstractLayerPtr& layer) {
+    auto range = composition->workAreaRange();
+    range.clip(composition->frameRange());
+    range.clip(ArtifactCore::FrameRange(layer->inPoint().framePosition(),
+                                        layer->outPoint().framePosition()));
+    return range;
+  };
+  const auto canAddTrimKeys = [](const ArtifactAbstractLayerPtr& layer,
+                                 const ArtifactCore::AbstractPropertyPtr& property) {
+    return layer && !layer->isLocked() && property && property->isAnimatable() &&
+           !property->hasKeyFrames() && !property->hasExpression();
+  };
+  if (canEditFocusedProperty) {
+    const auto layer = composition->layerById(targetLayerId);
+    offeredTrimProperty = trimEndProperty(layer);
+    if (offeredTrimProperty) {
+      drawTrimOverWorkAreaAct = menu.addAction(tt("timeline.trim_draw_over_work_area",
+          "Animate Trim End from 0% to 100% over Work Area"));
+      const auto range = trimDrawRange(layer);
+      drawTrimOverWorkAreaAct->setEnabled(
+          UndoManager::instance() && canAddTrimKeys(layer, offeredTrimProperty) &&
+          range.isValid() && range.duration() >= 2);
+    }
+  }
   const QAction *chosen = menu.exec(
       accessibilityMenuPosition(menu, event->globalPos()));
   if (!chosen) {
+    event->accept();
+    return;
+  }
+  if (chosen == loopSelectedKeysAct) {
+    loopWorkArea(selectedKeyRange);
+    event->accept();
+    return;
+  }
+  if (chosen == drawTrimOverWorkAreaAct) {
+    const auto layer = composition->layerById(targetLayerId);
+    const auto property = trimEndProperty(layer);
+    auto *undo = UndoManager::instance();
+    if (undo && property.get() == offeredTrimProperty.get() && canAddTrimKeys(layer, property)) {
+      const auto range = trimDrawRange(layer);
+      if (range.isValid() && range.duration() >= 2) {
+        KeyFrame startKey;
+        startKey.time = layer->keyframeTimeAtFrame(range.start());
+        startKey.value = 0.0;
+        KeyFrame endKey;
+        endKey.time = layer->keyframeTimeAtFrame(range.end() - 1);
+        endKey.value = 100.0;
+        if (undo->push(std::make_unique<SetLayerPropertyKeyframesCommand>(
+                layer, targetPropertyPath, property->getKeyFrames(),
+                std::vector<KeyFrame>{startKey, endKey},
+                tt("timeline.trim_draw_undo", "Animate Trim End")))) {
+          layer->changed();
+          ArtifactCore::globalEventBus().publish<LayerChangedEvent>(LayerChangedEvent{
+              composition->id().toString(), layer->id().toString(),
+              LayerChangedEvent::ChangeType::Modified});
+        }
+      }
+    }
     event->accept();
     return;
   }
@@ -11325,7 +11436,7 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
   }
 
   if ((chosen == moveSelectedToPlayheadAct || chosen == fitSelectedToWorkAreaAct ||
-       chosen == setWorkAreaToSelectedAct) &&
+       chosen == setWorkAreaToSelectedAct || chosen == loopSelectedLayersAct) &&
       composition) {
     auto *selManager = ArtifactApplicationManager::instance()
                            ? ArtifactApplicationManager::instance()->layerSelectionManager()
@@ -11375,7 +11486,8 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
         }
         changed |= applyTimelineLayerRangeEdit(layer, workStart, workDuration, false);
       }
-    } else if (chosen == setWorkAreaToSelectedAct && !orderedLayers.isEmpty()) {
+    } else if ((chosen == setWorkAreaToSelectedAct || chosen == loopSelectedLayersAct) &&
+               !orderedLayers.isEmpty()) {
       qint64 minIn = std::numeric_limits<qint64>::max();
       qint64 maxOut = 0;
       for (const auto &layer : orderedLayers) {
@@ -11386,11 +11498,18 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
         maxOut = std::max(maxOut, layer->outPoint().framePosition());
       }
       if (minIn != std::numeric_limits<qint64>::max() && maxOut > minIn) {
-        if (auto *playback = ArtifactPlaybackService::instance()) {
-          changed = playback->setWorkAreaRange(
-              composition, ArtifactCore::FrameRange(minIn, maxOut));
-        } else {
-          composition->setWorkAreaRange(ArtifactCore::FrameRange(minIn, maxOut));
+        auto requested = ArtifactCore::FrameRange(minIn, maxOut);
+        requested.clip(composition->frameRange());
+        if (!requested.isValid() || requested.isEmpty()) {
+          event->accept();
+          return;
+        }
+        if (chosen == loopSelectedLayersAct) {
+          changed = loopWorkArea(requested);
+        } else if (auto *playback = ArtifactPlaybackService::instance()) {
+          changed = playback->setWorkAreaRange(composition, requested);
+        } else if (chosen == setWorkAreaToSelectedAct) {
+          composition->setWorkAreaRange(requested);
           changed = true;
         }
       }
@@ -11965,9 +12084,11 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
       return;
     }
     if (chosen == relinkSourceAct && layer) {
+      const LayerID replaceLayerId = layer->id();
+      const CompositionID replaceCompositionId = composition->id();
       QString sourcePath;
       QString sourceFilter = tt("timeline.media_files", "Media Files (*.*)");
-      QString dialogTitle = tt("timeline.relink_source_title", "Relink Source");
+      const QString dialogTitle = tt("timeline.replace_source_this_layer", "Replace Source for This Layer…");
       if (const auto audioLayer =
               ArtifactCore::dynamicPointerCast<ArtifactAudioLayer>(layer)) {
         sourcePath = audioLayer->sourcePath().trimmed();
@@ -11990,7 +12111,10 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
           sourceFilter);
       if (!selectedPath.isEmpty()) {
         if (auto *svc = ArtifactProjectService::instance()) {
-          if (!svc->replaceLayerSourceInCurrentComposition(clip.layerId,
+          const auto activeComposition = svc->currentComposition().lock();
+          if (!activeComposition || activeComposition->id() != replaceCompositionId ||
+              activeComposition->layerById(replaceLayerId).get() != layer.get() ||
+              !svc->replaceLayerSourceInCurrentComposition(replaceLayerId,
                                                             selectedPath)) {
             timelineDebugMessage(
                 tt("timeline.relink_source_failed", "Failed to relink source"));

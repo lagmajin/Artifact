@@ -2685,6 +2685,11 @@ bool propertyMatchesDisplayMode(const ArtifactCore::AbstractPropertyPtr& propert
   return false;
  }
  switch (mode) {
+ case TimelineLayerDisplayMode::ModifiedProperties: {
+  if (property->hasKeyFrames() || property->hasExpression()) return true;
+  const auto defaultValue = property->getDefaultValue();
+  return defaultValue.isValid() && property->getValue() != defaultValue;
+ }
  case TimelineLayerDisplayMode::AnimatedOnly:
  case TimelineLayerDisplayMode::ImportantAndKeyframed:
  case TimelineLayerDisplayMode::KeyframesOnly:
@@ -3032,6 +3037,13 @@ QString matteTypeToText(MatteType type)
  return QStringLiteral("Matte");
 }
 
+MatteType displayedMatteType(const LayerMatteReference& ref)
+{
+ const bool luma = ref.type == MatteType::Luma || ref.type == MatteType::InverseLuma;
+ return luma ? (ref.invert ? MatteType::InverseLuma : MatteType::Luma)
+             : (ref.invert ? MatteType::InverseAlpha : MatteType::Alpha);
+}
+
 QString matteBlendModeToText(MatteBlendMode mode)
 {
  switch (mode) {
@@ -3081,11 +3093,8 @@ QString matteSummaryLabel(const ArtifactCompositionPtr& comp,
  }
  QStringList tags;
  tags << QStringLiteral("Source: %1").arg(sourceName);
- tags << matteTypeToText(ref.type);
+ tags << matteTypeToText(displayedMatteType(ref));
  tags << QStringLiteral("Blend %1").arg(matteBlendModeToText(ref.blendMode));
-  if (ref.invert) {
-  tags << QStringLiteral("Inverted");
- }
  if (!ref.enabled) {
   tags << QStringLiteral("Off");
  }
@@ -3121,7 +3130,7 @@ QString matteSourceBadgeLabel(const ArtifactCompositionPtr& comp, const Artifact
  };
 
  const QString sourceName = resolveSourceName(matteRefs.front());
- const QString matteType = matteTypeToText(matteRefs.front().type);
+ const QString matteType = matteTypeToText(displayedMatteType(matteRefs.front()));
  if (matteRefs.size() == 1) {
   return QStringLiteral("Matte: %1 (%2)").arg(sourceName, matteType);
  }
@@ -3208,8 +3217,9 @@ bool applyMatteTypeToLayer(const ArtifactCompositionPtr& comp,
  auto& ref = afterRefs[matteIndex];
  const MatteType previousType = ref.type;
  const bool previousInvert = ref.invert;
- ref.type = matteType;
- ref.invert = false;
+ const bool luma = matteType == MatteType::Luma || matteType == MatteType::InverseLuma;
+ ref.type = luma ? MatteType::Luma : MatteType::Alpha;
+ ref.invert = matteType == MatteType::InverseAlpha || matteType == MatteType::InverseLuma;
  if (ref.type == previousType && ref.invert == previousInvert) {
   return false;
  }
@@ -3461,6 +3471,8 @@ public:
   QHash<QString, QStringList> propertyGroupSearchCache;
   SearchMatchMode searchMatchMode = SearchMatchMode::AllVisible;
   TimelineLayerDisplayMode displayMode = TimelineLayerDisplayMode::AllLayers;
+  TimelineLayerDisplayMode displayModeBeforeKeyframes = TimelineLayerDisplayMode::AllLayers;
+  TimelineLayerDisplayMode lastReportedDisplayMode = TimelineLayerDisplayMode::AllLayers;
   TimelineLayerHierarchyFilter hierarchyFilter = TimelineLayerHierarchyFilter::AllLayers;
   ArtifactLayerPanelWidget::PropertyChannelFilter propertyChannelFilter = ArtifactLayerPanelWidget::PropertyChannelFilter::All;
   int rowHeight = kLayerRowHeight;
@@ -3801,6 +3813,8 @@ public:
    }
 
    QSet<QString> emitted;
+   const bool modifiedOnly = displayMode == TimelineLayerDisplayMode::ModifiedProperties;
+   const auto modifiedSelection = modifiedOnly ? selectedLayerIdsSnapshot() : QVector<LayerID>{};
    std::function<void(const ArtifactAbstractLayerPtr&, int, QSet<QString>&)> appendNode =
     [&](const ArtifactAbstractLayerPtr& node, int depth, QSet<QString>& stack) {
      if (!node) return;
@@ -3822,8 +3836,13 @@ public:
    const QJsonArray deformationControls = deformationState.value(
        deformationControlsKey).toArray();
    const bool hasDeformationControls = !deformationControls.isEmpty();
-   const bool hasChildren = !panelGroups.empty() || hasMaskStack ||
-                            hasMatteStack || hasDeformationControls;
+   const bool showModifiedChildren = modifiedOnly &&
+       (modifiedSelection.isEmpty() || modifiedSelection.contains(node->id())) &&
+       std::any_of(panelGroups.begin(), panelGroups.end(), [&](const auto& group) {
+         return groupHasVisibleProperties(group, displayMode, propertyChannelFilter);
+       });
+   const bool hasChildren = modifiedOnly ? showModifiedChildren
+       : !panelGroups.empty() || hasMaskStack || hasMatteStack || hasDeformationControls;
    const bool expanded = expandedByLayerId.value(nodeId, true);
    if (!layerMatchesDisplayMode(node, displayMode, selectedLayerId)) {
     return;
@@ -3857,7 +3876,7 @@ public:
                                    : groupDef.name().trimmed();
      const QString groupKey = nodeId + QStringLiteral("::") + groupName.toLower();
       const bool groupExpanded = expandedByGroupKey.value(
-          groupKey, groupName == QStringLiteral("Audio Automation") ||
+          groupKey, modifiedOnly || groupName == QStringLiteral("Audio Automation") ||
                         timelineGroupExpandedByDefault(groupName));
       const bool hasVisibleProperties = groupHasVisibleProperties(groupDef, displayMode, propertyChannelFilter);
       if (!hasVisibleProperties) {
@@ -3928,6 +3947,8 @@ public:
       }
       }
     }
+
+    if (modifiedOnly) return;
 
     if (hasDeformationControls &&
         propertyChannelFilter == ArtifactLayerPanelWidget::PropertyChannelFilter::All &&
@@ -4316,6 +4337,9 @@ ArtifactLayerPanelWidget::ArtifactLayerPanelWidget(QWidget* parent)
             }
             update();
           }
+          if (impl_->displayMode == TimelineLayerDisplayMode::ModifiedProperties) {
+            updateLayout();
+          }
         }));
   impl_->eventBusSubscriptions_.push_back(
     impl_->eventBus_.subscribe<CompositionCreatedEvent>(
@@ -4405,6 +4429,9 @@ void ArtifactLayerPanelWidget::setDisplayMode(TimelineLayerDisplayMode mode)
 {
   if (impl_->displayMode == mode) {
     return;
+  }
+  if (mode == TimelineLayerDisplayMode::KeyframesOnly) {
+    impl_->displayModeBeforeKeyframes = impl_->displayMode;
   }
   impl_->displayMode = mode;
   updateLayout();
@@ -4548,7 +4575,8 @@ void ArtifactLayerPanelWidget::performUpdateLayout()
 
   impl_->setVerticalOffset(impl_->verticalOffset, this);
   update();
-  if (structureChanged) {
+  if (structureChanged || impl_->lastReportedDisplayMode != impl_->displayMode) {
+    impl_->lastReportedDisplayMode = impl_->displayMode;
     ArtifactCore::globalEventBus().publish<TimelineVisibleRowsChangedEvent>({});
   }
   
@@ -5082,6 +5110,8 @@ void ArtifactLayerPanelWidget::mousePressEvent(QMouseEvent* event)
                 tt("layer_panel.inverted_luma", "Inverted Luma")};
             for (int typeIndex = 0; typeIndex < typeLabels.size(); ++typeIndex) {
               QAction *typeAction = typeMenu->addAction(typeLabels[typeIndex]);
+              typeAction->setCheckable(true);
+              typeAction->setChecked(typeIndex == static_cast<int>(displayedMatteType(matteRefs[matteIndex])));
               typeAction->setData(QVariantMap{{QStringLiteral("kind"), QStringLiteral("matte_type")},
                                               {QStringLiteral("index"), matteIndex},
                                               {QStringLiteral("type"), typeIndex}});
@@ -6232,7 +6262,7 @@ void ArtifactLayerPanelWidget::mousePressEvent(QMouseEvent* event)
       browseMaterialPresetsAction->setData(QVariantMap{
           {QStringLiteral("kind"), QStringLiteral("material_preset_browser")}});
     }
-    if (dynamic_cast<ArtifactTextLayer*>(layer.get())) {
+    if (const auto* textLayer = dynamic_cast<ArtifactTextLayer*>(layer.get())) {
       QMenu* textAnimatorMenu = menu.addMenu(tt("layer_panel.menu_text_animator", "Text Animator"));
       textAnimatorMenu->addAction(
           tt("property.animator.default", "Default Animator"),
@@ -6289,16 +6319,22 @@ void ArtifactLayerPanelWidget::mousePressEvent(QMouseEvent* event)
       QMenu* presetsMenu = textAnimatorMenu->addMenu(
           tt("property.animator.presets", "Presets"));
       struct AnimatorPresetMenuEntry {
-        const char* label;
+        const char* translationKey;
+        const char* fallbackLabel;
         int presetId;
+        bool direct;
       };
       const AnimatorPresetMenuEntry presets[] = {
-          {"Typewriter", 1}, {"Slide Up", 2}, {"Scale In", 3},
-          {"Rotation In", 4}, {"Tracking Fade", 5},
-          {"Wiggly Position", 6}, {"Blur Reveal", 7}};
+          {"property.animator.typewriter", "Typewriter Preset", 1, true},
+          {"property.animator.slide_up", "Slide Up Preset", 2, true},
+          {"property.animator.scale_in", "Scale In Preset", 3, false},
+          {"property.animator.rotation_in", "Rotation In Preset", 4, false},
+          {"property.animator.tracking_fade", "Tracking Fade Preset", 5, true},
+          {"property.animator.wiggly_position", "Wiggly Position Preset", 6, false},
+          {"property.animator.blur_reveal", "Blur Reveal Preset", 7, false}};
       for (const auto& preset : presets) {
-        presetsMenu->addAction(
-            QString::fromLatin1(preset.label),
+        auto *action = (preset.direct ? textAnimatorMenu : presetsMenu)->addAction(
+            tt(preset.translationKey, preset.fallbackLabel),
             [this, layer, presetId = preset.presetId]() {
               if (!applyTextAnimatorStackMutationWithUndo(
                       layer, QStringLiteral("Add Text Animator Preset"),
@@ -6309,6 +6345,8 @@ void ArtifactLayerPanelWidget::mousePressEvent(QMouseEvent* event)
               }
               updateLayout();
             });
+        action->setEnabled(!layer->isLocked() && textLayer->animatorCount() < 16);
+        if (preset.direct) textAnimatorMenu->insertAction(presetsMenu->menuAction(), action);
       }
       textAnimatorMenu->addSeparator();
       textAnimatorMenu->addAction(tt("layer_panel.menu_animator_clear", "Clear Animators"), [this, layer]() {
@@ -6641,6 +6679,8 @@ void ArtifactLayerPanelWidget::mousePressEvent(QMouseEvent* event)
           QMenu *typeMenu = refMenu->addMenu(tt("layer_panel.set_matte_type", "Set matte type"));
           for (int typeIndex = 0; typeIndex < typeLabels.size(); ++typeIndex) {
             QAction *typeAction = typeMenu->addAction(typeLabels[typeIndex]);
+            typeAction->setCheckable(true);
+            typeAction->setChecked(typeIndex == static_cast<int>(displayedMatteType(ref)));
             typeAction->setData(QVariantMap{{QStringLiteral("kind"), QStringLiteral("matte_type")},
                                             {QStringLiteral("index"), matteIndex},
                                             {QStringLiteral("type"), typeIndex}});
@@ -8611,7 +8651,7 @@ void ArtifactLayerPanelWidget::keyPressEvent(QKeyEvent* event)
       !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier))) {
     const auto nextMode =
         impl_->displayMode == TimelineLayerDisplayMode::KeyframesOnly
-            ? TimelineLayerDisplayMode::AllLayers
+            ? impl_->displayModeBeforeKeyframes
             : TimelineLayerDisplayMode::KeyframesOnly;
     setDisplayMode(nextMode);
     event->accept();

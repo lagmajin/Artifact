@@ -635,6 +635,13 @@
     }
   },
   "timeline": {
+    "trim_draw_over_work_area": "在工作区内将修剪结束从 0% 动画到 100%",
+    "trim_draw_undo": "为修剪结束添加动画",
+    "replace_source_this_layer": "仅替换此图层的素材…",
+    "display_mode_modified_properties": "已修改的属性",
+    "display_mode_modified_empty": "没有可见的已修改属性",
+    "loop_selected_layers": "将所选图层设为工作区并循环播放",
+    "loop_selected_keys": "将所选关键帧范围设为工作区并循环播放",
     "delete_clip": "删除片段",
     "duplicate_clip": "复制片段",
     "split_at_playhead": "在播放头处分割",
@@ -2459,6 +2466,7 @@
     "preflight_heading": "渲染预检"
   },
   "render_queue": {
+    "job_tooltip_frame_range": "帧范围：%1–%2",
     "accessible_name": "渲染队列",
     "accessible_description": "查看、排序并监控合成渲染任务。",
     "title": "渲染管理器",
@@ -2497,6 +2505,8 @@
     "queue_ready": "队列就绪"
   },
   "viewport": {
+    "breadcrumb_parent_compositions": "父级合成",
+    "breadcrumb_no_parent": "没有父级合成",
     "effect_choice": {
       "option_label": "%1（%2）",
       "action_label": "%1 · %2：%3"

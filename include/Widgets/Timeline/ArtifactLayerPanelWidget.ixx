@@ -33,7 +33,8 @@ export namespace Artifact
    ImportantAndKeyframed,
    KeyframesOnly,
    AudioOnly,
-   VideoOnly
+   VideoOnly,
+   ModifiedProperties
   };
 
   enum class TimelineLayerHierarchyFilter

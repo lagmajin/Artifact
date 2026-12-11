@@ -607,6 +607,7 @@
     }
   },
   "render_queue": {
+    "job_tooltip_frame_range": "프레임 범위: %1–%2",
     "accessible_name": "렌더 대기열",
     "accessible_description": "컴포지션 렌더 작업을 확인하고 순서를 변경하며 모니터링합니다.",
     "title": "렌더 관리자",
