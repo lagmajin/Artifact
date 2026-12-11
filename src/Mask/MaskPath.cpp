@@ -868,8 +868,23 @@ std::vector<MaskPath> MaskPath::fromAlphaMask(
 
     std::vector<std::vector<cv::Point>> contours;
     std::vector<cv::Vec4i> hierarchy;
-    cv::findContours(binary, contours, hierarchy, cv::RETR_CCOMP,
+    // RETR_CCOMP は2階層までしか返さないため、穴の中の島（前景の入れ子）が
+    // Subtract として誤分類される。RETR_TREE で全階層を取得し、深さの偶奇で
+    // 外形(Add)/穴(Subtract)/島(Add)... と判定する。
+    cv::findContours(binary, contours, hierarchy, cv::RETR_TREE,
                      cv::CHAIN_APPROX_NONE);
+    const auto contourDepth = [&hierarchy, &contours](std::size_t index) {
+        int depth = 0;
+        int parent = hierarchy[index][3];
+        for (std::size_t guard = 0;
+             parent >= 0 && parent < static_cast<int>(hierarchy.size()) &&
+                 guard <= contours.size();
+             ++guard) {
+            ++depth;
+            parent = hierarchy[static_cast<std::size_t>(parent)][3];
+        }
+        return depth;
+    };
     const double tolerance = std::isfinite(params.simplificationTolerance)
         ? std::max(0.0f, params.simplificationTolerance) : 0.0;
     const float cornerThreshold = std::isfinite(params.cornerThreshold)
@@ -884,8 +899,8 @@ std::vector<MaskPath> MaskPath::fromAlphaMask(
 
         MaskPath path;
         path.setClosed(params.closedPath);
-        path.setMode(hierarchy.empty() || hierarchy[index][3] < 0
-                         ? MaskMode::Add : MaskMode::Subtract);
+        path.setMode(contourDepth(index) % 2 == 0 ? MaskMode::Add
+                                                  : MaskMode::Subtract);
         const float scaleX = 1.0f / static_cast<float>(input.cols);
         const float scaleY = 1.0f / static_cast<float>(input.rows);
         for (std::size_t vertex = 0; vertex < simplified.size(); ++vertex) {

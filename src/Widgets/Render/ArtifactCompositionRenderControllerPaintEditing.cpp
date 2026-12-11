@@ -2,6 +2,7 @@ module;
 
 #define QT_NO_KEYWORDS
 
+#include <cstddef>
 #include <cstdint>
 
 #include <QImage>
@@ -31,6 +32,52 @@ import Utils.Id;
 namespace Artifact {
 
 using namespace CompositionRenderControllerDetail;
+
+namespace {
+
+// 生成したマスクパスの現在形状を、そのフレームのキーフレームとして積む。
+// これにより伝播したマスクが静止形状ではなくフレームアニメーションとして残り、
+// スクラブで過去フレームへ戻ってもその時点の追跡形状が復元される。
+void stampMaskPathKeyframe(MaskPath& path, std::int64_t frame) {
+  MaskPathKeyframeSnapshot snapshot;
+  snapshot.frame = frame;
+  snapshot.closed = path.isClosed();
+  snapshot.opacity = path.opacity();
+  snapshot.feather = path.feather().value;
+  snapshot.featherHorizontal = path.featherHorizontal().value;
+  snapshot.featherVertical = path.featherVertical().value;
+  snapshot.featherInner = path.featherInner().value;
+  snapshot.featherOuter = path.featherOuter().value;
+  snapshot.falloff = path.falloff();
+  snapshot.expansion = path.expansion().value;
+  snapshot.inverted = path.isInverted();
+  snapshot.mode = path.mode();
+  snapshot.name = path.name();
+  snapshot.vertices.reserve(static_cast<std::size_t>(path.vertexCount()));
+  for (int i = 0; i < path.vertexCount(); ++i) {
+    snapshot.vertices.push_back(path.vertex(i));
+  }
+  path.setAnimationKeyframe(frame, snapshot);
+}
+
+// 前回生成分のキーフレーム列を引き継ぐ（輪郭順序が安定している間は
+// 過去フレームの形状がそのまま復元される）。
+void carryOverMaskPathKeyframes(const MaskPath& previousPath, MaskPath& path) {
+  for (const auto& keyframe : previousPath.animationKeyframes()) {
+    path.setAnimationKeyframe(keyframe.frame, keyframe);
+  }
+}
+
+bool maskPathHasKeyframeAt(const MaskPath& path, std::int64_t frame) {
+  for (const auto& keyframe : path.animationKeyframes()) {
+    if (keyframe.frame == frame) {
+      return true;
+    }
+  }
+  return false;
+}
+
+} // namespace
 
 bool CompositionRenderController::cancelBrushStroke() {
   if (!impl_) {
@@ -64,6 +111,13 @@ bool CompositionRenderController::propagateRotoBrushToCurrentFrame() {
   }
   const int64_t frame = static_cast<int64_t>(layer->currentFrame());
   if (frame == impl_->rotoBrushFrame_) return false;
+  // 既に伝播済みのフレームへ戻った場合は再伝播しない。刻印済みキーフレームの
+  // 形状を描画側のサンプリングに委ね、逆向きフローで良いキーフレームを上書きしない。
+  const LayerMask previousMask = layer->mask(impl_->rotoBrushMaskIndex_);
+  if (previousMask.maskPathCount() > 0 &&
+      maskPathHasKeyframeAt(previousMask.maskPath(0), frame)) {
+    return false;
+  }
   const QImage current = imageLayer->toQImage();
   if (current.isNull()) return false;
   cv::Mat currentMat = compositionQImageToCvMat(current, true);
@@ -79,6 +133,7 @@ bool CompositionRenderController::propagateRotoBrushToCurrentFrame() {
   if (bounds.width() <= 0.0 || bounds.height() <= 0.0) return false;
   LayerMask generatedMask;
   auto paths = MaskPath::fromAlphaMask(&impl_->rotoBrushMask_);
+  int pathIndex = 0;
   for (auto &path : paths) {
     for (int i = 0; i < path.vertexCount(); ++i) {
       auto vertex = path.vertex(i);
@@ -90,7 +145,13 @@ bool CompositionRenderController::propagateRotoBrushToCurrentFrame() {
                                   vertex.outTangent.y() * bounds.height());
       path.setVertex(i, vertex);
     }
+    if (pathIndex < previousMask.maskPathCount()) {
+      const MaskPath previousPath = previousMask.maskPath(pathIndex);
+      carryOverMaskPathKeyframes(previousPath, path);
+    }
+    stampMaskPathKeyframe(path, frame);
     generatedMask.addMaskPath(path);
+    ++pathIndex;
   }
   if (generatedMask.maskPathCount() == 0) return false;
   layer->setMask(impl_->rotoBrushMaskIndex_, generatedMask);
@@ -150,6 +211,10 @@ bool CompositionRenderController::undoSelectedPaintStroke() {
                                       vertex.outTangent.y() * bounds.height());
           path.setVertex(i, vertex);
         }
+        // ストロークUndo後の再生成形状は基準フレームのキーフレームとして刻む。
+        // 伝播済みフレームのキーフレームは取り消したストローク前提の推定を含むため
+        // 引き継がず、基準フレーム形状へ作り直す（従来の再生成動作と同範囲）。
+        stampMaskPathKeyframe(path, impl_->rotoBrushFrame_);
         generatedMask.addMaskPath(path);
       }
       if (generatedMask.maskPathCount() > 0) {

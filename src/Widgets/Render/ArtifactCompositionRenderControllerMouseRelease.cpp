@@ -371,6 +371,43 @@ namespace Artifact {
 
 using namespace CompositionRenderControllerDetail;
 
+namespace {
+
+// 生成したマスクパスの現在形状を、そのフレームのキーフレームとして積む。
+// これにより伝播したマスクが静止形状ではなくフレームアニメーションとして残り、
+// スクラブで過去フレームへ戻ってもその時点の追跡形状が復元される。
+void stampMaskPathKeyframe(MaskPath& path, std::int64_t frame) {
+  MaskPathKeyframeSnapshot snapshot;
+  snapshot.frame = frame;
+  snapshot.closed = path.isClosed();
+  snapshot.opacity = path.opacity();
+  snapshot.feather = path.feather().value;
+  snapshot.featherHorizontal = path.featherHorizontal().value;
+  snapshot.featherVertical = path.featherVertical().value;
+  snapshot.featherInner = path.featherInner().value;
+  snapshot.featherOuter = path.featherOuter().value;
+  snapshot.falloff = path.falloff();
+  snapshot.expansion = path.expansion().value;
+  snapshot.inverted = path.isInverted();
+  snapshot.mode = path.mode();
+  snapshot.name = path.name();
+  snapshot.vertices.reserve(static_cast<std::size_t>(path.vertexCount()));
+  for (int i = 0; i < path.vertexCount(); ++i) {
+    snapshot.vertices.push_back(path.vertex(i));
+  }
+  path.setAnimationKeyframe(frame, snapshot);
+}
+
+// 前回生成分のキーフレーム列を引き継ぐ（輪郭順序が安定している間は
+// 過去フレームの形状がそのまま復元される）。
+void carryOverMaskPathKeyframes(const MaskPath& previousPath, MaskPath& path) {
+  for (const auto& keyframe : previousPath.animationKeyframes()) {
+    path.setAnimationKeyframe(keyframe.frame, keyframe);
+  }
+}
+
+} // namespace
+
 namespace CompositionRenderControllerDetail {
 
 static bool isMeaningfulDragRect(const QRectF &rect)
@@ -827,7 +864,16 @@ void CompositionRenderController::handleMouseRelease() {
                 conversion.minPathVertices = 3;
                 auto paths = MaskPath::fromAlphaMask(&impl_->rotoBrushMask_, conversion);
                 if (!paths.empty() && bounds.width() > 0.0 && bounds.height() > 0.0) {
+                  // 同一セッションで既に生成済みのマスクがあれば、そのキーフレーム列を
+                  // パス順に対応付けて引き継いだ上で、今回フレーム分を刻む。
+                  const bool hasPreviousMask =
+                      impl_->rotoBrushMaskIndex_ >= 0 &&
+                      impl_->rotoBrushMaskIndex_ < layer->maskCount();
+                  const LayerMask previousMask =
+                      hasPreviousMask ? layer->mask(impl_->rotoBrushMaskIndex_)
+                                      : LayerMask();
                   LayerMask generatedMask;
+                  int pathIndex = 0;
                   for (auto &path : paths) {
                     for (int i = 0; i < path.vertexCount(); ++i) {
                       MaskVertex vertex = path.vertex(i);
@@ -842,7 +888,15 @@ void CompositionRenderController::handleMouseRelease() {
                           vertex.outTangent.y() * bounds.height());
                       path.setVertex(i, vertex);
                     }
+                    if (hasPreviousMask &&
+                        pathIndex < previousMask.maskPathCount()) {
+                      const MaskPath previousPath =
+                          previousMask.maskPath(pathIndex);
+                      carryOverMaskPathKeyframes(previousPath, path);
+                    }
+                    stampMaskPathKeyframe(path, frame);
                     generatedMask.addMaskPath(path);
+                    ++pathIndex;
                   }
                   impl_->beginMaskEditTransaction(layer);
                   if (impl_->rotoBrushLayerId_ == layer->id() &&
