@@ -2698,6 +2698,8 @@ class ArtifactAbstractComposition::Impl {
       ArtifactArray<JointSignatureSnapshot> jointSignatures;
       ArtifactArray<BrokenJointSnapshot> brokenJoints;
       ArtifactArray<JointAnchorSnapshot> jointAnchors;
+      std::uint64_t contactEventIdentityHash = 14695981039346656037ULL;
+      std::uint64_t contactEventCount = 0;
       bool rigid2DOnlyCheckpoint = false;
     };
     // Fixed-capacity heap storage avoids per-frame tree-node allocation while
@@ -2849,6 +2851,8 @@ class ArtifactAbstractComposition::Impl {
       }
     }
     std::uint64_t rigidFrameCacheRevision_ = 1;
+    std::uint64_t contactEventIdentityHash_ = 14695981039346656037ULL;
+    std::uint64_t contactEventCount_ = 0;
     bool rigidCheckpointRestoredForDisplay_ = false;
 
     // Asset usage tracking
@@ -3364,26 +3368,9 @@ void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
     auto& physics = ArtifactCore::PhysicsSystem::instance();
     const int64_t advancedFrames = nextFrame - previousFrame;
     if (advancedFrames > 0 && rigidCheckpointRestoredForDisplay_) {
-        // Box2D snapshots omit contact and joint warm-start state. Treat an
-        // imported/restored 2D-only checkpoint as a display pose: restore the
-        // next stored pose directly, or rebuild from the authored range start
-        // before integrating beyond the cached history.
-        const bool checkpointRevisionCurrent =
-            rigidFrameCacheRevision_ == owner_->revision();
+        // Display checkpoints omit Box2D's contact and joint warm-start
+        // state. Replay before advancing the live solver from such a pose.
         rigidCheckpointRestoredForDisplay_ = false;
-        const auto* previousCheckpoint = checkpointRevisionCurrent
-            ? findRigidFrameCacheEntry(previousFrame)
-            : nullptr;
-        if (previousCheckpoint &&
-            previousCheckpoint->rigid2DOnlyCheckpoint) {
-            const auto* nextCheckpoint = findRigidFrameCacheEntry(nextFrame);
-            if (nextCheckpoint && nextCheckpoint->rigid2DOnlyCheckpoint &&
-                restoreRigidFrameCache(nextFrame, true)) {
-                evaluateLayerCollisionPairs();
-                evaluateJointConstraints();
-                return;
-            }
-        }
         const int64_t replayStart = frameRange_.start();
         if (nextFrame < replayStart) {
             resetRigidBodySimulation();
@@ -4428,7 +4415,22 @@ void ArtifactAbstractComposition::Impl::evaluateRigidBodyContacts()
   for (const auto& layer : layerMultiIndex_.all()) {
     if (layer) layer->beginRigidBodyContactStep();
   }
+  const auto mixIdentityValue = [this](const std::uint64_t value) {
+    for (unsigned shift = 0; shift < 64; shift += 8) {
+      contactEventIdentityHash_ ^=
+          static_cast<std::uint8_t>(value >> shift);
+      contactEventIdentityHash_ *= 1099511628211ULL;
+    }
+  };
   for (const auto& event : world->takeContactEvents()) {
+    contactEventIdentityHash_ ^= static_cast<std::uint8_t>(event.phase);
+    contactEventIdentityHash_ *= 1099511628211ULL;
+    mixIdentityValue(static_cast<std::uint64_t>(
+        ArtifactCore::qHash(event.firstLayerId)));
+    mixIdentityValue(static_cast<std::uint64_t>(
+        ArtifactCore::qHash(event.secondLayerId)));
+    ++contactEventCount_;
+
     const auto phase = event.phase == ArtifactCore::PhysicsContactPhase::Begin
         ? LayerRigidBodyContactPhase::Begin
         : event.phase == ArtifactCore::PhysicsContactPhase::End
@@ -4780,6 +4782,8 @@ void ArtifactAbstractComposition::Impl::captureRigidFrameCache(
       }
     }
     entry.brokenJoints.resize(index);
+    entry.contactEventIdentityHash = contactEventIdentityHash_;
+    entry.contactEventCount = contactEventCount_;
     entry.rigid2DOnlyCheckpoint = rigid2DOnlyCheckpoint;
   });
 }
@@ -4819,6 +4823,8 @@ bool ArtifactAbstractComposition::Impl::restoreRigidFrameCache(
     return false;
   }
   rigidCheckpointRestoredForDisplay_ = restoreOnly2D;
+  contactEventIdentityHash_ = entry->contactEventIdentityHash;
+  contactEventCount_ = entry->contactEventCount;
   jointSignatures_.clear();
   for (const auto& signature : entry->jointSignatures) {
     jointSignatures_.emplace(signature.layerId, signature.signature);
@@ -4864,6 +4870,8 @@ void ArtifactAbstractComposition::Impl::resetRigidBodySimulation()
   jointAnchorPoints_.clear();
   pendingJointBreakSpawns_.clear();
   clearRigidFrameCache();
+  contactEventIdentityHash_ = 14695981039346656037ULL;
+  contactEventCount_ = 0;
   ArtifactCore::PhysicsSystem::instance().invalidateCompositionRigidSnapshots(
       id_);
   for (const auto& layer : layerMultiIndex_.all()) {
@@ -4905,6 +4913,8 @@ void ArtifactAbstractComposition::Impl::resetRigidBody2DSimulation()
   jointAnchorPoints_.clear();
   pendingJointBreakSpawns_.clear();
   clearRigidFrameCache();
+  contactEventIdentityHash_ = 14695981039346656037ULL;
+  contactEventCount_ = 0;
   for (const auto& layer : layerMultiIndex_.all()) {
     if (!layer) continue;
     layer->setJointBroken(false);
@@ -6811,7 +6821,11 @@ QJsonObject ArtifactAbstractComposition::exportLayerComponentSimulationBake() co
          sidecar->rigid2DOnlyCheckpoint},
         {QStringLiteral("jointSignatures"), jointSignatures},
         {QStringLiteral("brokenJoints"), brokenJoints},
-        {QStringLiteral("jointAnchors"), jointAnchors}};
+        {QStringLiteral("jointAnchors"), jointAnchors},
+        {QStringLiteral("contactEventIdentityHash"),
+         QString::number(sidecar->contactEventIdentityHash)},
+        {QStringLiteral("contactEventCount"),
+         QString::number(sidecar->contactEventCount)}};
     const std::size_t frameBytes = static_cast<std::size_t>(
         QJsonDocument(frameObject).toJson(QJsonDocument::Compact).size());
     if (frameBytes > kRigidFrameBakeByteBudget -
@@ -7045,6 +7059,28 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
         return false;
       }
       sidecar.rigid2DOnlyCheckpoint = rigid2DOnlyValue.toBool(false);
+      const QJsonValue contactHashValue =
+          frameObject.value(QStringLiteral("contactEventIdentityHash"));
+      if (!contactHashValue.isUndefined()) {
+        bool hashOk = false;
+        const std::uint64_t contactHash = contactHashValue.toString()
+            .toULongLong(&hashOk);
+        if (!contactHashValue.isString() || !hashOk) return false;
+        sidecar.contactEventIdentityHash = contactHash;
+      }
+      const QJsonValue contactCountValue =
+          frameObject.value(QStringLiteral("contactEventCount"));
+      if (contactHashValue.isUndefined() !=
+          contactCountValue.isUndefined()) {
+        return false;
+      }
+      if (!contactCountValue.isUndefined()) {
+        bool countOk = false;
+        const std::uint64_t contactCount = contactCountValue.toString()
+            .toULongLong(&countOk);
+        if (!contactCountValue.isString() || !countOk) return false;
+        sidecar.contactEventCount = contactCount;
+      }
       const QJsonValue signaturesValue =
           frameObject.value(QStringLiteral("jointSignatures"));
       if (!signaturesValue.isObject()) return false;
@@ -7213,6 +7249,8 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
                  index < sidecar.jointAnchors.size(); ++index) {
               entry.jointAnchors[index] = sidecar.jointAnchors[index];
             }
+            entry.contactEventIdentityHash = sidecar.contactEventIdentityHash;
+            entry.contactEventCount = sidecar.contactEventCount;
             entry.rigid2DOnlyCheckpoint = sidecar.rigid2DOnlyCheckpoint;
           });
     }
