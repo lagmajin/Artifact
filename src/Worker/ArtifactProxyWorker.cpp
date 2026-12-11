@@ -40,6 +40,7 @@ extern "C" {
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
+#include <Codec/MFSupport.hpp>
 #endif
 
 namespace {
@@ -659,6 +660,7 @@ bool generateWithFfmpegNative(const QString& sourcePath, const QString& temporar
 #ifdef _WIN32
 
 using Microsoft::WRL::ComPtr;
+namespace MFS = ArtifactCore::MediaFoundationSupport;
 
 QString hresultReason(const QString& operation, HRESULT hr)
 {
@@ -668,52 +670,39 @@ QString hresultReason(const QString& operation, HRESULT hr)
 bool generateWithMediaFoundation(const QString& sourcePath, const QString& temporaryOutputPath,
                                  double scale, const QString& cancelPath, QString* failureReason)
 {
-    HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    const bool comInitialized = SUCCEEDED(hr);
-    if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) {
-        if (failureReason) *failureReason = hresultReason(QStringLiteral("CoInitializeEx"), hr);
-        return false;
-    }
-    hr = MFStartup(MF_VERSION, MFSTARTUP_FULL);
-    if (FAILED(hr)) {
-        if (comInitialized) CoUninitialize();
-        if (failureReason) *failureReason = hresultReason(QStringLiteral("MFStartup"), hr);
+    MFS::Session session;
+    if (!session.ok()) {
+        if (failureReason) {
+            *failureReason = (!session.comInitialized() && FAILED(session.coInitializeHr())
+                              && session.coInitializeHr() != RPC_E_CHANGED_MODE)
+                ? hresultReason(QStringLiteral("CoInitializeEx"), session.coInitializeHr())
+                : hresultReason(QStringLiteral("MFStartup"), session.mfStartupHr());
+        }
         return false;
     }
 
     bool succeeded = false;
     bool cancelled = false;
+    HRESULT hr = S_OK;
+    QString specificError;
     do {
-        ComPtr<IMFAttributes> readerAttributes;
-        hr = MFCreateAttributes(&readerAttributes, 1);
-        if (FAILED(hr)) break;
-        readerAttributes->SetUINT32(MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, TRUE);
-
-        ComPtr<IMFSourceReader> reader;
-        hr = MFCreateSourceReaderFromURL(reinterpret_cast<LPCWSTR>(sourcePath.utf16()), readerAttributes.Get(), &reader);
-        if (FAILED(hr)) break;
-        reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
-        hr = reader->SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE);
-        if (FAILED(hr)) break;
-
-        ComPtr<IMFMediaType> videoInputType;
-        hr = MFCreateMediaType(&videoInputType);
-        if (FAILED(hr)) break;
-        videoInputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-        videoInputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-        hr = reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, videoInputType.Get());
-        if (FAILED(hr)) break;
-        hr = reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &videoInputType);
-        if (FAILED(hr)) break;
-
-        UINT32 sourceWidth = 0, sourceHeight = 0, frameRateNumerator = 0, frameRateDenominator = 0;
-        hr = MFGetAttributeSize(videoInputType.Get(), MF_MT_FRAME_SIZE, &sourceWidth, &sourceHeight);
-        if (FAILED(hr) || sourceWidth == 0 || sourceHeight == 0) break;
-        if (FAILED(MFGetAttributeRatio(videoInputType.Get(), MF_MT_FRAME_RATE,
-                                       &frameRateNumerator, &frameRateDenominator)) || frameRateDenominator == 0) {
+        MFS::VideoReader reader;
+        if (!reader.Open(sourcePath.toStdWString(), true, &specificError)) {
+            break;
+        }
+        const UINT32 sourceWidth = static_cast<UINT32>(std::max(0, reader.Width()));
+        const UINT32 sourceHeight = static_cast<UINT32>(std::max(0, reader.Height()));
+        if (sourceWidth == 0 || sourceHeight == 0) {
+            hr = E_FAIL;
+            break;
+        }
+        UINT32 frameRateNumerator = reader.FrameRateNumerator();
+        UINT32 frameRateDenominator = reader.FrameRateDenominator();
+        if (frameRateDenominator == 0) {
             frameRateNumerator = 30;
             frameRateDenominator = 1;
         }
+
         // The Windows H.264 MFT rejects very small frame sizes even though
         // FFmpeg's software/native encoders accept them. Keep the requested
         // aspect ratio while applying a conservative 64-pixel floor per axis.
@@ -723,40 +712,28 @@ bool generateWithMediaFoundation(const QString& sourcePath, const QString& tempo
         targetWidth = std::max<UINT32>(64, static_cast<UINT32>(std::ceil(targetWidth * floorScale)) & ~1U);
         targetHeight = std::max<UINT32>(64, static_cast<UINT32>(std::ceil(targetHeight * floorScale)) & ~1U);
 
-        ComPtr<IMFSinkWriter> writer;
-        hr = MFCreateSinkWriterFromURL(reinterpret_cast<LPCWSTR>(temporaryOutputPath.utf16()), nullptr, nullptr, &writer);
+        ComPtr<IMFMediaType> videoInputType;
+        hr = reader.sourceReader()->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &videoInputType);
         if (FAILED(hr)) break;
 
-        ComPtr<IMFMediaType> videoOutputType;
-        hr = MFCreateMediaType(&videoOutputType);
-        if (FAILED(hr)) break;
-        videoOutputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-        videoOutputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
-        videoOutputType->SetUINT32(MF_MT_AVG_BITRATE, 4'000'000);
-        videoOutputType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-        MFSetAttributeSize(videoOutputType.Get(), MF_MT_FRAME_SIZE, targetWidth, targetHeight);
-        MFSetAttributeRatio(videoOutputType.Get(), MF_MT_FRAME_RATE, frameRateNumerator, frameRateDenominator);
-        MFSetAttributeRatio(videoOutputType.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-        DWORD videoStream = 0;
-        hr = writer->AddStream(videoOutputType.Get(), &videoStream);
-        if (FAILED(hr)) break;
-        MFSetAttributeSize(videoInputType.Get(), MF_MT_FRAME_SIZE, targetWidth, targetHeight);
-        MFSetAttributeRatio(videoInputType.Get(), MF_MT_FRAME_RATE, frameRateNumerator, frameRateDenominator);
-        hr = writer->SetInputMediaType(videoStream, videoInputType.Get(), nullptr);
-        if (FAILED(hr)) break;
+        MFS::H264Writer writer;
+        if (!writer.Open(temporaryOutputPath.toStdWString(), videoInputType.Get(),
+                         targetWidth, targetHeight, frameRateNumerator, frameRateDenominator,
+                         4'000'000, &hr)) {
+            break;
+        }
 
-        hr = writer->BeginWriting();
-        if (FAILED(hr)) break;
+        std::vector<std::uint8_t> destination(static_cast<size_t>(targetWidth) * targetHeight * 4);
         bool videoEnded = false;
         while (!videoEnded) {
             if (!cancelPath.isEmpty() && QFileInfo(cancelPath).exists()) {
                 cancelled = true;
                 break;
             }
+            ComPtr<IMFSample> sourceSample;
             DWORD flags = 0;
             LONGLONG timestamp = 0;
-            ComPtr<IMFSample> sourceSample;
-            hr = reader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &flags, &timestamp, &sourceSample);
+            hr = reader.ReadNext(&sourceSample, &flags, &timestamp);
             if (FAILED(hr)) break;
             if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) {
                 videoEnded = true;
@@ -768,43 +745,28 @@ bool generateWithMediaFoundation(const QString& sourcePath, const QString& tempo
             hr = sourceSample->ConvertToContiguousBuffer(&sourceBuffer);
             if (FAILED(hr)) break;
             BYTE* sourceBytes = nullptr;
-            DWORD maxLength = 0, currentLength = 0;
+            DWORD maxLength = 0;
+            DWORD currentLength = 0;
             hr = sourceBuffer->Lock(&sourceBytes, &maxLength, &currentLength);
             if (FAILED(hr)) break;
-            const UINT32 sourceStride = sourceWidth * 4;
-            ComPtr<IMFMediaBuffer> destinationBuffer;
-            hr = MFCreateMemoryBuffer(targetWidth * targetHeight * 4, &destinationBuffer);
-            if (SUCCEEDED(hr)) {
-                BYTE* destinationBytes = nullptr;
-                DWORD destinationMaxLength = 0, destinationCurrentLength = 0;
-                hr = destinationBuffer->Lock(&destinationBytes, &destinationMaxLength, &destinationCurrentLength);
-                if (SUCCEEDED(hr)) {
-                    for (UINT32 y = 0; y < targetHeight; ++y) {
-                        const UINT32 sourceY = std::min(sourceHeight - 1, y * sourceHeight / targetHeight);
-                        for (UINT32 x = 0; x < targetWidth; ++x) {
-                            const UINT32 sourceX = std::min(sourceWidth - 1, x * sourceWidth / targetWidth);
-                            std::memcpy(destinationBytes + (y * targetWidth + x) * 4,
-                                        sourceBytes + sourceY * sourceStride + sourceX * 4, 4);
-                        }
-                    }
-                    destinationBuffer->SetCurrentLength(targetWidth * targetHeight * 4);
-                    destinationBuffer->Unlock();
-                }
-            }
+            (void)maxLength;
+            (void)currentLength;
+            MFS::ResizeNearestBGRA(sourceBytes,
+                                   static_cast<int>(sourceWidth), static_cast<int>(sourceHeight),
+                                   static_cast<int>(sourceWidth * 4),
+                                   destination.data(),
+                                   static_cast<int>(targetWidth), static_cast<int>(targetHeight),
+                                   static_cast<int>(targetWidth * 4));
             sourceBuffer->Unlock();
-            if (FAILED(hr)) break;
-            ComPtr<IMFSample> destinationSample;
-            hr = MFCreateSample(&destinationSample);
-            if (FAILED(hr)) break;
-            destinationSample->AddBuffer(destinationBuffer.Get());
+
             LONGLONG duration = 0;
-            if (FAILED(sourceSample->GetSampleDuration(&duration))) duration = 10'000'000LL * frameRateDenominator / frameRateNumerator;
-            destinationSample->SetSampleTime(timestamp);
-            destinationSample->SetSampleDuration(duration);
-            hr = writer->WriteSample(videoStream, destinationSample.Get());
+            if (FAILED(sourceSample->GetSampleDuration(&duration))) {
+                duration = 10'000'000LL * frameRateDenominator / frameRateNumerator;
+            }
+            hr = writer.WriteFrame(destination.data(), targetWidth, targetHeight, timestamp, duration);
             if (FAILED(hr)) break;
         }
-        if (SUCCEEDED(hr)) hr = writer->Finalize();
+        if (SUCCEEDED(hr)) hr = writer.Finalize();
         if (SUCCEEDED(hr) && QFileInfo(temporaryOutputPath).isFile()) succeeded = true;
     } while (false);
 
@@ -813,14 +775,13 @@ bool generateWithMediaFoundation(const QString& sourcePath, const QString& tempo
         if (failureReason) {
             *failureReason = cancelled
                 ? QStringLiteral("Proxy job was cancelled")
-                : hresultReason(QStringLiteral("Media Foundation proxy generation"), hr);
+                : (!specificError.isEmpty()
+                       ? specificError
+                       : hresultReason(QStringLiteral("Media Foundation proxy generation"), hr));
         }
     }
-    MFShutdown();
-    if (comInitialized) CoUninitialize();
     return succeeded;
 }
-
 #endif
 
 // Runs one proxy job described by a single request object. Returns true when

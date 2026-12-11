@@ -648,9 +648,9 @@ else()
     set_property(TARGET ArtifactRenderSupport PROPERTY CXX_MODULE_STD OFF)
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(ArtifactRenderSupport PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /EHsc /WX- /permissive-)
+    target_compile_options(ArtifactRenderSupport PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /EHsc /WX- /permissive- $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactRenderSupport PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactRenderSupport PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 target_include_directories(ArtifactRenderSupport PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -679,7 +679,7 @@ target_include_directories(ArtifactRenderSupportContracts PRIVATE
 )
 target_link_libraries(ArtifactRenderSupportContracts PUBLIC ArtifactCore)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactRenderSupportContracts PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactRenderSupportContracts PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 target_link_libraries(ArtifactRenderSupport PUBLIC ArtifactRenderSupportContracts)
 
@@ -720,9 +720,9 @@ else()
     set_property(TARGET ArtifactAsset PROPERTY CXX_MODULE_STD OFF)
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(ArtifactAsset PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactAsset PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactAsset PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactAsset PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 target_include_directories(ArtifactAsset PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -844,7 +844,7 @@ endif()
 target_include_directories(ArtifactColorPalette PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorPalette PUBLIC ArtifactCore)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactColorPalette PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactColorPalette PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 add_library(ArtifactColorNode STATIC)
@@ -858,7 +858,7 @@ endif()
 target_include_directories(ArtifactColorNode PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorNode PUBLIC ArtifactCore)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactColorNode PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactColorNode PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 add_library(ArtifactColorSettings STATIC)
@@ -872,7 +872,7 @@ endif()
 target_include_directories(ArtifactColorSettings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorSettings PUBLIC ArtifactCore)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactColorSettings PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactColorSettings PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 add_library(ArtifactColorManagement STATIC)
@@ -886,7 +886,7 @@ endif()
 target_include_directories(ArtifactColorManagement PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorManagement PUBLIC ArtifactCore)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactColorManagement PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactColorManagement PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 add_library(ArtifactColorGrading STATIC)
@@ -900,7 +900,7 @@ endif()
 target_include_directories(ArtifactColorGrading PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/verdigris/src")
 target_link_libraries(ArtifactColorGrading PUBLIC ArtifactCore)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactColorGrading PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactColorGrading PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 target_link_libraries(ArtifactColor INTERFACE ArtifactColorManagement ArtifactColorGrading)
 
@@ -996,8 +996,8 @@ else()
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
     target_compile_options(ArtifactRender PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /EHsc
-    /WX- /permissive-
-        "/FI${CMAKE_CURRENT_SOURCE_DIR}/../ArtifactCore/include/Compat/QtListForward.h")
+    /WX- /permissive- $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module>
+        "/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h")
     target_compile_definitions(ArtifactRender PRIVATE
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -1006,7 +1006,7 @@ if(ARTIFACT_COMPILER_MSVC_CL)
         _WIN32_WINNT=0x0A00
     )
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactRender PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactRender PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
     target_compile_definitions(ArtifactRender PRIVATE
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -1046,7 +1046,7 @@ target_include_directories(ArtifactRenderTextSmoke PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../libs/DiligentEngine"
 )
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactRenderTextSmoke PRIVATE $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> /permissive- /WX- /wd5050 /EHsc)
+    target_compile_options(ArtifactRenderTextSmoke PRIVATE $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> /permissive- /WX- /wd5050 /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 set(ARTIFACT_EFFECT_CONTRACT_MODULES
@@ -1534,7 +1534,7 @@ target_include_directories(ArtifactEffectsKeying PRIVATE
 )
 target_link_libraries(ArtifactEffectsKeying PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsKeying PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsKeying PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 target_compile_definitions(ArtifactEffectsKeying PRIVATE PLATFORM_WIN32)
 
@@ -1581,7 +1581,7 @@ target_include_directories(ArtifactEffectsBlur PRIVATE
 )
 target_link_libraries(ArtifactEffectsBlur PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsBlur PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsBlur PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Procedural generators are kept in a small dedicated pack so generator
@@ -1625,7 +1625,7 @@ target_include_directories(ArtifactEffectsGenerate PRIVATE
 )
 target_link_libraries(ArtifactEffectsGenerate PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsGenerate PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsGenerate PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Stateless distortion operators share the same image/property/parallel
@@ -1679,7 +1679,7 @@ target_include_directories(ArtifactEffectsDistort PRIVATE
 )
 target_link_libraries(ArtifactEffectsDistort PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsDistort PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsDistort PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Stylize operators share the same image/property/GPU-compute boundary and
@@ -1729,7 +1729,7 @@ target_include_directories(ArtifactEffectsStylize PRIVATE
 )
 target_link_libraries(ArtifactEffectsStylize PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsStylize PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsStylize PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Glow and directional-light operators share the same image/property and
@@ -1787,7 +1787,7 @@ target_include_directories(ArtifactEffectsGlow PRIVATE
 )
 target_link_libraries(ArtifactEffectsGlow PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsGlow PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsGlow PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Lens distortion and optics compensation share the distortion-processing
@@ -1831,7 +1831,7 @@ target_include_directories(ArtifactEffectsOptics PRIVATE
 )
 target_link_libraries(ArtifactEffectsOptics PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsOptics PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsOptics PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Wave distortion is kept as a focused pack because it has a distinct
@@ -1873,7 +1873,7 @@ target_include_directories(ArtifactEffectsWave PRIVATE
 )
 target_link_libraries(ArtifactEffectsWave PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsWave PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsWave PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Remaining image filters share the common GPU operator boundary and are kept
@@ -1925,7 +1925,7 @@ target_include_directories(ArtifactEffectsFilters PRIVATE
 )
 target_link_libraries(ArtifactEffectsFilters PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsFilters PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsFilters PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # AddNoise is kept as a focused GPU/image operator pack.
@@ -1968,7 +1968,7 @@ target_include_directories(ArtifactEffectsNoise PRIVATE
 )
 target_link_libraries(ArtifactEffectsNoise PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsNoise PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsNoise PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # SurfaceFX has a distinct graphics-surface contract and remains separate from
@@ -2015,7 +2015,7 @@ target_link_libraries(ArtifactEffectsSurfaceFX PUBLIC
     ArtifactRender
     ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsSurfaceFX PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsSurfaceFX PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # AutoMosaic has a distinct face-detection/CV boundary, so keep it outside the
@@ -2057,7 +2057,7 @@ target_include_directories(ArtifactEffectsAutoMosaic PRIVATE
 )
 target_link_libraries(ArtifactEffectsAutoMosaic PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsAutoMosaic PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsAutoMosaic PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Motion/flow rasterizers share Effect.Context and image-history semantics;
@@ -2107,7 +2107,7 @@ target_include_directories(ArtifactEffectsMotion PRIVATE
 )
 target_link_libraries(ArtifactEffectsMotion PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsMotion PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsMotion PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Digital artifact operators share the frame-context/image boundary and are
@@ -2159,7 +2159,7 @@ target_include_directories(ArtifactEffectsDigital PRIVATE
 )
 target_link_libraries(ArtifactEffectsDigital PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsDigital PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsDigital PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Pattern generators form a cohesive image/Property pack independent of the
@@ -2209,7 +2209,7 @@ target_include_directories(ArtifactEffectsPatterns PRIVATE
 )
 target_link_libraries(ArtifactEffectsPatterns PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsPatterns PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsPatterns PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Chromatic operators share the image/color-aberration boundary and are kept
@@ -2253,7 +2253,7 @@ target_include_directories(ArtifactEffectsChromatic PRIVATE
 )
 target_link_libraries(ArtifactEffectsChromatic PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsChromatic PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsChromatic PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Shadow operators share the same image/Property boundary and are kept in a
@@ -2299,7 +2299,7 @@ target_include_directories(ArtifactEffectsShadows PRIVATE
 )
 target_link_libraries(ArtifactEffectsShadows PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsShadows PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsShadows PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Context-aware raster operators share the frame-context/image boundary and
@@ -2347,7 +2347,7 @@ target_include_directories(ArtifactEffectsContextual PRIVATE
 )
 target_link_libraries(ArtifactEffectsContextual PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsContextual PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsContextual PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Time-aware raster operators share Effect.Context and frame sampling
@@ -2391,7 +2391,7 @@ target_include_directories(ArtifactEffectsTemporalContext PRIVATE
 )
 target_link_libraries(ArtifactEffectsTemporalContext PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsTemporalContext PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsTemporalContext PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Final image-finishing operators share the common image/Property/GPU boundary
@@ -2439,7 +2439,7 @@ target_include_directories(ArtifactEffectsFinishing PRIVATE
 )
 target_link_libraries(ArtifactEffectsFinishing PUBLIC ArtifactCore ArtifactCoreAudio ArtifactRender ArtifactEffectContract)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectsFinishing PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactEffectsFinishing PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Spatial effects are independent per-frame operators.  Keep this pack separate
@@ -2781,7 +2781,7 @@ add_library(ArtifactAppRuntime OBJECT)
 # compatibility declaration to this target as ArtifactCore already does.
 if(ARTIFACT_FRONTEND_MSVC AND ARTIFACT_COMPILER_MSVC_CL)
     target_compile_options(ArtifactAppRuntime PRIVATE
-        "/FI${CMAKE_CURRENT_SOURCE_DIR}/../ArtifactCore/include/Compat/QtListForward.h")
+        "/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h")
 endif()
 if(ARTIFACT_BUILD_TESTS)
     set_property(SOURCE
@@ -2801,10 +2801,10 @@ set_target_properties(Artifact ArtifactUiTest ArtifactAppRuntime PROPERTIES
     CXX_STANDARD_REQUIRED ON
 )
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactAppRuntime PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactAppRuntime PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactUiTest PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactUiTest PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 set_target_properties(Artifact ArtifactUiTest PROPERTIES
@@ -2892,7 +2892,7 @@ add_dependencies(Artifact ArtifactPythonAPIScripts)
 
 # Strict MSVC-cl only flags
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(Artifact PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive-)
+    target_compile_options(Artifact PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
     target_compile_definitions(Artifact PRIVATE
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -2900,10 +2900,10 @@ if(ARTIFACT_COMPILER_MSVC_CL)
         GLOG_USE_GLOG_EXPORT
         _WIN32_WINNT=0x0A00
     )
-    target_compile_options(Artifact PRIVATE /WX- /wd5050 /permissive- /EHsc)
+    target_compile_options(Artifact PRIVATE /WX- /wd5050 /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 elseif(ARTIFACT_FRONTEND_MSVC)
     # clang-cl / icx-cl (MSVC-like frontend)
-    target_compile_options(Artifact PRIVATE /Zc:__cplusplus /utf-8 /WX- /wd5050 /permissive- /EHsc)
+    target_compile_options(Artifact PRIVATE /Zc:__cplusplus /utf-8 /WX- /wd5050 /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
     target_compile_definitions(Artifact PRIVATE 
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -3034,7 +3034,7 @@ else()
     set_property(TARGET ArtifactGpuFoundation PROPERTY CXX_MODULE_STD OFF)
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(ArtifactGpuFoundation PRIVATE /Zf /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactGpuFoundation PRIVATE /Zf /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
     target_compile_definitions(ArtifactGpuFoundation PRIVATE
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -3042,7 +3042,7 @@ if(ARTIFACT_COMPILER_MSVC_CL)
         _WIN32_WINNT=0x0A00
     )
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactGpuFoundation PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactGpuFoundation PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
     target_compile_definitions(ArtifactGpuFoundation PRIVATE
         PLATFORM_WIN32
         _GUARDOVERFLOW_CRT_ALLOCATORS=1
@@ -3126,7 +3126,7 @@ target_include_directories(ArtifactTextRenderTargetRuntime PRIVATE
 target_link_libraries(ArtifactTextRenderTargetRuntime PUBLIC
     Qt6::Core Qt6::Gui ${DILIGENT_LIBS})
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactTextRenderTargetRuntime PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactTextRenderTargetRuntime PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 # Contract-only boundary for the glyph submitter.  The implementation is
@@ -3154,14 +3154,14 @@ target_include_directories(ArtifactTextGlyphSubmitterRuntime PRIVATE
 target_link_libraries(ArtifactTextGlyphSubmitterRuntime PUBLIC
     ArtifactCoreTextRuntime Qt6::Core Qt6::Gui ${DILIGENT_LIBS})
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactTextGlyphSubmitterRuntime PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactTextGlyphSubmitterRuntime PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
 add_executable(ArtifactTextGlyphSmoke EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/../experiments/TextAnimatorLab/artifact_text_glyph_smoke.cpp")
 target_compile_features(ArtifactTextGlyphSmoke PRIVATE cxx_std_23)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactTextGlyphSmoke PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactTextGlyphSmoke PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 target_sources(ArtifactTextGlyphSmoke
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/Render/ArtifactTextGlyphShaderSources.cpp"
@@ -3219,18 +3219,18 @@ if(WIN32)
     )
 endif()
 if(ARTIFACT_COMPILER_MSVC_CL)
-    target_compile_options(ArtifactEffectContract PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive-)
-    target_compile_options(ArtifactEffectsColor PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
-    target_compile_options(ArtifactEffectsTemporal PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
-    target_compile_options(ArtifactEffectsOptics PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive-)
-    target_compile_options(ArtifactEffectsAutoMosaic PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive-)
+    target_compile_options(ArtifactEffectContract PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
+    target_compile_options(ArtifactEffectsColor PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
+    target_compile_options(ArtifactEffectsTemporal PRIVATE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
+    target_compile_options(ArtifactEffectsOptics PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
+    target_compile_options(ArtifactEffectsAutoMosaic PRIVATE /EHsc /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
     target_compile_options(ArtifactEffectsSpatial INTERFACE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
     target_compile_options(ArtifactEffectsRasterizer INTERFACE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
     target_compile_options(ArtifactEffectsResidual INTERFACE /Zf /Zc:__cplusplus /utf-8 /openmp /wd5050 /WX- /permissive- /EHsc)
 elseif(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactEffectContract PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
-    target_compile_options(ArtifactEffectsColor PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
-    target_compile_options(ArtifactEffectsTemporal PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
+    target_compile_options(ArtifactEffectContract PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
+    target_compile_options(ArtifactEffectsColor PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
+    target_compile_options(ArtifactEffectsTemporal PRIVATE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
     target_compile_options(ArtifactEffectsSpatial INTERFACE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
     target_compile_options(ArtifactEffectsRasterizer INTERFACE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
     target_compile_options(ArtifactEffectsResidual INTERFACE /Zc:__cplusplus /utf-8 /wd5050 /WX- /permissive- /EHsc)
@@ -3490,7 +3490,7 @@ else()
 endif()
 target_link_libraries(ArtifactAppCoreSupport PRIVATE ArtifactCore)
 if(ARTIFACT_FRONTEND_MSVC)
-    target_compile_options(ArtifactAppCoreSupport PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc)
+    target_compile_options(ArtifactAppCoreSupport PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 foreach(_artifact_shared_compile_property IN ITEMS
     COMPILE_DEFINITIONS
@@ -3554,7 +3554,7 @@ if(ARTIFACT_FEATURE_PROXY_WORKER)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
     )
     target_link_libraries(ArtifactProxyWorker PRIVATE Qt6::Core)
-    target_include_directories(ArtifactProxyWorker PRIVATE ${FFMPEG_INCLUDE_DIRS})
+    target_include_directories(ArtifactProxyWorker PRIVATE ${FFMPEG_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}/../ArtifactCore/include")
     if(FFMPEG_LIBRARY_DIRS)
         target_link_directories(ArtifactProxyWorker PRIVATE ${FFMPEG_LIBRARY_DIRS})
     endif()
@@ -3573,10 +3573,10 @@ if(ARTIFACT_FEATURE_PROXY_WORKER)
         target_link_libraries(ArtifactProxyWorker PRIVATE mfplat mfreadwrite mfuuid mf ole32)
     endif()
     if(ARTIFACT_COMPILER_MSVC_CL)
-        target_compile_options(ArtifactProxyWorker PRIVATE /Zf /Zc:__cplusplus /utf-8 /WX- /wd5050 /permissive- /EHsc)
+        target_compile_options(ArtifactProxyWorker PRIVATE /Zf /Zc:__cplusplus /utf-8 /WX- /wd5050 /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
         target_compile_definitions(ArtifactProxyWorker PRIVATE PLATFORM_WIN32 _WIN32_WINNT=0x0A00)
     elseif(ARTIFACT_FRONTEND_MSVC)
-        target_compile_options(ArtifactProxyWorker PRIVATE /Zc:__cplusplus /utf-8 /WX- /wd5050 /permissive- /EHsc)
+        target_compile_options(ArtifactProxyWorker PRIVATE /Zc:__cplusplus /utf-8 /WX- /wd5050 /permissive- /EHsc $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
         target_compile_definitions(ArtifactProxyWorker PRIVATE PLATFORM_WIN32 _WIN32_WINNT=0x0A00)
     endif()
     add_dependencies(Artifact ArtifactProxyWorker)
@@ -3989,6 +3989,22 @@ if(MSVC OR ARTIFACT_COMPILER_CLANG_GNU OR ARTIFACT_COMPILER_CLANG_CL)
         elseif(ARTIFACT_COMPILER_CLANG_CL)
             set_source_files_properties("${_artifact_source}" PROPERTIES
                 CXX_SCAN_FOR_MODULES ON)
+        endif()
+    endforeach()
+endif()
+
+# ArtifactWidgets carries a target-level /reference for the explicit std IFC.
+# Mirror the identical token on every target defined in this directory so
+# consumer module usage hashes match provider BMIs (no compatibility rebuilds).
+if(MSVC AND _artifact_std_ifc)
+    get_property(_artifact_dir_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_artifact_dir_target IN LISTS _artifact_dir_targets)
+        get_target_property(_artifact_dir_target_type ${_artifact_dir_target} TYPE)
+        get_target_property(_artifact_dir_target_alias ${_artifact_dir_target} ALIASED_TARGET)
+        if(NOT _artifact_dir_target_alias AND
+           _artifact_dir_target_type MATCHES "^(EXECUTABLE|STATIC_LIBRARY|SHARED_LIBRARY|MODULE_LIBRARY|OBJECT_LIBRARY)$")
+            target_compile_options(${_artifact_dir_target} PRIVATE
+                "/reference;std=${_artifact_std_ifc}")
         endif()
     endforeach()
 endif()

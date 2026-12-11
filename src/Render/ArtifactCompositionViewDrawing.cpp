@@ -33,7 +33,7 @@ module;
 
 namespace Diligent { struct ITextureView; }
 
-export module Artifact.Render.CompositionViewDrawing;
+module Artifact.Render.CompositionViewDrawing;
 
 import Artifact.Layer.CloneEffectSupport;
 
@@ -71,79 +71,6 @@ import Utils.Id;
 import Core.Parallel;
 
 namespace Artifact {
-
-export struct LayerSurfaceCacheEntry
-{
-  QString ownerId;
-  QString cacheSignature;
-  QImage processedSurface;
-  ArtifactCore::SharedPtr<ArtifactCore::ImageF32x4_RGBA> processedBuffer;
-  GPUTextureCacheHandle gpuTextureHandle;
-  int64_t frameNumber = std::numeric_limits<int64_t>::min();
-};
-
-export struct StaticLayerGpuCacheEntry
-{
-  QString ownerId;
-  QString cacheSignature;
-  QImage processedSurface;
-  ArtifactCore::SharedPtr<ArtifactCore::ImageF32x4_RGBA> processedBuffer;
-  // No manager-bound texture handle is stored here. This cache is
-  // process-global and shared by concurrent draw threads (live viewport +
-  // offline queue) and different GPUTextureCacheManager instances; a handle
-  // can only be interpreted by the instance that issued it, so binding is
-  // redone per frame via acquireOrCreate (the manager's own texture cache
-  // turns that into a cheap hit).
-  int64_t lastFrameNumber = std::numeric_limits<int64_t>::min();
-  size_t byteSize = 0;
-};
-
-export struct StaticLayerGpuCacheDiagnostics
-{
-  quint64 hitCount = 0;
-  quint64 missCount = 0;
-  int entryCount = 0;
-  size_t totalBytes = 0;
-};
-
-export StaticLayerGpuCacheDiagnostics staticLayerGpuCacheDiagnostics();
-export void clearStaticLayerGpuCache();
-export void clearStaticLayerGpuCache(GPUTextureCacheManager* gpuTextureCacheManager);
-
-export bool layerHasCpuRasterizerWork(ArtifactAbstractLayer* layer);
-export bool layerUsesSurfaceUploadForCompositionView(ArtifactAbstractLayer* layer);
-export bool layerUsesGpuTextureCacheForCompositionView(ArtifactAbstractLayer* layer);
-export bool layerUsesStaticLayerGpuCacheForCompositionView(ArtifactAbstractLayer* layer);
-export bool applyCompositionFinalEffectsToImage(ArtifactAbstractComposition* composition,
-                                                QImage& image,
-                                                DetailLevel lod = DetailLevel::High);
-export bool applyCompositionFinalEffectsToBuffer(
-    ArtifactAbstractComposition* composition,
-    ArtifactCore::ImageF32x4_RGBA& buffer);
-export void applyRasterizerEffectsAndMasksToSurface(
-    ArtifactAbstractLayer* targetLayer, QImage& surface, DetailLevel lod);
-export void applyRasterizerEffectsAndMasksToSurface(
-    ArtifactAbstractLayer* targetLayer,
-    ArtifactCore::ImageF32x4_RGBA& surface, DetailLevel lod);
-export void drawLayerForCompositionView(ArtifactAbstractLayer* layer,
-                                        ArtifactIRenderer *renderer,
-                                        float opacityOverride = -1.0f,
-                                        QString* videoDebugOut = nullptr,
-                                        QHash<QString, LayerSurfaceCacheEntry>* surfaceCache = nullptr,
-                                        GPUTextureCacheManager* gpuTextureCacheManager = nullptr,
-                                        int64_t cacheFrameNumber = std::numeric_limits<int64_t>::min(),
-                                        bool offlineRender = false,
-                                        DetailLevel lod = DetailLevel::High,
-                                        const std::vector<ArtifactCore::Light>* sceneLights = nullptr,
-                                        const QHash<ArtifactCore::Id, QImage>* matteSourceImages = nullptr);
-export using GpuClonerGridInstanceDrawCallback = void (*)(
-    void*, const QMatrix4x4&, float, const ClonerGridPlacementRange&,
-    std::uint32_t);
-export bool drawGpuClonerGridInstances(
-    const ArtifactAbstractLayer* layer, ArtifactIRenderer* renderer,
-    const QMatrix4x4& baseTransform,
-    GpuClonerGridInstanceDrawCallback drawCallback, void* drawContext);
-
 
 namespace {
 
@@ -1602,11 +1529,11 @@ bool drawGpuClonerGridInstances(
       &placementContext);
 }
 
-export QImage applyLayerMatteReferencesToSurface(
+QImage applyLayerMatteReferencesToSurface(
     const QImage& surface,
     const std::vector<LayerMatteReference>& references,
     const QHash<ArtifactCore::Id, QImage>& sourceImages,
-    QString* diagnosticOut = nullptr)
+    QString* diagnosticOut)
 {
   return applyLayerMatteReferencesToSurfaceImpl(surface, references,
                                                 sourceImages, diagnosticOut);

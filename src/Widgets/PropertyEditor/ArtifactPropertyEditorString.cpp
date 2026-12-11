@@ -18,7 +18,6 @@ import Artifact.Widgets.FontPicker;
 
 namespace Artifact::detail {
 void applyPropertyFieldPalette(QWidget *widget, bool elevated);
-void applyPropertyButtonPalette(QAbstractButton *button, bool accent);
 void applyThemeTextPalette(QWidget *widget, int shade);
 } // namespace Artifact::detail
 

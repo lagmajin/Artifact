@@ -38,7 +38,8 @@ module;
 #include <QUuid>
 #include <QCoreApplication>
 #include <QTextStream>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
 #include <OpenImageIO/typedesc.h>
 #include <wobjectimpl.h>
 #include <mutex>

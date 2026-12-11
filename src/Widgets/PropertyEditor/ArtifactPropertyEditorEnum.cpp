@@ -3,6 +3,7 @@ module;
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QComboBox>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QVariant>

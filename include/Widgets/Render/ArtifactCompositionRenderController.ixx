@@ -20,13 +20,10 @@ module;
 #include <QJsonObject>
 
 namespace Artifact {
-class ArtifactPointTrackerGizmo;
-struct PieMenuModel;
-}
-
-namespace ArtifactCore {
-enum class ViewOrientationHotspot;
-}
+class LODManager;
+enum class PreviewQualityPreset;
+struct RenderContext;
+} // namespace Artifact
 
 export module Artifact.Widgets.CompositionRenderController;
 
@@ -36,15 +33,13 @@ import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Image;
 import Artifact.Render.IRenderer;
-import Artifact.Render.Context;
 import Artifact.Grid.System;
-import Artifact.LOD.Manager;
 import Frame.Debug;
-import Artifact.Service.Project;
-import Artifact.Render.Queue.Service;
-import Artifact.Preview.Pipeline;
 import Artifact.Layers.Model3D;
 import Artifact.Widgets.Gizmo3D;
+import Artifact.Widgets.PointTrackerGizmo;
+import Artifact.Widgets.PieMenu;
+import UI.View.Orientation.Navigator;
 import Math.Vec;
 import Geometry.CameraGuide;
 import Utils.Id;
@@ -697,7 +692,8 @@ void cancelInteractiveRenderRegionDrag();
 bool isInteractiveRenderRegionDragActive() const;
   void focusSelectedLayer();
   bool createFullLayerMaskForLayer(const ArtifactAbstractLayerPtr& layer);
-  bool cyclePresetLayerMaskForLayer(const ArtifactAbstractLayerPtr& layer, bool reverse = false);
+  bool cyclePresetLayerMaskForLayer(const ArtifactAbstractLayerPtr& layer,
+                                    bool reverse = false);
   void setGizmoMode(TransformGizmo::Mode mode);
   TransformGizmo::Mode gizmoMode() const;
   void setGizmoScale(float scale);

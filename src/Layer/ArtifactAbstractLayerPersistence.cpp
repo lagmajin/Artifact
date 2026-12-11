@@ -1158,7 +1158,7 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
         const auto restoreImpulseChannel = [&animated, this](
             const QString& path) {
           if (!animated.contains(path)) return;
-          const auto channel = getProperty(path);
+          auto channel = getProperty(path);
           if (!channel) return;
           const QJsonObject entry = animated.value(path).toObject();
           SerializedProperty serialized;

@@ -10,6 +10,7 @@ module;
 module Artifact.Widgets.PropertyEditor;
 
 import Property.Abstract;
+import Color.Float;
 import FloatColorPickerDialog;
 import Artifact.Widgets.Dialog.FloatColorPickerHooks;
 import Utils.Path;

@@ -296,6 +296,7 @@ import :ChannelPresentation;
 import :Impl;
 import :GizmoEditing;
 import :LayerDrawing;
+import :PointwisePreviewCache;
 import :MaskEditing;
 import :RasterEffects;
 import :ViewportGeometry;

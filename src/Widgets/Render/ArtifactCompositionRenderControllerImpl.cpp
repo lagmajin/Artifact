@@ -300,6 +300,7 @@ import Artifact.Core.SmartGuidesManager;
 import :ChannelPresentation;
 import :GizmoEditing;
 import :LayerDrawing;
+import :PointwisePreviewCache;
 import :MaskEditing;
 import :RasterEffects;
 import :ViewportGeometry;

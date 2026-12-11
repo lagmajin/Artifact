@@ -96,6 +96,7 @@ module Artifact.Contents.Viewer;
 import Application.AppSettings;
 
 import Artifact.Preview.Pipeline;
+import Media.MetaData;
 import MediaPlaybackController;
 import Artifact.Audio.Waveform;
 import Audio.Analyze;

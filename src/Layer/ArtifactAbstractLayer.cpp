@@ -1806,11 +1806,11 @@ bool ArtifactAbstractLayer::activateFractureRigidBodySimulation() {
     const QPointF centroid(source.sourceCentroid.x(),
                            source.sourceCentroid.y());
     const QPointF worldCenter = authored.map(centroid);
-    const int vertexCount = std::min(
+    const auto vertexCount = std::min<qsizetype>(
         source.polygon.size(), RigidBody2D::MaximumPolygonColliderVertices);
     colliderVertices.clear();
-    for (int vertex = 0; vertex < vertexCount; ++vertex) {
-      const int sourceIndex = source.polygon.size() <= vertexCount
+    for (qsizetype vertex = 0; vertex < vertexCount; ++vertex) {
+      const qsizetype sourceIndex = source.polygon.size() <= vertexCount
           ? vertex
           : vertex * source.polygon.size() / vertexCount;
       const QPointF worldOffset = authored.map(source.polygon[sourceIndex]) -

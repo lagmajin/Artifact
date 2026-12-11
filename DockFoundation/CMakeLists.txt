@@ -45,6 +45,9 @@ if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
         /Zc:__cplusplus
         /utf-8
         /WX- /wd5050 /permissive- /EHsc
+        $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest>
+        $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module>
+        $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>
     )
     target_compile_definitions(ArtifactDockFoundation PRIVATE
         PLATFORM_WIN32
@@ -55,7 +58,12 @@ if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
 endif()
 
 if(ARTIFACT_FRONTEND_MSVC AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    target_compile_options(ArtifactDockFoundation PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc /utf-8)
+    target_compile_options(ArtifactDockFoundation PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc /utf-8 $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
+endif()
+
+if(MSVC AND _artifact_std_ifc)
+    target_compile_options(ArtifactDockFoundation PRIVATE
+        "/reference;std=${_artifact_std_ifc}")
 endif()
 
 install(TARGETS ArtifactDockFoundation
