@@ -620,12 +620,21 @@ public:
   bool isJointBroken() const;
   void setJointBroken(bool broken);
   const ArtifactCore::FractureState& fractureState() const;
+  const ArtifactCore::FractureResult& fractureResult() const;
   const ArtifactCore::NamedVector<ArtifactCore::FractureShardMotion>& fractureShardMotions() const;
   const LayerEvaluationState& layerEvaluationState() const;
+  bool prepareFractureForFrame();
+  bool fractureSourceHidden() const;
+  bool hasFractureRigidBodySimulation() const;
+  bool activateFractureRigidBodySimulation();
+  bool syncFractureRigidBodySimulation(std::int64_t frame);
+  void removeFractureRigidBodySimulation();
   void resetFractureState();
   void applyFractureImpact(const ArtifactCore::FractureImpact& impact);
   void applyFractureImpact(const ArtifactCore::FractureImpact& impact,
                            const QPointF& localImpactPoint);
+  void applyFractureImpact(const ArtifactCore::FractureImpact& impact,
+                           const QPointF& localImpactPoint, bool queueEvent);
   void drawFractureOverlay(ArtifactIRenderer* renderer, const QMatrix4x4& baseTransform,
                            const QSizeF& sourceSize, float opacityScale = 1.0f,
                            Diligent::ITextureView* sourceTexture = nullptr);

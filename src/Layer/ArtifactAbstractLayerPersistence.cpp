@@ -477,6 +477,7 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
   QJsonObject fractureObj;
   fractureObj["enabled"] = impl_->fractureEnabled_;
   fractureObj["preset"] = impl_->fracturePreset_;
+  fractureObj["pattern"] = impl_->fracturePattern_;
   fractureObj["crackThreshold"] = static_cast<double>(impl_->fractureCrackThreshold_);
   fractureObj["shatterThreshold"] = static_cast<double>(impl_->fractureShatterThreshold_);
   fractureObj["shardCount"] = impl_->fractureShardCount_;
@@ -1365,6 +1366,8 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
       const QJsonObject fractureObj = obj["fracture"].toObject();
       impl_->fractureEnabled_ = fractureObj.value(QStringLiteral("enabled")).toBool(false);
       impl_->fracturePreset_ = std::clamp(fractureObj.value(QStringLiteral("preset")).toInt(static_cast<int>(FracturePreset::Glass)), 0, static_cast<int>(FracturePreset::Dust));
+      impl_->fracturePattern_ = std::clamp(
+          fractureObj.value(QStringLiteral("pattern")).toInt(-1), -1, 4);
       impl_->fractureCrackThreshold_ = static_cast<float>(
           finiteClamped(fractureObj.value(QStringLiteral("crackThreshold")).toDouble(1.0), 1.0, 0.0, 1000.0));
       impl_->fractureShatterThreshold_ = static_cast<float>(

@@ -199,6 +199,8 @@ public:
     bool celestialOrbitChannelsCached_ = false;
     bool fractureEnabled_ = false;
     int fracturePreset_ = static_cast<int>(FracturePreset::Glass);
+    int fracturePattern_ = -1;
+    bool fractureRigidBodyActive_ = false;
     float fractureCrackThreshold_ = 1.0f;
     float fractureShatterThreshold_ = 2.5f;
     int fractureShardCount_ = 16;

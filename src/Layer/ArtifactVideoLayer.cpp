@@ -3605,9 +3605,19 @@ void ArtifactVideoLayer::draw(ArtifactIRenderer* renderer)
         cropTransform.translate(static_cast<float>(-pivot.x()),
                                 static_cast<float>(-pivot.y()), 0.0f);
     }
-    drawVideoFrameWithClonerEffect(this, renderer, cropTransform, frameBuffer,
-                                   drawRect, uvRect);
-    drawFractureOverlay(renderer, baseTransform, QSizeF(size.width, size.height), opacity());
+    prepareFractureForFrame();
+    if (fractureSourceHidden()) {
+        Diligent::ITextureView* sourceTexture =
+            renderer->textureForImage(frameBuffer);
+        drawFractureOverlay(renderer, baseTransform,
+                            QSizeF(size.width, size.height), opacity(),
+                            sourceTexture);
+    } else {
+        drawVideoFrameWithClonerEffect(this, renderer, cropTransform, frameBuffer,
+                                       drawRect, uvRect);
+        drawFractureOverlay(renderer, baseTransform,
+                            QSizeF(size.width, size.height), opacity());
+    }
 }
 
 QRectF ArtifactVideoLayer::localBounds() const

@@ -413,29 +413,7 @@ void ArtifactAbstractLayer::drawFractureOverlay(ArtifactIRenderer* renderer,
   Q_UNUSED(sourceSize);
 
   const int64_t frame = currentTimelineFrame(this);
-  const bool discontinuousFractureFrame =
-      impl_->fractureMotionLastFrame_ != std::numeric_limits<int64_t>::min() &&
-      frame != impl_->fractureMotionLastFrame_ + 1 &&
-      frame != impl_->fractureMotionLastFrame_;
-  if (discontinuousFractureFrame) {
-    resetFractureState();
-  }
-  if (impl_->fractureEnabled_ && impl_->fractureTriggerFrame_ >= 0) {
-    if (frame < impl_->fractureTriggerFrame_) {
-      if (impl_->fractureTriggerLastFrame_ >= impl_->fractureTriggerFrame_) {
-        resetFractureState();
-      }
-      impl_->fractureTriggerLastFrame_ = frame;
-    } else if (impl_->fractureTriggerLastFrame_ < impl_->fractureTriggerFrame_) {
-      FractureImpact triggerImpact;
-      triggerImpact.impulse = std::max(
-          1.0f, impl_->fractureShatterThreshold_ * 1.25f);
-      triggerImpact.stress = triggerImpact.impulse;
-      triggerImpact.speed = triggerImpact.impulse;
-      applyFractureImpact(triggerImpact);
-      impl_->fractureTriggerLastFrame_ = frame;
-    }
-  }
+  const bool rigidFractureActive = prepareFractureForFrame();
   FractureRenderElement fractureElement;
   const bool resetMotionTrail =
       impl_->motionTrailLastFrame_ == std::numeric_limits<int64_t>::min() ||
@@ -1536,6 +1514,10 @@ void ArtifactAbstractLayer::drawFractureOverlay(ArtifactIRenderer* renderer,
     FractureSettings prefractureSettings = makeFracturePreset(
         static_cast<FracturePreset>(std::clamp(
             impl_->fracturePreset_, 0, static_cast<int>(FracturePreset::Dust))));
+    if (impl_->fracturePattern_ >= 0) {
+      prefractureSettings.pattern = static_cast<FracturePattern>(
+          std::clamp(impl_->fracturePattern_, 0, 4));
+    }
     prefractureSettings.shardCount = std::max(1, impl_->fractureShardCount_);
     const auto physicsLod = LayerPhysics::fractureLodScale();
     prefractureSettings.shardCount = std::max(
@@ -1595,35 +1577,37 @@ void ArtifactAbstractLayer::drawFractureOverlay(ArtifactIRenderer* renderer,
     return;
   }
 
-  const bool needsReset = impl_->fractureMotionLastFrame_ == std::numeric_limits<int64_t>::min() ||
-                          frame != impl_->fractureMotionLastFrame_ + 1;
-  if (needsReset) {
+  if (!rigidFractureActive) {
+    const bool needsReset = impl_->fractureMotionLastFrame_ == std::numeric_limits<int64_t>::min() ||
+                            frame != impl_->fractureMotionLastFrame_ + 1;
+    if (needsReset) {
+      impl_->fractureMotionLastFrame_ = frame;
+    }
+
+    FractureSettings settings;
+    settings.gravity = impl_->fractureShardGravity_;
+    settings.damping = impl_->fractureShardDamping_;
+    settings.impulseStrength = impl_->fractureImpactSensitivity_ * 120.0f;
+    settings.angularStrength = 8.0f;
+    settings.lifetimeMin = 0.8f;
+    settings.lifetimeMax = 2.5f;
+    settings.edgeJitter = 0.12f;
+    settings.shardCount = std::max(1, static_cast<int>(impl_->fractureState_.shards.size()));
+    const auto physicsLod = LayerPhysics::fractureLodScale();
+    settings.shardCount = std::max(
+        1, static_cast<int>(std::lround(
+            static_cast<float>(settings.shardCount) *
+            std::clamp(physicsLod.shards, 0.125f, 1.0f))));
+    settings.debrisCount = std::max(
+        0, static_cast<int>(std::lround(
+            48.0f * std::clamp(physicsLod.debris, 0.0f, 1.0f))));
+    const float dt = needsReset ? 0.0f : (1.0f / std::max(1.0, effectiveLayerFrameRate(this)));
+    for (auto& shard : impl_->fractureState_.shards) {
+      ArtifactCore::stepFractureShardMotion(shard, dt, settings);
+      applyFragmentFieldsAndFloorCollision(this, shard, baseTransform, dt);
+    }
     impl_->fractureMotionLastFrame_ = frame;
   }
-
-  FractureSettings settings;
-  settings.gravity = impl_->fractureShardGravity_;
-  settings.damping = impl_->fractureShardDamping_;
-  settings.impulseStrength = impl_->fractureImpactSensitivity_ * 120.0f;
-  settings.angularStrength = 8.0f;
-  settings.lifetimeMin = 0.8f;
-  settings.lifetimeMax = 2.5f;
-  settings.edgeJitter = 0.12f;
-  settings.shardCount = std::max(1, static_cast<int>(impl_->fractureState_.shards.size()));
-  const auto physicsLod = LayerPhysics::fractureLodScale();
-  settings.shardCount = std::max(
-      1, static_cast<int>(std::lround(
-          static_cast<float>(settings.shardCount) *
-          std::clamp(physicsLod.shards, 0.125f, 1.0f))));
-  settings.debrisCount = std::max(
-      0, static_cast<int>(std::lround(
-          48.0f * std::clamp(physicsLod.debris, 0.0f, 1.0f))));
-  const float dt = needsReset ? 0.0f : (1.0f / std::max(1.0, effectiveLayerFrameRate(this)));
-  for (auto& shard : impl_->fractureState_.shards) {
-    ArtifactCore::stepFractureShardMotion(shard, dt, settings);
-    applyFragmentFieldsAndFloorCollision(this, shard, baseTransform, dt);
-  }
-  impl_->fractureMotionLastFrame_ = frame;
 
   syncFragmentDataset(this, impl_->fractureState_,
                       &impl_->prefractureResult_,
@@ -1735,6 +1719,41 @@ void ArtifactAbstractLayer::drawFractureOverlay(ArtifactIRenderer* renderer,
   submitFractureRenderElement(renderer, fractureElement, sourceTexture);
 }
 
+bool ArtifactAbstractLayer::prepareFractureForFrame() {
+  if (!impl_) return false;
+  const int64_t frame = currentTimelineFrame(this);
+  const bool rigidFractureActive = impl_->fractureRigidBodyActive_;
+  if (rigidFractureActive) {
+    impl_->fractureMotionLastFrame_ = frame;
+    return true;
+  }
+
+  const bool discontinuousFractureFrame =
+      impl_->fractureMotionLastFrame_ != std::numeric_limits<int64_t>::min() &&
+      frame != impl_->fractureMotionLastFrame_ + 1 &&
+      frame != impl_->fractureMotionLastFrame_;
+  if (discontinuousFractureFrame) {
+    resetFractureState();
+  }
+  if (impl_->fractureEnabled_ && impl_->fractureTriggerFrame_ >= 0) {
+    if (frame < impl_->fractureTriggerFrame_) {
+      if (impl_->fractureTriggerLastFrame_ >= impl_->fractureTriggerFrame_) {
+        resetFractureState();
+      }
+      impl_->fractureTriggerLastFrame_ = frame;
+    } else if (impl_->fractureTriggerLastFrame_ < impl_->fractureTriggerFrame_) {
+      FractureImpact triggerImpact;
+      triggerImpact.impulse = std::max(
+          1.0f, impl_->fractureShatterThreshold_ * 1.25f);
+      triggerImpact.stress = triggerImpact.impulse;
+      triggerImpact.speed = triggerImpact.impulse;
+      applyFractureImpact(triggerImpact);
+      impl_->fractureTriggerLastFrame_ = frame;
+    }
+  }
+  return false;
+}
+
 void ArtifactAbstractLayer::resetFractureState() {
   ArtifactCore::resetFractureState(impl_->fractureState_);
   impl_->prefractureResult_ = FractureResult{};
@@ -1754,11 +1773,18 @@ void ArtifactAbstractLayer::resetFractureState() {
 
 void ArtifactAbstractLayer::applyFractureImpact(const FractureImpact& impact) {
   const QRectF bounds = localBounds();
-  applyFractureImpact(impact, bounds.isValid() ? bounds.center() : QPointF());
+  applyFractureImpact(
+      impact, bounds.isValid() ? bounds.center() : QPointF(), true);
 }
 
 void ArtifactAbstractLayer::applyFractureImpact(
     const FractureImpact& impact, const QPointF& requestedLocalImpactPoint) {
+  applyFractureImpact(impact, requestedLocalImpactPoint, true);
+}
+
+void ArtifactAbstractLayer::applyFractureImpact(
+    const FractureImpact& impact, const QPointF& requestedLocalImpactPoint,
+    const bool queueEvent) {
   if (!impl_->fractureEnabled_ &&
       !impl_->particleEmitterComponentEnabled_) {
     return;
@@ -1782,16 +1808,18 @@ void ArtifactAbstractLayer::applyFractureImpact(
   }
 
   auto& evaluationState = impl_->componentEvaluationState_;
-  evaluationState.pendingFractures.clear();
-  evaluationState.pendingParticleSpawns.clear();
-  const QString ownerLayerId = id().toString();
-  const QVector3D impactPosition(
-      static_cast<float>(localImpactPoint.x()),
-      static_cast<float>(localImpactPoint.y()), 0.0f);
-  evaluationState.pendingFractures.push_back(LayerFractureEvent{
-      SimulationEntityId{ownerLayerId, QStringLiteral("layer.source"), 0, 0},
-      impactPosition, QVector3D(0.0f, impact.impulse, 0.0f), impact.stress,
-      static_cast<std::uint32_t>(std::max(1, impl_->fractureShardCount_))});
+  if (queueEvent) {
+    evaluationState.pendingFractures.clear();
+    evaluationState.pendingParticleSpawns.clear();
+    const QString ownerLayerId = id().toString();
+    const QVector3D impactPosition(
+        static_cast<float>(localImpactPoint.x()),
+        static_cast<float>(localImpactPoint.y()), 0.0f);
+    evaluationState.pendingFractures.push_back(LayerFractureEvent{
+        SimulationEntityId{ownerLayerId, QStringLiteral("layer.source"), 0, 0},
+        impactPosition, QVector3D(0.0f, impact.impulse, 0.0f), impact.stress,
+        static_cast<std::uint32_t>(std::max(1, impl_->fractureShardCount_))});
+  }
 
   const auto emitImpactParticles = [this, &impact, &localImpactPoint]() {
     if (!impl_->particleEmitterComponentEnabled_ ||
@@ -1897,11 +1925,26 @@ void ArtifactAbstractLayer::applyFractureImpact(
   }
 
   const FractureStateKind previousKind = impl_->fractureState_.kind;
-  const FractureSettings settings = makeLayerFractureSettings(
+  FractureSettings settings = makeLayerFractureSettings(
       impl_->fracturePreset_, impl_->fractureShardCount_,
       impl_->fractureCrackThreshold_, impl_->fractureShatterThreshold_,
       impl_->fractureImpactSensitivity_, impl_->fractureShardDamping_,
       impl_->fractureShardGravity_);
+  if (impl_->fracturePattern_ >= 0) {
+    settings.pattern = static_cast<FracturePattern>(
+        std::clamp(impl_->fracturePattern_, 0, 4));
+  }
+  const float impactSeverity = std::max(
+      0.0f, impact.impulse + impact.stress + impact.speed * 0.25f);
+  if (impl_->prefractureResult_.valid &&
+      impl_->fractureState_.kind == FractureStateKind::Shattered &&
+      impl_->fractureState_.damage < impl_->fractureShatterThreshold_ &&
+      impl_->fractureState_.damage + impactSeverity >=
+          impl_->fractureShatterThreshold_) {
+    // Pre-generated geometry has no launch motion. Re-prime it exactly once
+    // when real damage first crosses the authored shatter threshold.
+    impl_->fractureState_.shards.clear();
+  }
   ArtifactCore::applyFractureImpact(impl_->fractureState_, settings, impact);
   const bool newlyShattered = previousKind != FractureStateKind::Shattered &&
       ArtifactCore::shouldShatter(impl_->fractureState_, settings);

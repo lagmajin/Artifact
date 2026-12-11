@@ -3528,6 +3528,12 @@ void ArtifactAbstractComposition::Impl::removeLayer(const LayerID& id)
         acousticSystem_.Update(fixedDeltaSeconds);
         evaluateJointBreaks();
         position_ = FramePosition(previousFrame + step + 1);
+        for (const auto& layer : layerMultiIndex_.all()) {
+          if (layer && layer->fractureSourceHidden()) {
+            layer->syncFractureRigidBodySimulation(
+                position_.framePosition());
+          }
+        }
         // Bake this step's rigid state (bodies + joint sidecar) so a later
         // seek to this frame can restore it instead of restarting the
         // simulation. On the advanceOtherPhysics path the all-solver
@@ -4064,6 +4070,15 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
     if (auto world = physics.getCompositionRigidWorld(id_)) {
       world->clear();
     }
+    for (const auto& layer : layerMultiIndex_.all()) {
+      if (!layer || layer->is3D()) continue;
+      layer->removeFractureRigidBodySimulation();
+      const auto& fracture = layer->fractureState();
+      if (fracture.kind != ArtifactCore::FractureStateKind::Intact ||
+          fracture.damage > 0.0f) {
+        layer->resetFractureState();
+      }
+    }
     jointSignatures_.clear();
     jointTopologySignatures_.clear();
     jointAnchorPoints_.clear();
@@ -4075,8 +4090,13 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
   // not decide whether a target is dynamic or a fixed anchor.
   for (const auto& layer : layers) {
     if (!layer || layer->is3D()) continue;
+    if (layer->fractureState().kind !=
+        ArtifactCore::FractureStateKind::Shattered) {
+      layer->removeFractureRigidBodySimulation();
+    }
     const bool enabled = layerBooleanProperty(layer, QStringLiteral("component.collision.enabled"), false) ||
-                         layerBooleanProperty(layer, QStringLiteral("component.joint.enabled"), false);
+                         layerBooleanProperty(layer, QStringLiteral("component.joint.enabled"), false) ||
+                         layerBooleanProperty(layer, QStringLiteral("fracture.enabled"), false);
     if (enabled && !layer->hasRigidBodyPhysics()) layer->enableRigidBodyPhysics();
     if (!enabled && layer->hasRigidBodyPhysics()) layer->disableRigidBodyPhysics();
   }
@@ -4398,9 +4418,10 @@ void ArtifactAbstractComposition::Impl::evaluateJointConstraints()
 
 void ArtifactAbstractComposition::Impl::evaluateRigidBodyContacts()
 {
-  const auto world = ArtifactCore::PhysicsSystem::instance()
-      .getCompositionRigidWorld(id_);
+  auto& physics = ArtifactCore::PhysicsSystem::instance();
+  const auto world = physics.getCompositionRigidWorld(id_);
   if (!world) return;
+  bool rigidTopologyChanged = false;
 
   // Counts and maximum impact are per fixed step; active contact state is
   // retained by each layer until an end event arrives or the world resets.
@@ -4461,6 +4482,63 @@ void ArtifactAbstractComposition::Impl::evaluateRigidBodyContacts()
             QPointF(-normal.x(), -normal.y()), event.approachSpeed);
       }
     }
+    if (event.phase == ArtifactCore::PhysicsContactPhase::Hit &&
+        std::isfinite(event.approachSpeed) && event.approachSpeed > 0.0f) {
+      const auto applyImpactToLayer = [&](const LayerID& layerId) {
+        if (layerId.isNil()) return;
+        const auto layer = layerMultiIndex_.findById(layerId);
+        if (!layer || !layerBooleanProperty(
+                          layer, QStringLiteral("fracture.enabled"), false) ||
+            layer->fractureSourceHidden()) {
+          return;
+        }
+
+        float sourceMass = 1.0f;
+        for (const auto& body : world->getBodiesView()) {
+          if (body && body->ownerLayerId == layerId &&
+              body->cloneIndex == -1) {
+            const float mass = body->mass();
+            if (std::isfinite(mass) && mass > 0.0f) sourceMass = mass;
+            break;
+          }
+        }
+        const float sensitivity = std::clamp(
+            layerFloatProperty(layer,
+                               QStringLiteral("fracture.impactSensitivity"),
+                               1.0f),
+            0.0f, 10.0f);
+        const float normalizedSpeed = std::clamp(
+            event.approachSpeed / 120.0f, 0.0f, 100.0f);
+        FractureImpact impact;
+        impact.impulse = 0.5f * sourceMass * normalizedSpeed *
+                         normalizedSpeed * sensitivity;
+        impact.speed = normalizedSpeed * sensitivity;
+        impact.stress = 0.0f;
+        const QTransform transform =
+            layer->getGlobalTransformAt(position_.framePosition());
+        bool invertible = false;
+        const QTransform inverse = transform.inverted(&invertible);
+        if (invertible) {
+          const QPointF localPoint = inverse.map(point);
+          impact.position = QVector2D(
+              static_cast<float>(localPoint.x()),
+              static_cast<float>(localPoint.y()));
+          impact.hasPosition = std::isfinite(impact.position.x()) &&
+                               std::isfinite(impact.position.y());
+        }
+        layer->applyFractureImpact(impact);
+        if (layer->fractureSourceHidden() &&
+            layer->activateFractureRigidBodySimulation()) {
+          rigidTopologyChanged = true;
+        }
+      };
+      applyImpactToLayer(event.firstLayerId);
+      applyImpactToLayer(event.secondLayerId);
+    }
+  }
+  if (rigidTopologyChanged) {
+    physics.invalidateCompositionRigid2DSnapshots(id_);
+    clearRigidFrameCache();
   }
 
   // Convert the step's strongest rigid-body hit into one fracture impact per
@@ -4764,6 +4842,9 @@ bool ArtifactAbstractComposition::Impl::restoreRigidFrameCache(
     layer->setJointBroken(
         broken != entry->brokenJoints.end());
     layer->clearRigidBodyContactState();
+    if (layer->fractureSourceHidden()) {
+      layer->syncFractureRigidBodySimulation(frame);
+    }
   }
   if (!restoreOnly2D) syncRigidBody3DTransforms();
   return true;
@@ -4790,10 +4871,21 @@ void ArtifactAbstractComposition::Impl::resetRigidBodySimulation()
       layer->setJointBroken(false);
       layer->clearRigidBodyContactState();
     }
+    if (layer && !layer->is3D()) {
+      layer->removeFractureRigidBodySimulation();
+      const auto& fracture = layer->fractureState();
+      if (fracture.kind != ArtifactCore::FractureStateKind::Intact ||
+          fracture.damage > 0.0f) {
+        layer->resetFractureState();
+      }
+    }
     if (layer && position_.framePosition() >= physics2DSimulationStartFrame_ &&
         !layer->is3D() &&
         (layerBooleanProperty(layer, QStringLiteral("component.collision.enabled"), false) ||
-         layerBooleanProperty(layer, QStringLiteral("component.joint.enabled"), false))) {
+         layerBooleanProperty(layer, QStringLiteral("component.joint.enabled"), false) ||
+         layerBooleanProperty(layer, QStringLiteral("fracture.enabled"), false))) {
+      layer->removeFractureRigidBodySimulation();
+      layer->resetFractureState();
       layer->enableRigidBodyPhysics();
     }
   }
@@ -4817,12 +4909,24 @@ void ArtifactAbstractComposition::Impl::resetRigidBody2DSimulation()
     if (!layer) continue;
     layer->setJointBroken(false);
     layer->clearRigidBodyContactState();
+    if (!layer->is3D()) {
+      layer->removeFractureRigidBodySimulation();
+      const auto& fracture = layer->fractureState();
+      if (fracture.kind != ArtifactCore::FractureStateKind::Intact ||
+          fracture.damage > 0.0f) {
+        layer->resetFractureState();
+      }
+    }
     if (position_.framePosition() >= physics2DSimulationStartFrame_ &&
         !layer->is3D() &&
         (layerBooleanProperty(
              layer, QStringLiteral("component.collision.enabled"), false) ||
          layerBooleanProperty(
-             layer, QStringLiteral("component.joint.enabled"), false))) {
+             layer, QStringLiteral("component.joint.enabled"), false) ||
+         layerBooleanProperty(
+             layer, QStringLiteral("fracture.enabled"), false))) {
+      layer->removeFractureRigidBodySimulation();
+      layer->resetFractureState();
       layer->enableRigidBodyPhysics();
     }
   }
@@ -6492,7 +6596,9 @@ bool ArtifactAbstractComposition::usesRigidBodySimulation() const
                 layerBooleanProperty(
                     layer, QStringLiteral("component.collision.enabled"), false) ||
                 layerBooleanProperty(
-                    layer, QStringLiteral("component.joint.enabled"), false));
+                    layer, QStringLiteral("component.joint.enabled"), false) ||
+                layerBooleanProperty(
+                    layer, QStringLiteral("fracture.enabled"), false));
       });
 }
 
@@ -7067,6 +7173,13 @@ bool ArtifactAbstractComposition::importLayerComponentSimulationBake(
     }
     impl_->evaluateLayerCollisionPairs();
     impl_->evaluateJointConstraints();
+    for (const auto& layer : impl_->layerMultiIndex_.all()) {
+      if (layer && layer->fractureSourceHidden()) {
+        // Rebuild the fractured body topology before importing its saved
+        // body states, so snapshot validation sees the same shard identities.
+        layer->activateFractureRigidBodySimulation();
+      }
+    }
     if (!physics.importCompositionRigidSnapshotFrames(
             id(), rigidFrames, currentFrame)) {
       return false;

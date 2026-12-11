@@ -3113,6 +3113,8 @@ void ArtifactImageLayer::draw(
     const QRect cropRect = cropLayout.sourcePixelRect;
     const bool useCrop = cropLayout.cropped;
     const QMatrix4x4 baseTransform = getGlobalTransform4x4();
+    prepareFractureForFrame();
+    const bool sourceVisible = !fractureSourceHidden();
 
     if (impl_->depthEnabled_ && impl_->depthMesh_.vertexCount() > 0) {
         const QMatrix4x4 depthTransform =
@@ -3139,18 +3141,20 @@ void ArtifactImageLayer::draw(
         }
         const auto drawDepthMesh = [&](const ArtifactCore::Material& material,
                                        Diligent::ITextureView* sourceTexture) {
-            for (const auto& lensPass : twoPointFiveDRenderPasses(depthTransform)) {
-                drawWithClonerEffect(
-                    this, lensPass.transform,
-                    [renderer, this, &material, sourceTexture, drawOpacity,
-                     lensOpacity = lensPass.opacity]
-                    (const QMatrix4x4& transform, float weight) {
-                        renderer->drawMesh(
-                            impl_->depthMeshCacheKey_, impl_->depthMesh_,
-                            material, transform,
-                            drawOpacity * weight * lensOpacity, 3, nullptr,
-                            sourceTexture);
-                    });
+            if (sourceVisible) {
+                for (const auto& lensPass : twoPointFiveDRenderPasses(depthTransform)) {
+                    drawWithClonerEffect(
+                        this, lensPass.transform,
+                        [renderer, this, &material, sourceTexture, drawOpacity,
+                         lensOpacity = lensPass.opacity]
+                        (const QMatrix4x4& transform, float weight) {
+                            renderer->drawMesh(
+                                impl_->depthMeshCacheKey_, impl_->depthMesh_,
+                                material, transform,
+                                drawOpacity * weight * lensOpacity, 3, nullptr,
+                                sourceTexture);
+                        });
+                }
             }
             drawFractureOverlay(renderer, baseTransform,
                                 QSizeF(size.width, size.height), drawOpacity,
@@ -3220,27 +3224,29 @@ void ArtifactImageLayer::draw(
             : QRectF(0.0, 0.0, 1.0, 1.0);
         const QRectF drawRect = cropLayout.outputLocalRect;
         const QMatrix4x4 cropTransform = baseTransform * cropLayout.localTransform;
-        for (const auto& lensPass : twoPointFiveDRenderPasses(cropTransform)) {
-            drawWithClonerEffect(this, lensPass.transform,
-                [renderer, &buffer, sourceTexture, drawRect, uvRect, this,
-                 drawOpacity, lensOpacity = lensPass.opacity](const QMatrix4x4& transform, float weight) {
-                    if (sourceTexture) {
+        if (sourceVisible) {
+            for (const auto& lensPass : twoPointFiveDRenderPasses(cropTransform)) {
+                drawWithClonerEffect(this, lensPass.transform,
+                    [renderer, &buffer, sourceTexture, drawRect, uvRect, this,
+                     drawOpacity, lensOpacity = lensPass.opacity](const QMatrix4x4& transform, float weight) {
+                        if (sourceTexture) {
+                            renderer->drawSpriteTransformed(
+                                static_cast<float>(drawRect.x()),
+                                static_cast<float>(drawRect.y()),
+                                static_cast<float>(drawRect.width()),
+                                static_cast<float>(drawRect.height()),
+                                transform, sourceTexture,
+                                drawOpacity * weight * lensOpacity, uvRect);
+                            return;
+                        }
                         renderer->drawSpriteTransformed(
                             static_cast<float>(drawRect.x()),
                             static_cast<float>(drawRect.y()),
                             static_cast<float>(drawRect.width()),
                             static_cast<float>(drawRect.height()),
-                            transform, sourceTexture,
-                            drawOpacity * weight * lensOpacity, uvRect);
-                        return;
-                    }
-                    renderer->drawSpriteTransformed(
-                        static_cast<float>(drawRect.x()),
-                        static_cast<float>(drawRect.y()),
-                        static_cast<float>(drawRect.width()),
-                        static_cast<float>(drawRect.height()),
-                        transform, buffer, drawOpacity * weight * lensOpacity, uvRect);
-                });
+                            transform, buffer, drawOpacity * weight * lensOpacity, uvRect);
+                    });
+            }
         }
         drawFractureOverlay(renderer, baseTransform,
                             QSizeF(size.width, size.height), drawOpacity,
@@ -3265,17 +3271,19 @@ void ArtifactImageLayer::draw(
     const QRectF drawRect = cropLayout.outputLocalRect;
     const QMatrix4x4 cropTransform = baseTransform * cropLayout.localTransform;
 
-    for (const auto& lensPass : twoPointFiveDRenderPasses(cropTransform)) {
-        drawWithClonerEffect(this, lensPass.transform,
-            [renderer, img, drawRect, uvRect, this, drawOpacity,
-             lensOpacity = lensPass.opacity](const QMatrix4x4& transform, float weight) {
-                renderer->drawSpriteTransformed(
-                    static_cast<float>(drawRect.x()),
-                    static_cast<float>(drawRect.y()),
-                    static_cast<float>(drawRect.width()),
-                    static_cast<float>(drawRect.height()),
-                    transform, img, drawOpacity * weight * lensOpacity, uvRect);
-            });
+    if (sourceVisible) {
+        for (const auto& lensPass : twoPointFiveDRenderPasses(cropTransform)) {
+            drawWithClonerEffect(this, lensPass.transform,
+                [renderer, img, drawRect, uvRect, this, drawOpacity,
+                 lensOpacity = lensPass.opacity](const QMatrix4x4& transform, float weight) {
+                    renderer->drawSpriteTransformed(
+                        static_cast<float>(drawRect.x()),
+                        static_cast<float>(drawRect.y()),
+                        static_cast<float>(drawRect.width()),
+                        static_cast<float>(drawRect.height()),
+                        transform, img, drawOpacity * weight * lensOpacity, uvRect);
+                });
+        }
     }
 
     drawFractureOverlay(renderer, baseTransform, QSizeF(size.width, size.height),
