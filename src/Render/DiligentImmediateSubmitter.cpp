@@ -922,6 +922,13 @@ void DiligentImmediateSubmitter::refreshGraphicsPipelinesIfStale()
     refreshOne(m_draw_thick_line_pso_and_srb, m_shaderManager_->thickLinePsoAndSrb());
     refreshOne(m_draw_solid_triangle_pso_and_srb, m_shaderManager_->solidTrianglePsoAndSrb());
     refreshOne(m_draw_dot_line_pso_and_srb, m_shaderManager_->dotLinePsoAndSrb());
+    refreshOne(m_draw_solid_rect_pso_and_srb, m_shaderManager_->solidRectPsoAndSrb());
+    refreshOne(m_draw_solid_rect_transform_pso_and_srb, m_shaderManager_->solidRectTransformPsoAndSrb());
+    refreshOne(m_draw_gradient_rect_pso_and_srb, m_shaderManager_->gradientRectPsoAndSrb());
+    refreshOne(m_draw_rect_outline_pso_and_srb, m_shaderManager_->outlinePsoAndSrb());
+    refreshOne(m_draw_checkerboard_pso_and_srb, m_shaderManager_->checkerboardPsoAndSrb());
+    refreshOne(m_draw_grid_pso_and_srb, m_shaderManager_->gridPsoAndSrb());
+    refreshOne(m_draw_batch_solid_rect_pso_and_srb, m_shaderManager_->batchSolidRectAAPsoAndSrb());
     if (m_shaderManager_->hasClonerSpriteTransformPipeline())
     {
         refreshOne(m_draw_cloner_sprite_transform_pso_and_srb_,
@@ -957,6 +964,21 @@ void DiligentImmediateSubmitter::refreshGraphicsPipelinesIfStale()
     bindVar(m_draw_solid_triangle_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
     bindVar(m_draw_dot_line_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
     bindVar(m_draw_dot_line_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "DotLineCB", m_draw_dot_line_cb);
+    bindVar(m_draw_solid_rect_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
+    bindVar(m_draw_solid_rect_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "ColorBuffer", m_draw_solid_rect_cb);
+    bindVar(m_draw_solid_rect_transform_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_transform_matrix_cb);
+    bindVar(m_draw_solid_rect_transform_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "ColorBuffer", m_draw_solid_rect_cb);
+    bindVar(m_draw_gradient_rect_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_transform_matrix_cb);
+    bindVar(m_draw_gradient_rect_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "GradientCB", m_draw_gradient_cb);
+    bindVar(m_draw_rect_outline_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
+    bindVar(m_draw_rect_outline_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "ColorBuffer", m_draw_solid_rect_cb);
+    bindVar(m_draw_rect_outline_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "OutlineParams", m_draw_outline_params_cb);
+    bindVar(m_draw_checkerboard_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
+    bindVar(m_draw_checkerboard_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "ColorBuffer", m_draw_solid_rect_cb);
+    bindVar(m_draw_checkerboard_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "ViewerHelperCB", m_draw_viewer_helper_cb);
+    bindVar(m_draw_grid_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
+    bindVar(m_draw_grid_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "ColorBuffer", m_draw_solid_rect_cb);
+    bindVar(m_draw_grid_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "ViewerHelperCB", m_draw_viewer_helper_cb);
     bindVar(m_draw_cloner_sprite_transform_pso_and_srb_.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_sprite_transform_matrix_cb);
     bindVar(m_draw_cloner_sprite_transform_pso_and_srb_.pSRB, SHADER_TYPE_VERTEX, "ClonerSpriteCB", m_draw_cloner_sprite_cb_);
     if (m_sprite_sampler)

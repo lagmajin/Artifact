@@ -101,6 +101,10 @@ public:
     // DotLine counterpart: DotLineVS.hlsl/DotLinePS.hlsl overrides and
     // DrawDotLine PSO rebuild.
     bool reloadDotLineShadersFromDisk();
+    // Remaining families (Solid/Outline/Gradient/Checker/Grid/Batch/
+    // Skybox): re-reads their override files and rebuilds the nine PSOs
+    // all-or-nothing via saved create-infos.
+    bool reloadRemainingGraphicsShadersFromDisk();
 
 private:
     class Impl;

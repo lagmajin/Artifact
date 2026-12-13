@@ -1,4 +1,5 @@
 module;
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -201,6 +202,44 @@ public:
     std::string dotLineVsHash_;
     std::string dotLinePsHash_;
     GraphicsPipelineStateCreateInfo dotLineInfo_;
+    // Remaining graphics families (same pattern, guarded by thickMutex_).
+    std::string solidVsSource_;
+    std::string solidPsSource_;
+    std::string solidTransformVsSource_;
+    std::string gradientPsSource_;
+    std::string outlineVsSource_;
+    std::string outlinePsSource_;
+    std::string checkerPsSource_;
+    std::string gridPsSource_;
+    std::string batchVsSource_;
+    std::string batchPsSource_;
+    std::string batchAaVsSource_;
+    std::string batchAaPsSource_;
+    std::string skyboxVsSource_;
+    std::string skyboxPsSource_;
+    std::string solidVsHash_;
+    std::string solidPsHash_;
+    std::string solidTransformVsHash_;
+    std::string gradientPsHash_;
+    std::string outlineVsHash_;
+    std::string outlinePsHash_;
+    std::string checkerPsHash_;
+    std::string gridPsHash_;
+    std::string batchVsHash_;
+    std::string batchPsHash_;
+    std::string batchAaVsHash_;
+    std::string batchAaPsHash_;
+    std::string skyboxVsHash_;
+    std::string skyboxPsHash_;
+    GraphicsPipelineStateCreateInfo solidInfo_;
+    GraphicsPipelineStateCreateInfo solidRectTransformInfo_;
+    GraphicsPipelineStateCreateInfo gradientInfo_;
+    GraphicsPipelineStateCreateInfo outlineInfo_;
+    GraphicsPipelineStateCreateInfo checkerInfo_;
+    GraphicsPipelineStateCreateInfo gridInfo_;
+    GraphicsPipelineStateCreateInfo batchSolidRectInfo_;
+    GraphicsPipelineStateCreateInfo batchAaInfo_;
+    GraphicsPipelineStateCreateInfo skyboxInfo_;
     std::atomic<std::uint64_t> pipelineGeneration_{0};
 
     // Dev-only shader hot-reload watcher host (mirrors the Composition
@@ -239,6 +278,7 @@ public:
     bool reloadSpriteShaders();
     bool reloadThickLineAndGizmoShaders();
     bool reloadDotLineShaders();
+    bool reloadRemainingGraphicsShaders();
     std::string spriteShaderOverrideSource(const char* fileName,
                                            const std::string& embeddedSource) const;
     void createSpriteFamilyPSOs();
@@ -283,33 +323,58 @@ void ShaderManager::Impl::createShaders()
     linePsInfo.Source = thickLinePsSource_.c_str();
     linePsInfo.SourceLength = static_cast<Uint32>(thickLinePsSource_.size());
 
+    // Remaining-graphics hot reload: resolve override files for the
+    // solid/outline/checker/grid sources (gradient/skybox/batch are
+    // resolved at their creation sites below).
+    solidVsSource_ = spriteShaderOverrideSource(
+        "SolidRectVS.hlsl", ArtifactCore::drawSolidRectVSSource.toStdString());
+    solidPsSource_ = spriteShaderOverrideSource(
+        "SolidRectPS.hlsl", g_qsSolidColorPSSource.toStdString());
+    solidTransformVsSource_ = spriteShaderOverrideSource(
+        "SolidRectTransformVS.hlsl", ArtifactCore::drawSolidRectTransformVSSource.toStdString());
+    outlineVsSource_ = spriteShaderOverrideSource(
+        "OutlineVS.hlsl", ArtifactCore::drawOutlineRectVSSource.toStdString());
+    outlinePsSource_ = spriteShaderOverrideSource(
+        "OutlinePS.hlsl", drawOutlineRectPSSource.toStdString());
+    checkerPsSource_ = spriteShaderOverrideSource(
+        "CheckerboardPS.hlsl", g_checkerboardPS.toStdString());
+    gridPsSource_ = spriteShaderOverrideSource(
+        "GridPS.hlsl", g_gridPS.toStdString());
+    solidVsHash_ = shaderTextSha256(solidVsSource_);
+    solidPsHash_ = shaderTextSha256(solidPsSource_);
+    solidTransformVsHash_ = shaderTextSha256(solidTransformVsSource_);
+    outlineVsHash_ = shaderTextSha256(outlineVsSource_);
+    outlinePsHash_ = shaderTextSha256(outlinePsSource_);
+    checkerPsHash_ = shaderTextSha256(checkerPsSource_);
+    gridPsHash_ = shaderTextSha256(gridPsSource_);
+
     ShaderCreateInfo drawOutlineRectVsInfo;
     drawOutlineRectVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     drawOutlineRectVsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     drawOutlineRectVsInfo.Desc.Name = "LayerEditorOutlineVertexShader";
-    drawOutlineRectVsInfo.Source = ArtifactCore::drawOutlineRectVSSource.constData();
-    drawOutlineRectVsInfo.SourceLength = ArtifactCore::drawOutlineRectVSSource.length();
+    drawOutlineRectVsInfo.Source = outlineVsSource_.c_str();
+    drawOutlineRectVsInfo.SourceLength = static_cast<Uint32>(outlineVsSource_.size());
 
     ShaderCreateInfo drawOutlineRectPsInfo;
     drawOutlineRectPsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     drawOutlineRectPsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     drawOutlineRectPsInfo.Desc.Name = "LayerEditorOutlinePixelShader";
-    drawOutlineRectPsInfo.Source = drawOutlineRectPSSource.constData();
-    drawOutlineRectPsInfo.SourceLength = drawOutlineRectPSSource.length();
+    drawOutlineRectPsInfo.Source = outlinePsSource_.c_str();
+    drawOutlineRectPsInfo.SourceLength = static_cast<Uint32>(outlinePsSource_.size());
 
     ShaderCreateInfo solidRectVsInfo;
     solidRectVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     solidRectVsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     solidRectVsInfo.Desc.Name = "IRenderSolidRectVertexShader";
-    solidRectVsInfo.Source = ArtifactCore::drawSolidRectVSSource.constData();
-    solidRectVsInfo.SourceLength = ArtifactCore::drawSolidRectVSSource.length();
+    solidRectVsInfo.Source = solidVsSource_.c_str();
+    solidRectVsInfo.SourceLength = static_cast<Uint32>(solidVsSource_.size());
 
     ShaderCreateInfo solidPsInfo;
     solidPsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     solidPsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     solidPsInfo.Desc.Name = "IRenderSolidRectPixelShader";
-    solidPsInfo.Source = g_qsSolidColorPSSource.constData();
-    solidPsInfo.SourceLength = g_qsSolidColorPSSource.length();
+    solidPsInfo.Source = solidPsSource_.c_str();
+    solidPsInfo.SourceLength = static_cast<Uint32>(solidPsSource_.size());
 
     // Graphics hot reload (pilot): SpriteVS.hlsl/SpritePS.hlsl in the
     // hot-reload directory override the embedded sprite shaders when the
@@ -339,15 +404,15 @@ void ShaderManager::Impl::createShaders()
     solidRectVsInfo2.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     solidRectVsInfo2.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     solidRectVsInfo2.Desc.Name = "SolidRectVertexShader";
-    solidRectVsInfo2.Source = ArtifactCore::drawSolidRectVSSource.constData();
-    solidRectVsInfo2.SourceLength = ArtifactCore::drawSolidRectVSSource.length();
+    solidRectVsInfo2.Source = solidVsSource_.c_str();
+    solidRectVsInfo2.SourceLength = static_cast<Uint32>(solidVsSource_.size());
 
     ShaderCreateInfo solidRectTransformVsInfo;
     solidRectTransformVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     solidRectTransformVsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     solidRectTransformVsInfo.Desc.Name = "SolidRectTransformVertexShader";
-    solidRectTransformVsInfo.Source = ArtifactCore::drawSolidRectTransformVSSource.constData();
-    solidRectTransformVsInfo.SourceLength = ArtifactCore::drawSolidRectTransformVSSource.length();
+    solidRectTransformVsInfo.Source = solidTransformVsSource_.c_str();
+    solidRectTransformVsInfo.SourceLength = static_cast<Uint32>(solidTransformVsSource_.size());
 
     ShaderCreateInfo spriteTransformVsInfo;
     spriteTransformVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
@@ -527,12 +592,15 @@ float4 main(PS_INPUT input) : SV_TARGET
         srgbToLinearChannel(encodedColor.b), alpha);
 }
 )";
+    gradientPsSource_ = spriteShaderOverrideSource(
+        "GradientPS.hlsl", gradientPsSource.toStdString());
+    gradientPsHash_ = shaderTextSha256(gradientPsSource_);
     ShaderCreateInfo gradientPsInfo;
     gradientPsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     gradientPsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     gradientPsInfo.Desc.Name = "GradientRectPixelShader";
-    gradientPsInfo.Source = gradientPsSource.constData();
-    gradientPsInfo.SourceLength = gradientPsSource.length();
+    gradientPsInfo.Source = gradientPsSource_.c_str();
+    gradientPsInfo.SourceLength = static_cast<Uint32>(gradientPsSource_.size());
     ShaderCreateInfo glyphQuadPsInfo;
     glyphQuadPsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     glyphQuadPsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
@@ -544,22 +612,22 @@ float4 main(PS_INPUT input) : SV_TARGET
     solidRectPsInfo2.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     solidRectPsInfo2.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     solidRectPsInfo2.Desc.Name = "SolidRectPixelShader";
-    solidRectPsInfo2.Source = g_qsSolidColorPSSource.constData();
-    solidRectPsInfo2.SourceLength = g_qsSolidColorPSSource.length();
+    solidRectPsInfo2.Source = solidPsSource_.c_str();
+    solidRectPsInfo2.SourceLength = static_cast<Uint32>(solidPsSource_.size());
 
     ShaderCreateInfo checkerboardPsInfo;
     checkerboardPsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     checkerboardPsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     checkerboardPsInfo.Desc.Name = "CheckerboardPixelShader";
-    checkerboardPsInfo.Source = g_checkerboardPS.constData();
-    checkerboardPsInfo.SourceLength = g_checkerboardPS.length();
+    checkerboardPsInfo.Source = checkerPsSource_.c_str();
+    checkerboardPsInfo.SourceLength = static_cast<Uint32>(checkerPsSource_.size());
 
     ShaderCreateInfo gridPsInfo;
     gridPsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     gridPsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     gridPsInfo.Desc.Name = "GridPixelShader";
-    gridPsInfo.Source = g_gridPS.constData();
-    gridPsInfo.SourceLength = g_gridPS.length();
+    gridPsInfo.Source = gridPsSource_.c_str();
+    gridPsInfo.SourceLength = static_cast<Uint32>(gridPsSource_.size());
 
     // Gizmo 3D VS source (hot-reload file GizmoVS.hlsl overrides it).
     static const std::string kEmbeddedGizmoVs = R"(
@@ -674,7 +742,7 @@ float4 main(PS_INPUT input) : SV_TARGET
 
 
     // Skybox VS: full-screen triangle via vertex ID (no vertex buffer needed)
-    static const char* const s_skyboxVS = R"(
+    static const std::string kEmbeddedSkyboxVs = R"(
     struct VSOut
     {
         float4 pos : SV_POSITION;
@@ -695,14 +763,16 @@ float4 main(PS_INPUT input) : SV_TARGET
         return Out;
     }
     )";
+    skyboxVsSource_ = spriteShaderOverrideSource("SkyboxVS.hlsl", kEmbeddedSkyboxVs);
+    skyboxVsHash_ = shaderTextSha256(skyboxVsSource_);
     ShaderCreateInfo skyboxVsInfo;
     skyboxVsInfo.SourceLanguage = SHADER_SOURCE_LANGUAGE_HLSL;
     skyboxVsInfo.Desc.ShaderType = SHADER_TYPE_VERTEX;
     skyboxVsInfo.Desc.Name = "Skybox VS";
-    skyboxVsInfo.Source = s_skyboxVS;
-    skyboxVsInfo.SourceLength = static_cast<Uint32>(std::strlen(s_skyboxVS));
+    skyboxVsInfo.Source = skyboxVsSource_.c_str();
+    skyboxVsInfo.SourceLength = static_cast<Uint32>(skyboxVsSource_.size());
 
-    static const char* const s_skyboxPS = R"(
+    static const std::string kEmbeddedSkyboxPs = R"(
     struct PSIn
     {
         float4 pos : SV_POSITION;
@@ -727,12 +797,14 @@ float4 main(PS_INPUT input) : SV_TARGET
                       max(g_Settings.x, 0.0), 1.0);
     }
     )";
+    skyboxPsSource_ = spriteShaderOverrideSource("SkyboxPS.hlsl", kEmbeddedSkyboxPs);
+    skyboxPsHash_ = shaderTextSha256(skyboxPsSource_);
     ShaderCreateInfo skyboxPsInfo;
     skyboxPsInfo.SourceLanguage = SHADER_SOURCE_LANGUAGE_HLSL;
     skyboxPsInfo.Desc.ShaderType = SHADER_TYPE_PIXEL;
     skyboxPsInfo.Desc.Name = "Skybox PS";
-    skyboxPsInfo.Source = s_skyboxPS;
-    skyboxPsInfo.SourceLength = static_cast<Uint32>(std::strlen(s_skyboxPS));
+    skyboxPsInfo.Source = skyboxPsSource_.c_str();
+    skyboxPsInfo.SourceLength = static_cast<Uint32>(skyboxPsSource_.size());
 
     createShaderOrWarn(skyboxVsInfo, skyboxShaders_.VS);
     createShaderOrWarn(skyboxPsInfo, skyboxShaders_.PS);
@@ -926,7 +998,12 @@ void ShaderManager::Impl::syncShaderHotReloadWatcher()
     // compute registry), so watch them explicitly.
     for (const char* pilot : {"SpriteVS.hlsl", "SpritePS.hlsl", "ThickLineVS.hlsl",
                               "ThickLinePS.hlsl", "GizmoVS.hlsl", "DotLineVS.hlsl",
-                              "DotLinePS.hlsl"}) {
+                              "DotLinePS.hlsl", "SolidRectVS.hlsl", "SolidRectPS.hlsl",
+                              "SolidRectTransformVS.hlsl", "GradientPS.hlsl",
+                              "OutlineVS.hlsl", "OutlinePS.hlsl", "CheckerboardPS.hlsl",
+                              "GridPS.hlsl", "BatchSolidRectVS.hlsl", "BatchSolidRectPS.hlsl",
+                              "BatchSolidRectAAVS.hlsl", "BatchSolidRectAAPS.hlsl",
+                              "SkyboxVS.hlsl", "SkyboxPS.hlsl"}) {
         const QString path = QDir(dir).filePath(QString::fromLatin1(pilot));
         if (QFileInfo(path).exists() && !desired.contains(path))
         {
@@ -944,6 +1021,7 @@ void ShaderManager::Impl::onShaderHotReloadFileChanged(const QString& path)
     reloadSpriteShaders();
     reloadThickLineAndGizmoShaders();
     reloadDotLineShaders();
+    reloadRemainingGraphicsShaders();
     ArtifactCore::reloadShaderFromFile(path.toStdString());
     ArtifactCore::processShaderHotReloadCommands({});
     syncShaderHotReloadWatcher();
@@ -955,6 +1033,7 @@ void ShaderManager::Impl::onShaderHotReloadDirectoryChanged()
     reloadSpriteShaders();
     reloadThickLineAndGizmoShaders();
     reloadDotLineShaders();
+    reloadRemainingGraphicsShaders();
     // An executor may have registered after the watcher was synced, so the
     // edit that triggered this may not be in the file watch set yet. The
     // registry hash check makes this a no-op for unchanged files.
@@ -1040,6 +1119,7 @@ void ShaderManager::Impl::createLineFamilyPSOs()
     solidGP.InputLayout.NumElements = _countof(solidLayoutElems);
     solidInfo.PSODesc.ResourceLayout.Variables = solidVars;
     solidInfo.PSODesc.ResourceLayout.NumVariables = _countof(solidVars);
+    solidInfo_ = solidInfo;
     device_->CreateGraphicsPipelineState(solidInfo, &solidRectPsoAndSrb_.pPSO);
     if (solidRectPsoAndSrb_.pPSO) {
         solidRectPsoAndSrb_.pPSO->CreateShaderResourceBinding(&solidRectPsoAndSrb_.pSRB, true);
@@ -1051,6 +1131,7 @@ void ShaderManager::Impl::createLineFamilyPSOs()
     transformInfo.pVS = solidRectTransformShaders_.VS;
     transformInfo.pPS = solidRectTransformShaders_.PS;
     transformInfo.GraphicsPipeline.PrimitiveTopology = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    solidRectTransformInfo_ = transformInfo;
     device_->CreateGraphicsPipelineState(transformInfo, &solidRectTransformPsoAndSrb_.pPSO);
     if (solidRectTransformPsoAndSrb_.pPSO) {
         solidRectTransformPsoAndSrb_.pPSO->CreateShaderResourceBinding(&solidRectTransformPsoAndSrb_.pSRB, true);
@@ -1066,6 +1147,7 @@ void ShaderManager::Impl::createLineFamilyPSOs()
     gradientInfo.pPS = gradientTransformShaders_.PS;
     gradientInfo.PSODesc.ResourceLayout.Variables = gradientVars;
     gradientInfo.PSODesc.ResourceLayout.NumVariables = _countof(gradientVars);
+    gradientInfo_ = gradientInfo;
     device_->CreateGraphicsPipelineState(gradientInfo, &gradientRectPsoAndSrb_.pPSO);
     if (gradientRectPsoAndSrb_.pPSO) {
         gradientRectPsoAndSrb_.pPSO->CreateShaderResourceBinding(&gradientRectPsoAndSrb_.pSRB, true);
@@ -1128,6 +1210,7 @@ void ShaderManager::Impl::createLineFamilyPSOs()
     outlineGP.InputLayout.NumElements = _countof(outlineLayoutElems);
     outlineInfo.PSODesc.ResourceLayout.Variables = outlineVars;
     outlineInfo.PSODesc.ResourceLayout.NumVariables = _countof(outlineVars);
+    outlineInfo_ = outlineInfo;
     device_->CreateGraphicsPipelineState(outlineInfo, &outlinePsoAndSrb_.pPSO);
     if (outlinePsoAndSrb_.pPSO) {
         outlinePsoAndSrb_.pPSO->CreateShaderResourceBinding(&outlinePsoAndSrb_.pSRB, true);
@@ -1139,20 +1222,27 @@ void ShaderManager::Impl::createLineFamilyPSOs()
         LayoutElement{1, 0, 4, VT_FLOAT32, false}
     };
 
+    batchVsSource_ = spriteShaderOverrideSource(
+        "BatchSolidRectVS.hlsl", ArtifactCore::drawBatchSolidRectVSSource.toStdString());
+    batchPsSource_ = spriteShaderOverrideSource(
+        "BatchSolidRectPS.hlsl", g_qsBatchSolidColorPSSource.toStdString());
+    batchVsHash_ = shaderTextSha256(batchVsSource_);
+    batchPsHash_ = shaderTextSha256(batchPsSource_);
+
     ShaderCreateInfo batchVsInfo;
     batchVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     batchVsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     batchVsInfo.Desc.Name = "BatchSolidRectVertexShader";
-    batchVsInfo.Source = ArtifactCore::drawBatchSolidRectVSSource.constData();
-    batchVsInfo.SourceLength = ArtifactCore::drawBatchSolidRectVSSource.length();
+    batchVsInfo.Source = batchVsSource_.c_str();
+    batchVsInfo.SourceLength = static_cast<Uint32>(batchVsSource_.size());
     device_->CreateShader(batchVsInfo, &batchSolidRectShaders_.VS);
 
     ShaderCreateInfo batchPsInfo;
     batchPsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     batchPsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     batchPsInfo.Desc.Name = "BatchSolidRectPixelShader";
-    batchPsInfo.Source = g_qsBatchSolidColorPSSource.constData();
-    batchPsInfo.SourceLength = g_qsBatchSolidColorPSSource.length();
+    batchPsInfo.Source = batchPsSource_.c_str();
+    batchPsInfo.SourceLength = static_cast<Uint32>(batchPsSource_.size());
     device_->CreateShader(batchPsInfo, &batchSolidRectShaders_.PS);
 
     GraphicsPipelineStateCreateInfo batchInfo;
@@ -1180,6 +1270,7 @@ void ShaderManager::Impl::createLineFamilyPSOs()
     batchGP.InputLayout.NumElements = _countof(batchLayoutElems);
     batchInfo.PSODesc.ResourceLayout.Variables = nullptr;
     batchInfo.PSODesc.ResourceLayout.NumVariables = 0;
+    batchSolidRectInfo_ = batchInfo;
     device_->CreateGraphicsPipelineState(batchInfo, &batchSolidRectPsoAndSrb_.pPSO);
     if (batchSolidRectPsoAndSrb_.pPSO) {
         batchSolidRectPsoAndSrb_.pPSO->CreateShaderResourceBinding(&batchSolidRectPsoAndSrb_.pSRB, true);
@@ -1192,20 +1283,27 @@ void ShaderManager::Impl::createLineFamilyPSOs()
         LayoutElement{2, 0, 2, VT_FLOAT32, false},  // uv (0-1 unit quad)
     };
 
+    batchAaVsSource_ = spriteShaderOverrideSource(
+        "BatchSolidRectAAVS.hlsl", k_batchSolidRectAAVS.toStdString());
+    batchAaPsSource_ = spriteShaderOverrideSource(
+        "BatchSolidRectAAPS.hlsl", k_batchSolidRectAAPS.toStdString());
+    batchAaVsHash_ = shaderTextSha256(batchAaVsSource_);
+    batchAaPsHash_ = shaderTextSha256(batchAaPsSource_);
+
     ShaderCreateInfo batchAAVsInfo;
     batchAAVsInfo.SourceLanguage  = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     batchAAVsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     batchAAVsInfo.Desc.Name       = "BatchSolidRectAAVertexShader";
-    batchAAVsInfo.Source          = k_batchSolidRectAAVS.constData();
-    batchAAVsInfo.SourceLength    = k_batchSolidRectAAVS.length();
+    batchAAVsInfo.Source          = batchAaVsSource_.c_str();
+    batchAAVsInfo.SourceLength    = static_cast<Uint32>(batchAaVsSource_.size());
     device_->CreateShader(batchAAVsInfo, &batchSolidRectAAShaders_.VS);
 
     ShaderCreateInfo batchAAPsInfo;
     batchAAPsInfo.SourceLanguage  = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     batchAAPsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     batchAAPsInfo.Desc.Name       = "BatchSolidRectAAPixelShader";
-    batchAAPsInfo.Source          = k_batchSolidRectAAPS.constData();
-    batchAAPsInfo.SourceLength    = k_batchSolidRectAAPS.length();
+    batchAAPsInfo.Source          = batchAaPsSource_.c_str();
+    batchAAPsInfo.SourceLength    = static_cast<Uint32>(batchAaPsSource_.size());
     device_->CreateShader(batchAAPsInfo, &batchSolidRectAAShaders_.PS);
 
     GraphicsPipelineStateCreateInfo batchAAInfo;
@@ -1233,6 +1331,7 @@ void ShaderManager::Impl::createLineFamilyPSOs()
     batchAAGP.InputLayout.NumElements    = _countof(batchAALayoutElems);
     batchAAInfo.PSODesc.ResourceLayout.Variables    = nullptr;
     batchAAInfo.PSODesc.ResourceLayout.NumVariables = 0;
+    batchAaInfo_ = batchAAInfo;
     device_->CreateGraphicsPipelineState(batchAAInfo, &batchSolidRectAAPsoAndSrb_.pPSO);
     if (batchSolidRectAAPsoAndSrb_.pPSO) {
         batchSolidRectAAPsoAndSrb_.pPSO->CreateShaderResourceBinding(&batchSolidRectAAPsoAndSrb_.pSRB, true);
@@ -1773,6 +1872,251 @@ bool ShaderManager::Impl::reloadDotLineShaders()
     return true;
 }
 
+bool ShaderManager::Impl::reloadRemainingGraphicsShaders()
+{
+    if (!device_ || !ArtifactCore::shaderHotReloadEnabled())
+    {
+        return false;
+    }
+    const QString dir = QString::fromStdString(ArtifactCore::shaderHotReloadDirectory());
+    // Snapshot current effective sources/hashes and which PSOs exist.
+    std::string solidVs = solidVsSource_;
+    std::string solidPs = solidPsSource_;
+    std::string solidTransformVs = solidTransformVsSource_;
+    std::string gradientPs = gradientPsSource_;
+    std::string outlineVs = outlineVsSource_;
+    std::string outlinePs = outlinePsSource_;
+    std::string checkerPs = checkerPsSource_;
+    std::string gridPs = gridPsSource_;
+    std::string batchVs = batchVsSource_;
+    std::string batchPs = batchPsSource_;
+    std::string batchAaVs = batchAaVsSource_;
+    std::string batchAaPs = batchAaPsSource_;
+    std::string skyboxVs = skyboxVsSource_;
+    std::string skyboxPs = skyboxPsSource_;
+    bool hasSolid = false;
+    bool hasSolidTransform = false;
+    bool hasGradient = false;
+    bool hasOutline = false;
+    bool hasChecker = false;
+    bool hasGrid = false;
+    bool hasBatch = false;
+    bool hasBatchAa = false;
+    bool hasSkybox = false;
+    {
+        std::lock_guard lock(thickMutex_);
+        hasSolid = solidRectPsoAndSrb_.pPSO != nullptr;
+        hasSolidTransform = solidRectTransformPsoAndSrb_.pPSO != nullptr;
+        hasGradient = gradientRectPsoAndSrb_.pPSO != nullptr;
+        hasOutline = outlinePsoAndSrb_.pPSO != nullptr;
+        hasChecker = checkerboardPsoAndSrb_.pPSO != nullptr;
+        hasGrid = gridPsoAndSrb_.pPSO != nullptr;
+        hasBatch = batchSolidRectPsoAndSrb_.pPSO != nullptr;
+        hasBatchAa = batchSolidRectAAPsoAndSrb_.pPSO != nullptr;
+        hasSkybox = skyboxPsoAndSrb_.pPSO != nullptr;
+    }
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("SolidRectVS.hlsl")), solidVs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("SolidRectPS.hlsl")), solidPs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("SolidRectTransformVS.hlsl")), solidTransformVs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("GradientPS.hlsl")), gradientPs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("OutlineVS.hlsl")), outlineVs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("OutlinePS.hlsl")), outlinePs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("CheckerboardPS.hlsl")), checkerPs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("GridPS.hlsl")), gridPs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("BatchSolidRectVS.hlsl")), batchVs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("BatchSolidRectPS.hlsl")), batchPs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("BatchSolidRectAAVS.hlsl")), batchAaVs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("BatchSolidRectAAPS.hlsl")), batchAaPs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("SkyboxVS.hlsl")), skyboxVs);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("SkyboxPS.hlsl")), skyboxPs);
+    const std::string solidVsHash = shaderTextSha256(solidVs);
+    const std::string solidPsHash = shaderTextSha256(solidPs);
+    const std::string solidTransformVsHash = shaderTextSha256(solidTransformVs);
+    const std::string gradientPsHash = shaderTextSha256(gradientPs);
+    const std::string outlineVsHash = shaderTextSha256(outlineVs);
+    const std::string outlinePsHash = shaderTextSha256(outlinePs);
+    const std::string checkerPsHash = shaderTextSha256(checkerPs);
+    const std::string gridPsHash = shaderTextSha256(gridPs);
+    const std::string batchVsHash = shaderTextSha256(batchVs);
+    const std::string batchPsHash = shaderTextSha256(batchPs);
+    const std::string batchAaVsHash = shaderTextSha256(batchAaVs);
+    const std::string batchAaPsHash = shaderTextSha256(batchAaPs);
+    const std::string skyboxVsHash = shaderTextSha256(skyboxVs);
+    const std::string skyboxPsHash = shaderTextSha256(skyboxPs);
+    {
+        std::lock_guard lock(thickMutex_);
+        if (solidVsHash == solidVsHash_ && solidPsHash == solidPsHash_ &&
+            solidTransformVsHash == solidTransformVsHash_ && gradientPsHash == gradientPsHash_ &&
+            outlineVsHash == outlineVsHash_ && outlinePsHash == outlinePsHash_ &&
+            checkerPsHash == checkerPsHash_ && gridPsHash == gridPsHash_ &&
+            batchVsHash == batchVsHash_ && batchPsHash == batchPsHash_ &&
+            batchAaVsHash == batchAaVsHash_ && batchAaPsHash == batchAaPsHash_ &&
+            skyboxVsHash == skyboxVsHash_ && skyboxPsHash == skyboxPsHash_)
+        {
+            return false;
+        }
+    }
+
+    const auto createShader = [this](const char* name, SHADER_TYPE type,
+                                     const std::string& source) -> IShader* {
+        ShaderCreateInfo info;
+        info.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
+        info.Desc.ShaderType = type;
+        info.Desc.Name = name;
+        info.EntryPoint = "main";
+        info.Source = source.c_str();
+        info.SourceLength = static_cast<Uint32>(source.size());
+        IShader* shader = nullptr;
+        device_->CreateShader(info, &shader);
+        return shader;
+    };
+    // 0 solidVs, 1 solidPs, 2 solidTransformVs, 3 gradientPs, 4 outlineVs,
+    // 5 outlinePs, 6 checkerPs, 7 gridPs, 8 batchVs, 9 batchPs,
+    // 10 batchAaVs, 11 batchAaPs, 12 skyboxVs, 13 skyboxPs.
+    std::array<IShader*, 14> temps{};
+    temps[0] = createShader("IRenderSolidRectVertexShader", SHADER_TYPE_VERTEX, solidVs);
+    temps[1] = createShader("IRenderSolidRectPixelShader", SHADER_TYPE_PIXEL, solidPs);
+    temps[2] = createShader("SolidRectTransformVertexShader", SHADER_TYPE_VERTEX, solidTransformVs);
+    temps[3] = createShader("GradientRectPixelShader", SHADER_TYPE_PIXEL, gradientPs);
+    temps[4] = createShader("LayerEditorOutlineVertexShader", SHADER_TYPE_VERTEX, outlineVs);
+    temps[5] = createShader("LayerEditorOutlinePixelShader", SHADER_TYPE_PIXEL, outlinePs);
+    temps[6] = createShader("CheckerboardPixelShader", SHADER_TYPE_PIXEL, checkerPs);
+    temps[7] = createShader("GridPixelShader", SHADER_TYPE_PIXEL, gridPs);
+    temps[8] = createShader("BatchSolidRectVertexShader", SHADER_TYPE_VERTEX, batchVs);
+    temps[9] = createShader("BatchSolidRectPixelShader", SHADER_TYPE_PIXEL, batchPs);
+    temps[10] = createShader("BatchSolidRectAAVertexShader", SHADER_TYPE_VERTEX, batchAaVs);
+    temps[11] = createShader("BatchSolidRectAAPixelShader", SHADER_TYPE_PIXEL, batchAaPs);
+    temps[12] = createShader("Skybox VS", SHADER_TYPE_VERTEX, skyboxVs);
+    temps[13] = createShader("Skybox PS", SHADER_TYPE_PIXEL, skyboxPs);
+    const auto releaseShaderTemps = [&]() {
+        for (IShader* shader : temps)
+        {
+            if (shader) shader->Release();
+        }
+    };
+    for (IShader* shader : temps)
+    {
+        if (shader == nullptr)
+        {
+            qWarning() << "[ShaderManager] remaining-graphics hot reload: shader compile failed, keeping current pipelines";
+            releaseShaderTemps();
+            return false;
+        }
+    }
+
+    const auto buildPso = [this](const GraphicsPipelineStateCreateInfo& saved,
+                                 IShader* vs, IShader* ps, PSOAndSRB& out) {
+        GraphicsPipelineStateCreateInfo info = saved;
+        info.pVS = vs;
+        info.pPS = ps;
+        device_->CreateGraphicsPipelineState(info, &out.pPSO);
+        if (!out.pPSO)
+        {
+            return false;
+        }
+        out.pPSO->CreateShaderResourceBinding(&out.pSRB, true);
+        return out.pSRB != nullptr;
+    };
+    PSOAndSRB solidPair;
+    PSOAndSRB solidTransformPair;
+    PSOAndSRB gradientPair;
+    PSOAndSRB outlinePair;
+    PSOAndSRB checkerPair;
+    PSOAndSRB gridPair;
+    PSOAndSRB batchPair;
+    PSOAndSRB batchAaPair;
+    PSOAndSRB skyboxPair;
+    bool built = true;
+    if (hasSolid) built = buildPso(solidInfo_, temps[0], temps[1], solidPair);
+    if (built && hasSolidTransform) built = buildPso(solidRectTransformInfo_, temps[2], temps[1], solidTransformPair);
+    if (built && hasGradient) built = buildPso(gradientInfo_, temps[2], temps[3], gradientPair);
+    if (built && hasOutline) built = buildPso(outlineInfo_, temps[4], temps[5], outlinePair);
+    if (built && hasChecker) built = buildPso(checkerInfo_, temps[0], temps[6], checkerPair);
+    if (built && hasGrid) built = buildPso(gridInfo_, temps[0], temps[7], gridPair);
+    if (built && hasBatch) built = buildPso(batchSolidRectInfo_, temps[8], temps[9], batchPair);
+    if (built && hasBatchAa) built = buildPso(batchAaInfo_, temps[10], temps[11], batchAaPair);
+    if (built && hasSkybox) built = buildPso(skyboxInfo_, temps[12], temps[13], skyboxPair);
+    if (!built)
+    {
+        qWarning() << "[ShaderManager] remaining-graphics hot reload: PSO build failed, keeping current pipelines";
+        releaseShaderTemps();
+        return false;
+    }
+
+    {
+        std::lock_guard lock(thickMutex_);
+        const auto swapOwn = [](IShader*& slot, IShader* fresh) {
+            if (slot) slot->Release();
+            slot = fresh;
+        };
+        const auto swapRetained = [](IShader*& slot, IShader* fresh) {
+            if (slot) slot->Release();
+            fresh->AddRef();
+            slot = fresh;
+        };
+        swapOwn(solidShaders_.VS, temps[0]);
+        swapOwn(solidShaders_.PS, temps[1]);
+        if (hasSolid) solidRectPsoAndSrb_ = std::move(solidPair);
+        swapOwn(solidRectTransformShaders_.VS, temps[2]);
+        swapRetained(solidRectTransformShaders_.PS, temps[1]);
+        if (hasSolidTransform) solidRectTransformPsoAndSrb_ = std::move(solidTransformPair);
+        swapRetained(gradientShaders_.VS, temps[0]);
+        swapOwn(gradientShaders_.PS, temps[3]);
+        swapRetained(gradientTransformShaders_.VS, temps[2]);
+        swapRetained(gradientTransformShaders_.PS, temps[3]);
+        if (hasGradient) gradientRectPsoAndSrb_ = std::move(gradientPair);
+        swapOwn(outlineShaders_.VS, temps[4]);
+        swapOwn(outlineShaders_.PS, temps[5]);
+        if (hasOutline) outlinePsoAndSrb_ = std::move(outlinePair);
+        swapRetained(checkerboardShaders_.VS, temps[0]);
+        swapOwn(checkerboardShaders_.PS, temps[6]);
+        if (hasChecker) checkerboardPsoAndSrb_ = std::move(checkerPair);
+        swapRetained(gridShaders_.VS, temps[0]);
+        swapOwn(gridShaders_.PS, temps[7]);
+        if (hasGrid) gridPsoAndSrb_ = std::move(gridPair);
+        swapOwn(batchSolidRectShaders_.VS, temps[8]);
+        swapOwn(batchSolidRectShaders_.PS, temps[9]);
+        if (hasBatch) batchSolidRectPsoAndSrb_ = std::move(batchPair);
+        swapOwn(batchSolidRectAAShaders_.VS, temps[10]);
+        swapOwn(batchSolidRectAAShaders_.PS, temps[11]);
+        if (hasBatchAa) batchSolidRectAAPsoAndSrb_ = std::move(batchAaPair);
+        swapOwn(skyboxShaders_.VS, temps[12]);
+        swapOwn(skyboxShaders_.PS, temps[13]);
+        if (hasSkybox) skyboxPsoAndSrb_ = std::move(skyboxPair);
+        solidVsSource_ = solidVs;
+        solidPsSource_ = solidPs;
+        solidTransformVsSource_ = solidTransformVs;
+        gradientPsSource_ = gradientPs;
+        outlineVsSource_ = outlineVs;
+        outlinePsSource_ = outlinePs;
+        checkerPsSource_ = checkerPs;
+        gridPsSource_ = gridPs;
+        batchVsSource_ = batchVs;
+        batchPsSource_ = batchPs;
+        batchAaVsSource_ = batchAaVs;
+        batchAaPsSource_ = batchAaPs;
+        skyboxVsSource_ = skyboxVs;
+        skyboxPsSource_ = skyboxPs;
+        solidVsHash_ = solidVsHash;
+        solidPsHash_ = solidPsHash;
+        solidTransformVsHash_ = solidTransformVsHash;
+        gradientPsHash_ = gradientPsHash;
+        outlineVsHash_ = outlineVsHash;
+        outlinePsHash_ = outlinePsHash;
+        checkerPsHash_ = checkerPsHash;
+        gridPsHash_ = gridPsHash;
+        batchVsHash_ = batchVsHash;
+        batchPsHash_ = batchPsHash;
+        batchAaVsHash_ = batchAaVsHash;
+        batchAaPsHash_ = batchAaPsHash;
+        skyboxVsHash_ = skyboxVsHash;
+        skyboxPsHash_ = skyboxPsHash;
+    }
+    pipelineGeneration_.fetch_add(1, std::memory_order_release);
+    qInfo() << "[ShaderManager] remaining graphics shaders hot-reloaded";
+    return true;
+}
+
 void ShaderManager::Impl::createSpriteFamilyPSOs()
 {
     if (!device_) {
@@ -2037,6 +2381,7 @@ void ShaderManager::Impl::createSkyboxPSO()
     skyboxGP.InputLayout.NumElements = 0;  // no vertex buffer
     skyboxInfo.PSODesc.ResourceLayout.Variables = skyboxVars;
     skyboxInfo.PSODesc.ResourceLayout.NumVariables = _countof(skyboxVars);
+    skyboxInfo_ = skyboxInfo;
     device_->CreateGraphicsPipelineState(skyboxInfo, &skyboxPsoAndSrb_.pPSO);
     if (skyboxPsoAndSrb_.pPSO) {
         skyboxPsoAndSrb_.pPSO->CreateShaderResourceBinding(&skyboxPsoAndSrb_.pSRB, true);
@@ -2058,8 +2403,13 @@ void ShaderManager::drawSkybox(IDeviceContext *context,
                                float intensity,
                                float rotationRadians)
 {
+    PSOAndSRB skyboxPair;
+    {
+        std::lock_guard lock(impl_->thickMutex_);
+        skyboxPair = impl_->skyboxPsoAndSrb_;
+    }
     if (!context || !environmentMap || !inverseViewProjection ||
-        !impl_->skyboxPsoAndSrb_.pPSO || !impl_->skyboxPsoAndSrb_.pSRB ||
+        !skyboxPair.pPSO || !skyboxPair.pSRB ||
         !impl_->skyboxConstantBuffer_) {
         return;
     }
@@ -2076,7 +2426,7 @@ void ShaderManager::drawSkybox(IDeviceContext *context,
     settings[3] = 0.0f;
     context->UnmapBuffer(impl_->skyboxConstantBuffer_, MAP_WRITE);
 
-    auto *srb = impl_->skyboxPsoAndSrb_.pSRB;
+    auto *srb = skyboxPair.pSRB;
     if (auto *cb = srb->GetVariableByName(SHADER_TYPE_VERTEX, "SkyboxCB")) {
         cb->Set(impl_->skyboxConstantBuffer_);
     }
@@ -2086,8 +2436,8 @@ void ShaderManager::drawSkybox(IDeviceContext *context,
     if (auto *sampler = srb->GetVariableByName(SHADER_TYPE_PIXEL, "g_sampler")) {
         sampler->Set(impl_->spriteSampler_);
     }
-    context->SetPipelineState(impl_->skyboxPsoAndSrb_.pPSO);
-    context->CommitShaderResources(impl_->skyboxPsoAndSrb_.pSRB,
+    context->SetPipelineState(skyboxPair.pPSO);
+    context->CommitShaderResources(skyboxPair.pSRB,
                                    RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     DrawAttribs drawAttrs;
     drawAttrs.NumVertices = 3;
@@ -2187,6 +2537,7 @@ void ShaderManager::Impl::createUtilityFamilyPSOs()
     checkerGP.InputLayout.NumElements = _countof(checkerLayoutElems);
     checkerInfo.PSODesc.ResourceLayout.Variables = checkerVars;
     checkerInfo.PSODesc.ResourceLayout.NumVariables = _countof(checkerVars);
+    checkerInfo_ = checkerInfo;
     device_->CreateGraphicsPipelineState(checkerInfo, &checkerboardPsoAndSrb_.pPSO);
     if (checkerboardPsoAndSrb_.pPSO) {
         checkerboardPsoAndSrb_.pPSO->CreateShaderResourceBinding(&checkerboardPsoAndSrb_.pSRB, true);
@@ -2205,6 +2556,7 @@ void ShaderManager::Impl::createUtilityFamilyPSOs()
     gridBlend.DestBlendAlpha = BLEND_FACTOR_INV_SRC_ALPHA;
     gridBlend.BlendOpAlpha = BLEND_OPERATION_ADD;
     gridBlend.RenderTargetWriteMask = COLOR_MASK_ALL;
+    gridInfo_ = gridInfo;
     device_->CreateGraphicsPipelineState(gridInfo, &gridPsoAndSrb_.pPSO);
     if (gridPsoAndSrb_.pPSO) {
         gridPsoAndSrb_.pPSO->CreateShaderResourceBinding(&gridPsoAndSrb_.pSRB, true);
@@ -2487,21 +2839,25 @@ PSOAndSRB ShaderManager::linePsoAndSrb() const
 
 PSOAndSRB ShaderManager::outlinePsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->outlinePsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::solidRectPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->solidRectPsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::solidRectTransformPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->solidRectTransformPsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::gradientRectPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->gradientRectPsoAndSrb_;
 }
 
@@ -2531,11 +2887,13 @@ PSOAndSRB ShaderManager::solidTrianglePsoAndSrb() const
 
 PSOAndSRB ShaderManager::checkerboardPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->checkerboardPsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::gridPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->gridPsoAndSrb_;
 }
 
@@ -2588,16 +2946,19 @@ PSOAndSRB ShaderManager::gizmo3DTrianglePsoAndSrb() const
 
 PSOAndSRB ShaderManager::batchSolidRectPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->batchSolidRectPsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::batchSolidRectAAPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->batchSolidRectAAPsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::skyboxPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->skyboxPsoAndSrb_;
 }
 
@@ -2648,6 +3009,11 @@ bool ShaderManager::reloadThickLineAndGizmoShadersFromDisk()
 bool ShaderManager::reloadDotLineShadersFromDisk()
 {
     return impl_->reloadDotLineShaders();
+}
+
+bool ShaderManager::reloadRemainingGraphicsShadersFromDisk()
+{
+    return impl_->reloadRemainingGraphicsShaders();
 }
 
 }
