@@ -1,4 +1,8 @@
 module;
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <string>
 #include <utility>
 #include <RenderDevice.h>
 #include <DeviceContext.h>
@@ -10,15 +14,19 @@ module;
 #include <RefCntAutoPtr.hpp>
 #include <BasicMath.hpp>
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QDebug>
 #include <cmath>
 #include <cstring>
 
 module Artifact.Render.ShaderManager;
 
+import Graphics.Compute;
 import Graphics.Shader.Set;
 import Graphics.Resource.PSOAndSRB;
 import Graphics.Shader.Compile.Task;
@@ -74,6 +82,27 @@ float4 main(PSInput input) : SV_TARGET
     return input.color;
 }
 )";
+
+// Graphics hot-reload helpers (pilot: sprite shaders).
+bool readShaderFileText(const QString& path, std::string& outSource)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+    {
+        return false;
+    }
+    const QByteArray data = file.readAll();
+    outSource.assign(data.constData(), static_cast<size_t>(data.size()));
+    return true;
+}
+
+std::string shaderTextSha256(const std::string& source)
+{
+    const QByteArray hash = QCryptographicHash::hash(
+        QByteArray(source.data(), static_cast<qsizetype>(source.size())),
+        QCryptographicHash::Sha256);
+    return QString::fromLatin1(hash.toHex()).toStdString();
+}
 
 } // namespace
 
@@ -136,6 +165,55 @@ public:
     RefCntAutoPtr<ISampler> spriteSampler_;
     RefCntAutoPtr<ISampler> glyphAtlasSampler_;
 
+    // Graphics hot reload (sprite pilot): effective sources/hashes of the
+    // currently compiled sprite shaders. spriteMutex_ guards the swap of
+    // spriteShaders_/spritePsoAndSrb_ against getters on other threads;
+    // pipelineGeneration_ is bumped (release) after each successful swap
+    // so consumers can poll cheaply at coarse boundaries.
+    std::string spriteVsSource_;
+    std::string spritePsSource_;
+    std::string spriteVsHash_;
+    std::string spritePsHash_;
+    // Saved create-infos for the sprite-family PSOs sharing the sprite
+    // shaders; hot reload reuses them verbatim (only pVS/pPS swapped).
+    GraphicsPipelineStateCreateInfo spriteTransformInfo_;
+    GraphicsPipelineStateCreateInfo maskedSpriteInfo_;
+    GraphicsPipelineStateCreateInfo glyphInfo_;
+    GraphicsPipelineStateCreateInfo clonerSpriteInfo_;
+    bool hasClonerSpriteInfo_ = false;
+    mutable std::mutex spriteMutex_;
+    // Thick-line/gizmo hot reload (same pattern as the sprite pilot).
+    std::string thickLineVsSource_;
+    std::string thickLinePsSource_;
+    std::string thickLineVsHash_;
+    std::string thickLinePsHash_;
+    std::string gizmoVsSource_;
+    std::string gizmoVsHash_;
+    GraphicsPipelineStateCreateInfo lineInfo_;
+    GraphicsPipelineStateCreateInfo thickLineInfo_;
+    GraphicsPipelineStateCreateInfo solidTriangleInfo_;
+    GraphicsPipelineStateCreateInfo gizmoInfo_;
+    GraphicsPipelineStateCreateInfo gizmoTriangleInfo_;
+    mutable std::mutex thickMutex_;
+    // Dot-line hot reload (same thickMutex_ family).
+    std::string dotLineVsSource_;
+    std::string dotLinePsSource_;
+    std::string dotLineVsHash_;
+    std::string dotLinePsHash_;
+    GraphicsPipelineStateCreateInfo dotLineInfo_;
+    std::atomic<std::uint64_t> pipelineGeneration_{0};
+
+    // Dev-only shader hot-reload watcher host (mirrors the Composition
+    // script watcher): owns no signals of its own, rebuilds its whole
+    // watch set from the ArtifactCore registry on every change.
+    QFileSystemWatcher* shaderHotReloadWatcher_ = nullptr;
+
+    ~Impl()
+    {
+        delete shaderHotReloadWatcher_;
+        shaderHotReloadWatcher_ = nullptr;
+    }
+
     bool initialized_ = false;
     bool clonerGpuPlacementEnabled_ = false;
     QString psoCacheDebugState_ = QStringLiteral("not-created");
@@ -156,8 +234,20 @@ public:
 
     void createLineFamilyPSOs();
     void createSkyboxPSO();
+    bool createDrawSpritePipeline(IShader* vs, IShader* ps, PSOAndSRB& out,
+                                  GraphicsPipelineStateCreateInfo& outInfo);
+    bool reloadSpriteShaders();
+    bool reloadThickLineAndGizmoShaders();
+    bool reloadDotLineShaders();
+    std::string spriteShaderOverrideSource(const char* fileName,
+                                           const std::string& embeddedSource) const;
     void createSpriteFamilyPSOs();
     void createUtilityFamilyPSOs();
+
+    void ensureShaderHotReloadWatcher();
+    void syncShaderHotReloadWatcher();
+    void onShaderHotReloadFileChanged(const QString& path);
+    void onShaderHotReloadDirectoryChanged();
 };
 
 void ShaderManager::Impl::createShaders()
@@ -169,20 +259,29 @@ void ShaderManager::Impl::createShaders()
         "ShaderManager::createShaders", ArtifactCore::StartupPhase::ShaderCompilation,
         /*threadCount=*/1, /*itemCount=*/20);
 
+    // Thick-line/gizmo hot reload: ThickLineVS/PS.hlsl and GizmoVS.hlsl
+    // in the hot-reload directory override the embedded sources.
+    thickLineVsSource_ = spriteShaderOverrideSource(
+        "ThickLineVS.hlsl", g_thickLineVS.toStdString());
+    thickLinePsSource_ = spriteShaderOverrideSource(
+        "ThickLinePS.hlsl", g_thickLinePS.toStdString());
+    thickLineVsHash_ = shaderTextSha256(thickLineVsSource_);
+    thickLinePsHash_ = shaderTextSha256(thickLinePsSource_);
+
     ShaderCreateInfo lineVsInfo;
     lineVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     lineVsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     lineVsInfo.EntryPoint = "main";
     lineVsInfo.Desc.Name = "LayerEditorVertexShader";
-    lineVsInfo.Source = g_thickLineVS.constData();
-    lineVsInfo.SourceLength = g_thickLineVS.length();
+    lineVsInfo.Source = thickLineVsSource_.c_str();
+    lineVsInfo.SourceLength = static_cast<Uint32>(thickLineVsSource_.size());
 
     ShaderCreateInfo linePsInfo;
     linePsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     linePsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     linePsInfo.Desc.Name = "LayerEditorVertexMyPixelShader";
-    linePsInfo.Source = g_thickLinePS.constData();
-    linePsInfo.SourceLength = g_thickLinePS.length();
+    linePsInfo.Source = thickLinePsSource_.c_str();
+    linePsInfo.SourceLength = static_cast<Uint32>(thickLinePsSource_.size());
 
     ShaderCreateInfo drawOutlineRectVsInfo;
     drawOutlineRectVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
@@ -212,19 +311,29 @@ void ShaderManager::Impl::createShaders()
     solidPsInfo.Source = g_qsSolidColorPSSource.constData();
     solidPsInfo.SourceLength = g_qsSolidColorPSSource.length();
 
+    // Graphics hot reload (pilot): SpriteVS.hlsl/SpritePS.hlsl in the
+    // hot-reload directory override the embedded sprite shaders when the
+    // mechanism is enabled; the effective sources are kept for reloads.
+    spriteVsSource_ = spriteShaderOverrideSource(
+        "SpriteVS.hlsl", g_2DSpriteVS.toStdString());
+    spritePsSource_ = spriteShaderOverrideSource(
+        "SpritePS.hlsl", g_qsBasicSprite2DImagePS.toStdString());
+    spriteVsHash_ = shaderTextSha256(spriteVsSource_);
+    spritePsHash_ = shaderTextSha256(spritePsSource_);
+
     ShaderCreateInfo sprite2DVsInfo;
     sprite2DVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     sprite2DVsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     sprite2DVsInfo.Desc.Name = "SpriteVertexShader";
-    sprite2DVsInfo.Source = g_2DSpriteVS.constData();
-    sprite2DVsInfo.SourceLength = g_2DSpriteVS.length();
+    sprite2DVsInfo.Source = spriteVsSource_.c_str();
+    sprite2DVsInfo.SourceLength = static_cast<Uint32>(spriteVsSource_.size());
 
     ShaderCreateInfo sprite2DPsInfo;
     sprite2DPsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     sprite2DPsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     sprite2DPsInfo.Desc.Name = "SpritePixelShader";
-    sprite2DPsInfo.Source = g_qsBasicSprite2DImagePS.constData();
-    sprite2DPsInfo.SourceLength = g_qsBasicSprite2DImagePS.length();
+    sprite2DPsInfo.Source = spritePsSource_.c_str();
+    sprite2DPsInfo.SourceLength = static_cast<Uint32>(spritePsSource_.size());
 
     ShaderCreateInfo solidRectVsInfo2;
     solidRectVsInfo2.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
@@ -452,8 +561,8 @@ float4 main(PS_INPUT input) : SV_TARGET
     gridPsInfo.Source = g_gridPS.constData();
     gridPsInfo.SourceLength = g_gridPS.length();
 
-    // Static source for gizmo3D VS (inline literal → read-only data segment, always valid)
-    static const char* const s_gizmo3DVS = R"(
+    // Gizmo 3D VS source (hot-reload file GizmoVS.hlsl overrides it).
+    static const std::string kEmbeddedGizmoVs = R"(
         cbuffer TransformCB {
             float4x4 g_WorldViewProj;
         };
@@ -470,40 +579,49 @@ float4 main(PS_INPUT input) : SV_TARGET
             PSIn.Color = VSIn.Color;
         }
     )";
+    gizmoVsSource_ = spriteShaderOverrideSource("GizmoVS.hlsl", kEmbeddedGizmoVs);
+    gizmoVsHash_ = shaderTextSha256(gizmoVsSource_);
     ShaderCreateInfo gizmo3DVsInfo;
     gizmo3DVsInfo.SourceLanguage = SHADER_SOURCE_LANGUAGE_HLSL;
     gizmo3DVsInfo.Desc.ShaderType = SHADER_TYPE_VERTEX;
     gizmo3DVsInfo.Desc.Name = "Gizmo3D VS";
-    gizmo3DVsInfo.Source = s_gizmo3DVS;
-    gizmo3DVsInfo.SourceLength = static_cast<Uint32>(std::strlen(s_gizmo3DVS));
+    gizmo3DVsInfo.Source = gizmoVsSource_.c_str();
+    gizmo3DVsInfo.SourceLength = static_cast<Uint32>(gizmoVsSource_.size());
 
     ShaderCreateInfo thickLineVsInfo;
     thickLineVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     thickLineVsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     thickLineVsInfo.Desc.Name = "ThickLineVertexShader";
-    thickLineVsInfo.Source = g_thickLineVS.constData();
-    thickLineVsInfo.SourceLength = g_thickLineVS.length();
+    thickLineVsInfo.Source = thickLineVsSource_.c_str();
+    thickLineVsInfo.SourceLength = static_cast<Uint32>(thickLineVsSource_.size());
 
     ShaderCreateInfo thickLinePsInfo;
     thickLinePsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     thickLinePsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     thickLinePsInfo.Desc.Name = "ThickLinePixelShader";
-    thickLinePsInfo.Source = g_thickLinePS.constData();
-    thickLinePsInfo.SourceLength = g_thickLinePS.length();
+    thickLinePsInfo.Source = thickLinePsSource_.c_str();
+    thickLinePsInfo.SourceLength = static_cast<Uint32>(thickLinePsSource_.size());
+
+    dotLineVsSource_ = spriteShaderOverrideSource(
+        "DotLineVS.hlsl", g_dotLineVS.toStdString());
+    dotLinePsSource_ = spriteShaderOverrideSource(
+        "DotLinePS.hlsl", g_dotLinePS.toStdString());
+    dotLineVsHash_ = shaderTextSha256(dotLineVsSource_);
+    dotLinePsHash_ = shaderTextSha256(dotLinePsSource_);
 
     ShaderCreateInfo dotLineVsInfo;
     dotLineVsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     dotLineVsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
     dotLineVsInfo.Desc.Name = "DotLineVertexShader";
-    dotLineVsInfo.Source = g_dotLineVS.constData();
-    dotLineVsInfo.SourceLength = g_dotLineVS.length();
+    dotLineVsInfo.Source = dotLineVsSource_.c_str();
+    dotLineVsInfo.SourceLength = static_cast<Uint32>(dotLineVsSource_.size());
 
     ShaderCreateInfo dotLinePsInfo;
     dotLinePsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
     dotLinePsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
     dotLinePsInfo.Desc.Name = "DotLinePixelShader";
-    dotLinePsInfo.Source = g_dotLinePS.constData();
-    dotLinePsInfo.SourceLength = g_dotLinePS.length();
+    dotLinePsInfo.Source = dotLinePsSource_.c_str();
+    dotLinePsInfo.SourceLength = static_cast<Uint32>(dotLinePsSource_.size());
 
     // Keep startup predictable: compile shaders on the current thread instead
     // of fanning out a large temporary task group on top of Diligent's own
@@ -620,6 +738,10 @@ float4 main(PS_INPUT input) : SV_TARGET
     createShaderOrWarn(skyboxPsInfo, skyboxShaders_.PS);
     // Post-parallel pointer assignments (no CreateShader needed, just sharing refs)
     solidTriangleShaders_              = solidShaders_;
+    // Release the duplicate solid-rect PS created above before replacing
+    // it with the shared one; overwriting without Release leaked a shader
+    // reference (and with it the device) for the process lifetime.
+    if (solidRectTransformShaders_.PS) solidRectTransformShaders_.PS->Release();
     solidRectTransformShaders_.PS      = retainShader(solidShaders_.PS);
     spriteTransformShaders_.PS         = retainShader(spriteShaders_.PS);
     checkerboardShaders_.VS            = retainShader(solidShaders_.VS);
@@ -741,6 +863,114 @@ void ShaderManager::Impl::savePSOCache() const
     file.write(static_cast<const char*>(pBlob->GetConstDataPtr()), static_cast<qint64>(pBlob->GetSize()));
 }
 
+void ShaderManager::Impl::ensureShaderHotReloadWatcher()
+{
+    if (shaderHotReloadWatcher_ != nullptr || !ArtifactCore::shaderHotReloadEnabled())
+    {
+        return;
+    }
+    QCoreApplication* app = QCoreApplication::instance();
+    if (app == nullptr)
+    {
+        return; // headless/test contexts have no event loop to deliver changes
+    }
+    shaderHotReloadWatcher_ = new QFileSystemWatcher(app);
+    QObject::connect(shaderHotReloadWatcher_, &QFileSystemWatcher::fileChanged, app,
+                     [this](const QString& path) { onShaderHotReloadFileChanged(path); });
+    QObject::connect(shaderHotReloadWatcher_, &QFileSystemWatcher::directoryChanged, app,
+                     [this](const QString&) { onShaderHotReloadDirectoryChanged(); });
+    syncShaderHotReloadWatcher();
+}
+
+void ShaderManager::Impl::syncShaderHotReloadWatcher()
+{
+    if (shaderHotReloadWatcher_ == nullptr)
+    {
+        return;
+    }
+    // Rebuild the whole set from the registry (same rationale as the
+    // Composition script watcher: replace-saves drop paths, and removed
+    // registrations must stop raising notifications).
+    const QStringList oldFiles = shaderHotReloadWatcher_->files();
+    if (!oldFiles.isEmpty())
+    {
+        shaderHotReloadWatcher_->removePaths(oldFiles);
+    }
+    const QStringList oldDirs = shaderHotReloadWatcher_->directories();
+    if (!oldDirs.isEmpty())
+    {
+        shaderHotReloadWatcher_->removePaths(oldDirs);
+    }
+    const QString dir = QString::fromStdString(ArtifactCore::shaderHotReloadDirectory());
+    if (!dir.isEmpty() && QFileInfo(dir).isDir())
+    {
+        shaderHotReloadWatcher_->addPath(dir);
+        // External command channel (req-*.json dropped by a driver such
+        // as an AI desktop app); created on demand by the driver script.
+        const QString commandsDir = QDir(dir).filePath(QStringLiteral("commands"));
+        if (QFileInfo(commandsDir).isDir())
+        {
+            shaderHotReloadWatcher_->addPath(commandsDir);
+        }
+    }
+    QStringList desired;
+    for (const std::string& file : ArtifactCore::shaderHotReloadWatchedFiles())
+    {
+        const QString path = QString::fromStdString(file);
+        if (QFileInfo(path).exists())
+        {
+            desired.push_back(path);
+        }
+    }
+    // Graphics pilot files are ShaderManager-local (not in the Core
+    // compute registry), so watch them explicitly.
+    for (const char* pilot : {"SpriteVS.hlsl", "SpritePS.hlsl", "ThickLineVS.hlsl",
+                              "ThickLinePS.hlsl", "GizmoVS.hlsl", "DotLineVS.hlsl",
+                              "DotLinePS.hlsl"}) {
+        const QString path = QDir(dir).filePath(QString::fromLatin1(pilot));
+        if (QFileInfo(path).exists() && !desired.contains(path))
+        {
+            desired.push_back(path);
+        }
+    }
+    if (!desired.isEmpty())
+    {
+        shaderHotReloadWatcher_->addPaths(desired);
+    }
+}
+
+void ShaderManager::Impl::onShaderHotReloadFileChanged(const QString& path)
+{
+    reloadSpriteShaders();
+    reloadThickLineAndGizmoShaders();
+    reloadDotLineShaders();
+    ArtifactCore::reloadShaderFromFile(path.toStdString());
+    ArtifactCore::processShaderHotReloadCommands({});
+    syncShaderHotReloadWatcher();
+}
+
+void ShaderManager::Impl::onShaderHotReloadDirectoryChanged()
+{
+    syncShaderHotReloadWatcher();
+    reloadSpriteShaders();
+    reloadThickLineAndGizmoShaders();
+    reloadDotLineShaders();
+    // An executor may have registered after the watcher was synced, so the
+    // edit that triggered this may not be in the file watch set yet. The
+    // registry hash check makes this a no-op for unchanged files.
+    for (const std::string& file : ArtifactCore::shaderHotReloadWatchedFiles())
+    {
+        ArtifactCore::reloadShaderFromFile(file);
+    }
+    // External drivers (e.g. an AI desktop app) drop req-*.json files
+    // into <hotReloadDir>/commands; executing them here also covers the
+    // case where the commands dir was created after the last sync.
+    if (ArtifactCore::processShaderHotReloadCommands({}))
+    {
+        syncShaderHotReloadWatcher();
+    }
+}
+
 void ShaderManager::Impl::createLineFamilyPSOs()
 {
     if (!device_) {
@@ -771,6 +1001,7 @@ void ShaderManager::Impl::createLineFamilyPSOs()
     lineGP.InputLayout.NumElements = _countof(lineLayoutElems);
     lineInfo.PSODesc.ResourceLayout.Variables = lineVars;
     lineInfo.PSODesc.ResourceLayout.NumVariables = _countof(lineVars);
+    lineInfo_ = lineInfo;
     device_->CreateGraphicsPipelineState(lineInfo, &linePsoAndSrb_.pPSO);
     if (linePsoAndSrb_.pPSO) {
         linePsoAndSrb_.pPSO->CreateShaderResourceBinding(&linePsoAndSrb_.pSRB, true);
@@ -855,6 +1086,7 @@ void ShaderManager::Impl::createLineFamilyPSOs()
     triangleInfo.GraphicsPipeline.InputLayout.NumElements = _countof(lineLayoutElems);
     triangleInfo.PSODesc.ResourceLayout.Variables    = triVars;
     triangleInfo.PSODesc.ResourceLayout.NumVariables = _countof(triVars);
+    solidTriangleInfo_ = triangleInfo;
     device_->CreateGraphicsPipelineState(triangleInfo, &solidTrianglePsoAndSrb_.pPSO);
     if (solidTrianglePsoAndSrb_.pPSO) {
         solidTrianglePsoAndSrb_.pPSO->CreateShaderResourceBinding(&solidTrianglePsoAndSrb_.pSRB, true);
@@ -1007,12 +1239,23 @@ void ShaderManager::Impl::createLineFamilyPSOs()
     }
 }
 
-void ShaderManager::Impl::createSpriteFamilyPSOs()
+std::string ShaderManager::Impl::spriteShaderOverrideSource(
+    const char* fileName, const std::string& embeddedSource) const
 {
-    if (!device_) {
-        return;
+    if (!ArtifactCore::shaderHotReloadEnabled())
+    {
+        return embeddedSource;
     }
+    const QString path = QDir(QString::fromStdString(ArtifactCore::shaderHotReloadDirectory()))
+                             .filePath(QString::fromLatin1(fileName));
+    std::string overrideSource;
+    return readShaderFileText(path, overrideSource) ? overrideSource : embeddedSource;
+}
 
+bool ShaderManager::Impl::createDrawSpritePipeline(
+    IShader* vs, IShader* ps, PSOAndSRB& out,
+    GraphicsPipelineStateCreateInfo& outInfo)
+{
     static const LayoutElement spriteLayoutElems[] = {
         LayoutElement{0, 0, 2, VT_FLOAT32, false},
         LayoutElement{1, 0, 2, VT_FLOAT32, false},
@@ -1028,8 +1271,8 @@ void ShaderManager::Impl::createSpriteFamilyPSOs()
     spriteInfo.PSODesc.Name = "DrawSprite PSO";
     spriteInfo.PSODesc.PipelineType = PIPELINE_TYPE_GRAPHICS;
     spriteInfo.pPSOCache = psoCache_.RawPtr();
-    spriteInfo.pVS = spriteShaders_.VS;
-    spriteInfo.pPS = spriteShaders_.PS;
+    spriteInfo.pVS = vs;
+    spriteInfo.pPS = ps;
     auto& spriteGP = spriteInfo.GraphicsPipeline;
     spriteGP.NumRenderTargets = 1;
     spriteGP.RTVFormats[0] = rtvFormat_;
@@ -1059,12 +1302,485 @@ void ShaderManager::Impl::createSpriteFamilyPSOs()
                        << "but VariableRateShading is disabled for this device. PSOs will be created without ShadingRateFlags.";
         }
     }
-    device_->CreateGraphicsPipelineState(spriteInfo, &spritePsoAndSrb_.pPSO);
-    if (spritePsoAndSrb_.pPSO) {
-        spritePsoAndSrb_.pPSO->CreateShaderResourceBinding(&spritePsoAndSrb_.pSRB, true);
+    outInfo = spriteInfo;
+    device_->CreateGraphicsPipelineState(spriteInfo, &out.pPSO);
+    if (out.pPSO) {
+        out.pPSO->CreateShaderResourceBinding(&out.pSRB, true);
     } else {
         qWarning() << "[ShaderManager] Failed to create PSO:" << "DrawSprite PSO";
+        return false;
     }
+    return true;
+}
+
+bool ShaderManager::Impl::reloadSpriteShaders()
+{
+    if (!device_ || !ArtifactCore::shaderHotReloadEnabled())
+    {
+        return false;
+    }
+    const QString dir = QString::fromStdString(ArtifactCore::shaderHotReloadDirectory());
+    std::string vsSource;
+    std::string psSource;
+    std::string currentVsHash;
+    std::string currentPsHash;
+    IShader* transformVs = nullptr;
+    IShader* maskedPs = nullptr;
+    IShader* glyphPs = nullptr;
+    IShader* clonerVs = nullptr;
+    bool hasTransform = false;
+    bool hasMasked = false;
+    bool hasGlyph = false;
+    bool hasCloner = false;
+    {
+        std::lock_guard lock(spriteMutex_);
+        vsSource = spriteVsSource_;
+        psSource = spritePsSource_;
+        currentVsHash = spriteVsHash_;
+        currentPsHash = spritePsHash_;
+        transformVs = spriteTransformShaders_.VS;
+        maskedPs = maskedSpriteShaders_.PS;
+        glyphPs = glyphQuadShaders_.PS;
+        clonerVs = clonerSpriteTransformVS_.RawPtr();
+        hasTransform = spriteTransformPsoAndSrb_.pPSO != nullptr;
+        hasMasked = maskedSpritePsoAndSrb_.pPSO != nullptr;
+        hasGlyph = glyphQuadPsoAndSrb_.pPSO != nullptr;
+        hasCloner = hasClonerSpriteInfo_;
+    }
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("SpriteVS.hlsl")), vsSource);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("SpritePS.hlsl")), psSource);
+    const std::string vsHash = shaderTextSha256(vsSource);
+    const std::string psHash = shaderTextSha256(psSource);
+    if (vsHash == currentVsHash && psHash == currentPsHash)
+    {
+        return false;
+    }
+
+    IShader* newVs = nullptr;
+    {
+        ShaderCreateInfo vsInfo;
+        vsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
+        vsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
+        vsInfo.Desc.Name = "SpriteVertexShader";
+        vsInfo.Source = vsSource.c_str();
+        vsInfo.SourceLength = static_cast<Uint32>(vsSource.size());
+        device_->CreateShader(vsInfo, &newVs);
+    }
+    if (!newVs)
+    {
+        qWarning() << "[ShaderManager] sprite hot reload: VS compile failed, keeping current pipeline";
+        return false;
+    }
+    IShader* newPs = nullptr;
+    {
+        ShaderCreateInfo psInfo;
+        psInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
+        psInfo.Desc.ShaderType = Diligent::SHADER_TYPE_PIXEL;
+        psInfo.Desc.Name = "SpritePixelShader";
+        psInfo.Source = psSource.c_str();
+        psInfo.SourceLength = static_cast<Uint32>(psSource.size());
+        device_->CreateShader(psInfo, &newPs);
+    }
+    if (!newPs)
+    {
+        qWarning() << "[ShaderManager] sprite hot reload: PS compile failed, keeping current pipeline";
+        newVs->Release();
+        return false;
+    }
+    // Masked sprite owns a separate VS object built from the same source
+    // (mirrors createShaders); recreate it alongside the shared VS.
+    IShader* newMaskedVs = nullptr;
+    {
+        ShaderCreateInfo vsInfo;
+        vsInfo.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
+        vsInfo.Desc.ShaderType = Diligent::SHADER_TYPE_VERTEX;
+        vsInfo.Desc.Name = "SpriteVertexShader";
+        vsInfo.Source = vsSource.c_str();
+        vsInfo.SourceLength = static_cast<Uint32>(vsSource.size());
+        device_->CreateShader(vsInfo, &newMaskedVs);
+    }
+    const auto releaseShaderTemps = [&]() {
+        if (newVs) newVs->Release();
+        if (newPs) newPs->Release();
+        if (newMaskedVs) newMaskedVs->Release();
+    };
+    if (!newMaskedVs)
+    {
+        qWarning() << "[ShaderManager] sprite hot reload: masked VS compile failed, keeping current pipeline";
+        releaseShaderTemps();
+        return false;
+    }
+
+    PSOAndSRB newPair;
+    GraphicsPipelineStateCreateInfo usedInfo;
+    if (!createDrawSpritePipeline(newVs, newPs, newPair, usedInfo))
+    {
+        releaseShaderTemps();
+        return false;
+    }
+
+    // Rebuild every PSO that shares the sprite shaders, reusing the
+    // saved create-infos verbatim (only pVS/pPS swapped). All-or-nothing:
+    // any failure keeps the current pipeline set untouched.
+    const auto buildPso = [this](const GraphicsPipelineStateCreateInfo& saved,
+                                 IShader* vs, IShader* ps, PSOAndSRB& out) {
+        GraphicsPipelineStateCreateInfo info = saved;
+        info.pVS = vs;
+        info.pPS = ps;
+        device_->CreateGraphicsPipelineState(info, &out.pPSO);
+        if (!out.pPSO)
+        {
+            return false;
+        }
+        out.pPSO->CreateShaderResourceBinding(&out.pSRB, true);
+        return out.pSRB != nullptr;
+    };
+    PSOAndSRB transformPair;
+    PSOAndSRB maskedPair;
+    PSOAndSRB glyphPair;
+    PSOAndSRB clonerPair;
+    bool built = true;
+    if (hasTransform)
+    {
+        built = buildPso(spriteTransformInfo_, transformVs, newPs, transformPair);
+    }
+    if (built && hasMasked)
+    {
+        built = buildPso(maskedSpriteInfo_, newMaskedVs, maskedPs, maskedPair);
+    }
+    if (built && hasGlyph)
+    {
+        built = buildPso(glyphInfo_, newVs, glyphPs, glyphPair);
+    }
+    if (built && hasCloner)
+    {
+        built = buildPso(clonerSpriteInfo_, clonerVs, newPs, clonerPair);
+    }
+    if (!built)
+    {
+        qWarning() << "[ShaderManager] sprite hot reload: dependent PSO build failed, keeping current pipelines";
+        releaseShaderTemps();
+        return false;
+    }
+
+    {
+        std::lock_guard lock(spriteMutex_);
+        if (spriteShaders_.VS) spriteShaders_.VS->Release();
+        if (spriteShaders_.PS) spriteShaders_.PS->Release();
+        spriteShaders_.VS = newVs;
+        spriteShaders_.PS = newPs;
+        spritePsoAndSrb_ = std::move(newPair);
+        if (hasTransform)
+        {
+            if (spriteTransformShaders_.PS) spriteTransformShaders_.PS->Release();
+            newPs->AddRef();
+            spriteTransformShaders_.PS = newPs;
+            spriteTransformPsoAndSrb_ = std::move(transformPair);
+        }
+        if (maskedSpriteShaders_.VS) maskedSpriteShaders_.VS->Release();
+        maskedSpriteShaders_.VS = newMaskedVs;
+        if (hasMasked)
+        {
+            maskedSpritePsoAndSrb_ = std::move(maskedPair);
+        }
+        if (hasGlyph)
+        {
+            if (glyphQuadShaders_.VS) glyphQuadShaders_.VS->Release();
+            newVs->AddRef();
+            glyphQuadShaders_.VS = newVs;
+            glyphQuadPsoAndSrb_ = std::move(glyphPair);
+        }
+        if (hasCloner)
+        {
+            clonerSpriteTransformPsoAndSrb_ = std::move(clonerPair);
+        }
+        spriteVsSource_ = vsSource;
+        spritePsSource_ = psSource;
+        spriteVsHash_ = vsHash;
+        spritePsHash_ = psHash;
+    }
+    pipelineGeneration_.fetch_add(1, std::memory_order_release);
+    qInfo() << "[ShaderManager] sprite shaders hot-reloaded";
+    return true;
+}
+
+bool ShaderManager::Impl::reloadThickLineAndGizmoShaders()
+{
+    if (!device_ || !ArtifactCore::shaderHotReloadEnabled())
+    {
+        return false;
+    }
+    const QString dir = QString::fromStdString(ArtifactCore::shaderHotReloadDirectory());
+    std::string vsSource;
+    std::string psSource;
+    std::string gizmoSource;
+    std::string currentVsHash;
+    std::string currentPsHash;
+    std::string currentGizmoHash;
+    bool hasLine = false;
+    bool hasThick = false;
+    bool hasTriangle = false;
+    bool hasGizmo = false;
+    bool hasGizmoTriangle = false;
+    {
+        std::lock_guard lock(thickMutex_);
+        vsSource = thickLineVsSource_;
+        psSource = thickLinePsSource_;
+        gizmoSource = gizmoVsSource_;
+        currentVsHash = thickLineVsHash_;
+        currentPsHash = thickLinePsHash_;
+        currentGizmoHash = gizmoVsHash_;
+        hasLine = linePsoAndSrb_.pPSO != nullptr;
+        hasThick = thickLinePsoAndSrb_.pPSO != nullptr;
+        hasTriangle = solidTrianglePsoAndSrb_.pPSO != nullptr;
+        hasGizmo = gizmo3DPsoAndSrb_.pPSO != nullptr;
+        hasGizmoTriangle = gizmo3DTrianglePsoAndSrb_.pPSO != nullptr;
+    }
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("ThickLineVS.hlsl")), vsSource);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("ThickLinePS.hlsl")), psSource);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("GizmoVS.hlsl")), gizmoSource);
+    const std::string vsHash = shaderTextSha256(vsSource);
+    const std::string psHash = shaderTextSha256(psSource);
+    const std::string gizmoHash = shaderTextSha256(gizmoSource);
+    if (vsHash == currentVsHash && psHash == currentPsHash && gizmoHash == currentGizmoHash)
+    {
+        return false;
+    }
+
+    const auto createShader = [this](const char* name, SHADER_TYPE type,
+                                     const std::string& source) -> IShader* {
+        ShaderCreateInfo info;
+        info.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
+        info.Desc.ShaderType = type;
+        info.Desc.Name = name;
+        info.EntryPoint = "main";
+        info.Source = source.c_str();
+        info.SourceLength = static_cast<Uint32>(source.size());
+        IShader* shader = nullptr;
+        device_->CreateShader(info, &shader);
+        return shader;
+    };
+    IShader* newLineVs = createShader("LayerEditorVertexShader", SHADER_TYPE_VERTEX, vsSource);
+    IShader* newLinePs = newLineVs
+        ? createShader("LayerEditorVertexMyPixelShader", SHADER_TYPE_PIXEL, psSource) : nullptr;
+    IShader* newThickVs = newLinePs
+        ? createShader("ThickLineVertexShader", SHADER_TYPE_VERTEX, vsSource) : nullptr;
+    IShader* newThickPs = newThickVs
+        ? createShader("ThickLinePixelShader", SHADER_TYPE_PIXEL, psSource) : nullptr;
+    IShader* newGizmoVs = newThickPs
+        ? createShader("Gizmo3D VS", SHADER_TYPE_VERTEX, gizmoSource) : nullptr;
+    const auto releaseShaderTemps = [&]() {
+        if (newLineVs) newLineVs->Release();
+        if (newLinePs) newLinePs->Release();
+        if (newThickVs) newThickVs->Release();
+        if (newThickPs) newThickPs->Release();
+        if (newGizmoVs) newGizmoVs->Release();
+    };
+    if (!newGizmoVs)
+    {
+        qWarning() << "[ShaderManager] thick-line/gizmo hot reload: shader compile failed, keeping current pipelines";
+        releaseShaderTemps();
+        return false;
+    }
+
+    const auto buildPso = [this](const GraphicsPipelineStateCreateInfo& saved,
+                                 IShader* vs, IShader* ps, PSOAndSRB& out) {
+        GraphicsPipelineStateCreateInfo info = saved;
+        info.pVS = vs;
+        info.pPS = ps;
+        device_->CreateGraphicsPipelineState(info, &out.pPSO);
+        if (!out.pPSO)
+        {
+            return false;
+        }
+        out.pPSO->CreateShaderResourceBinding(&out.pSRB, true);
+        return out.pSRB != nullptr;
+    };
+    PSOAndSRB linePair;
+    PSOAndSRB thickPair;
+    PSOAndSRB trianglePair;
+    PSOAndSRB gizmoPair;
+    PSOAndSRB gizmoTrianglePair;
+    bool built = true;
+    if (hasLine)
+    {
+        built = buildPso(lineInfo_, newLineVs, newLinePs, linePair);
+    }
+    if (built && hasThick)
+    {
+        built = buildPso(thickLineInfo_, newThickVs, newThickPs, thickPair);
+    }
+    if (built && hasTriangle)
+    {
+        built = buildPso(solidTriangleInfo_, newThickVs, newThickPs, trianglePair);
+    }
+    if (built && hasGizmo)
+    {
+        built = buildPso(gizmoInfo_, newGizmoVs, newLinePs, gizmoPair);
+    }
+    if (built && hasGizmoTriangle)
+    {
+        built = buildPso(gizmoTriangleInfo_, newGizmoVs, newLinePs, gizmoTrianglePair);
+    }
+    if (!built)
+    {
+        qWarning() << "[ShaderManager] thick-line/gizmo hot reload: PSO build failed, keeping current pipelines";
+        releaseShaderTemps();
+        return false;
+    }
+
+    {
+        std::lock_guard lock(thickMutex_);
+        if (lineShaders_.VS) lineShaders_.VS->Release();
+        if (lineShaders_.PS) lineShaders_.PS->Release();
+        lineShaders_.VS = newLineVs;
+        lineShaders_.PS = newLinePs;
+        if (hasLine)
+        {
+            linePsoAndSrb_ = std::move(linePair);
+        }
+        if (thickLineShaders_.VS) thickLineShaders_.VS->Release();
+        if (thickLineShaders_.PS) thickLineShaders_.PS->Release();
+        thickLineShaders_.VS = newThickVs;
+        thickLineShaders_.PS = newThickPs;
+        if (hasThick)
+        {
+            thickLinePsoAndSrb_ = std::move(thickPair);
+        }
+        if (hasTriangle)
+        {
+            solidTrianglePsoAndSrb_ = std::move(trianglePair);
+        }
+        if (gizmo3DShaders_.VS) gizmo3DShaders_.VS->Release();
+        if (gizmo3DShaders_.PS) gizmo3DShaders_.PS->Release();
+        gizmo3DShaders_.VS = newGizmoVs;
+        newLinePs->AddRef();
+        gizmo3DShaders_.PS = newLinePs;
+        if (hasGizmo)
+        {
+            gizmo3DPsoAndSrb_ = std::move(gizmoPair);
+        }
+        if (hasGizmoTriangle)
+        {
+            gizmo3DTrianglePsoAndSrb_ = std::move(gizmoTrianglePair);
+        }
+        thickLineVsSource_ = vsSource;
+        thickLinePsSource_ = psSource;
+        gizmoVsSource_ = gizmoSource;
+        thickLineVsHash_ = vsHash;
+        thickLinePsHash_ = psHash;
+        gizmoVsHash_ = gizmoHash;
+    }
+    pipelineGeneration_.fetch_add(1, std::memory_order_release);
+    qInfo() << "[ShaderManager] thick-line/gizmo shaders hot-reloaded";
+    return true;
+}
+
+bool ShaderManager::Impl::reloadDotLineShaders()
+{
+    if (!device_ || !ArtifactCore::shaderHotReloadEnabled())
+    {
+        return false;
+    }
+    const QString dir = QString::fromStdString(ArtifactCore::shaderHotReloadDirectory());
+    std::string vsSource;
+    std::string psSource;
+    std::string currentVsHash;
+    std::string currentPsHash;
+    bool hasDotLine = false;
+    {
+        std::lock_guard lock(thickMutex_);
+        vsSource = dotLineVsSource_;
+        psSource = dotLinePsSource_;
+        currentVsHash = dotLineVsHash_;
+        currentPsHash = dotLinePsHash_;
+        hasDotLine = dotLinePsoAndSrb_.pPSO != nullptr;
+    }
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("DotLineVS.hlsl")), vsSource);
+    readShaderFileText(QDir(dir).filePath(QStringLiteral("DotLinePS.hlsl")), psSource);
+    const std::string vsHash = shaderTextSha256(vsSource);
+    const std::string psHash = shaderTextSha256(psSource);
+    if (vsHash == currentVsHash && psHash == currentPsHash)
+    {
+        return false;
+    }
+
+    const auto createShader = [this](const char* name, SHADER_TYPE type,
+                                     const std::string& source) -> IShader* {
+        ShaderCreateInfo info;
+        info.SourceLanguage = Diligent::SHADER_SOURCE_LANGUAGE_HLSL;
+        info.Desc.ShaderType = type;
+        info.Desc.Name = name;
+        info.EntryPoint = "main";
+        info.Source = source.c_str();
+        info.SourceLength = static_cast<Uint32>(source.size());
+        IShader* shader = nullptr;
+        device_->CreateShader(info, &shader);
+        return shader;
+    };
+    IShader* newVs = createShader("DotLineVertexShader", SHADER_TYPE_VERTEX, vsSource);
+    IShader* newPs = newVs
+        ? createShader("DotLinePixelShader", SHADER_TYPE_PIXEL, psSource) : nullptr;
+    const auto releaseShaderTemps = [&]() {
+        if (newVs) newVs->Release();
+        if (newPs) newPs->Release();
+    };
+    if (!newPs)
+    {
+        qWarning() << "[ShaderManager] dot-line hot reload: shader compile failed, keeping current pipeline";
+        releaseShaderTemps();
+        return false;
+    }
+
+    PSOAndSRB newPair;
+    if (hasDotLine)
+    {
+        GraphicsPipelineStateCreateInfo info = dotLineInfo_;
+        info.pVS = newVs;
+        info.pPS = newPs;
+        device_->CreateGraphicsPipelineState(info, &newPair.pPSO);
+        if (!newPair.pPSO)
+        {
+            qWarning() << "[ShaderManager] dot-line hot reload: PSO build failed, keeping current pipeline";
+            releaseShaderTemps();
+            return false;
+        }
+        newPair.pPSO->CreateShaderResourceBinding(&newPair.pSRB, true);
+        if (!newPair.pSRB)
+        {
+            releaseShaderTemps();
+            return false;
+        }
+    }
+
+    {
+        std::lock_guard lock(thickMutex_);
+        if (dotLineShaders_.VS) dotLineShaders_.VS->Release();
+        if (dotLineShaders_.PS) dotLineShaders_.PS->Release();
+        dotLineShaders_.VS = newVs;
+        dotLineShaders_.PS = newPs;
+        if (hasDotLine)
+        {
+            dotLinePsoAndSrb_ = std::move(newPair);
+        }
+        dotLineVsSource_ = vsSource;
+        dotLinePsSource_ = psSource;
+        dotLineVsHash_ = vsHash;
+        dotLinePsHash_ = psHash;
+    }
+    pipelineGeneration_.fetch_add(1, std::memory_order_release);
+    qInfo() << "[ShaderManager] dot-line shaders hot-reloaded";
+    return true;
+}
+
+void ShaderManager::Impl::createSpriteFamilyPSOs()
+{
+    if (!device_) {
+        return;
+    }
+
+    GraphicsPipelineStateCreateInfo spriteInfo;
+    createDrawSpritePipeline(spriteShaders_.VS, spriteShaders_.PS, spritePsoAndSrb_, spriteInfo);
 
     GraphicsPipelineStateCreateInfo spriteTransformInfo = spriteInfo;
     static const LayoutElement spriteTransformLayoutElems[] = {
@@ -1081,6 +1797,7 @@ void ShaderManager::Impl::createSpriteFamilyPSOs()
     spriteTransformInfo.GraphicsPipeline.PrimitiveTopology = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     spriteTransformInfo.GraphicsPipeline.InputLayout.LayoutElements = spriteTransformLayoutElems;
     spriteTransformInfo.GraphicsPipeline.InputLayout.NumElements = _countof(spriteTransformLayoutElems);
+    spriteTransformInfo_ = spriteTransformInfo;
     device_->CreateGraphicsPipelineState(spriteTransformInfo, &spriteTransformPsoAndSrb_.pPSO);
     if (spriteTransformPsoAndSrb_.pPSO) {
         spriteTransformPsoAndSrb_.pPSO->CreateShaderResourceBinding(&spriteTransformPsoAndSrb_.pSRB, true);
@@ -1211,6 +1928,8 @@ PSInput main(VSInput input, uint instanceId : SV_InstanceID)
         clonerSpriteInfo.PSODesc.ResourceLayout.Variables = clonerSpriteVars;
         clonerSpriteInfo.PSODesc.ResourceLayout.NumVariables =
             _countof(clonerSpriteVars);
+        clonerSpriteInfo_ = clonerSpriteInfo;
+        hasClonerSpriteInfo_ = true;
         device_->CreateGraphicsPipelineState(
             clonerSpriteInfo, &clonerSpriteTransformPsoAndSrb_.pPSO);
         if (clonerSpriteTransformPsoAndSrb_.pPSO) {
@@ -1239,6 +1958,7 @@ PSInput main(VSInput input, uint instanceId : SV_InstanceID)
     maskedSpriteInfo.GraphicsPipeline.InputLayout.NumElements = _countof(spriteTransformLayoutElems);
     maskedSpriteInfo.PSODesc.ResourceLayout.Variables = maskedSpriteVars;
     maskedSpriteInfo.PSODesc.ResourceLayout.NumVariables = _countof(maskedSpriteVars);
+    maskedSpriteInfo_ = maskedSpriteInfo;
     device_->CreateGraphicsPipelineState(maskedSpriteInfo, &maskedSpritePsoAndSrb_.pPSO);
     if (maskedSpritePsoAndSrb_.pPSO) {
         maskedSpritePsoAndSrb_.pPSO->CreateShaderResourceBinding(&maskedSpritePsoAndSrb_.pSRB, true);
@@ -1246,13 +1966,19 @@ PSInput main(VSInput input, uint instanceId : SV_InstanceID)
         qWarning() << "[ShaderManager] Failed to create PSO:" << "DrawMaskedSprite PSO";
     }
 
+    static const ShaderResourceVariableDesc glyphSpriteVars[] = {
+        { SHADER_TYPE_VERTEX, "TransformCB", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC },
+        { SHADER_TYPE_PIXEL, "g_texture", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC },
+        { SHADER_TYPE_PIXEL, "g_sampler", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC },
+    };
     GraphicsPipelineStateCreateInfo glyphInfo = spriteInfo;
     glyphInfo.PSODesc.Name = "GlyphQuad PSO";
     glyphInfo.pPSOCache = psoCache_.RawPtr();
     glyphInfo.pVS = glyphQuadShaders_.VS;
     glyphInfo.pPS = glyphQuadShaders_.PS;
-    glyphInfo.PSODesc.ResourceLayout.Variables = spriteVars;
-    glyphInfo.PSODesc.ResourceLayout.NumVariables = _countof(spriteVars);
+    glyphInfo.PSODesc.ResourceLayout.Variables = glyphSpriteVars;
+    glyphInfo.PSODesc.ResourceLayout.NumVariables = _countof(glyphSpriteVars);
+    glyphInfo_ = glyphInfo;
     device_->CreateGraphicsPipelineState(glyphInfo, &glyphQuadPsoAndSrb_.pPSO);
     if (glyphQuadPsoAndSrb_.pPSO) {
         glyphQuadPsoAndSrb_.pPSO->CreateShaderResourceBinding(&glyphQuadPsoAndSrb_.pSRB, true);
@@ -1399,6 +2125,7 @@ void ShaderManager::Impl::createUtilityFamilyPSOs()
     thickGP.InputLayout.NumElements = _countof(thickLineLayoutElems);
     thickLineInfo.PSODesc.ResourceLayout.Variables = thickLineVars;
     thickLineInfo.PSODesc.ResourceLayout.NumVariables = _countof(thickLineVars);
+    thickLineInfo_ = thickLineInfo;
     device_->CreateGraphicsPipelineState(thickLineInfo, &thickLinePsoAndSrb_.pPSO);
     if (thickLinePsoAndSrb_.pPSO) {
         thickLinePsoAndSrb_.pPSO->CreateShaderResourceBinding(&thickLinePsoAndSrb_.pSRB, true);
@@ -1430,6 +2157,7 @@ void ShaderManager::Impl::createUtilityFamilyPSOs()
     dotGP.InputLayout.NumElements = _countof(dotLineLayoutElems);
     dotLineInfo.PSODesc.ResourceLayout.Variables = dotLineVars;
     dotLineInfo.PSODesc.ResourceLayout.NumVariables = _countof(dotLineVars);
+    dotLineInfo_ = dotLineInfo;
     device_->CreateGraphicsPipelineState(dotLineInfo, &dotLinePsoAndSrb_.pPSO);
     if (dotLinePsoAndSrb_.pPSO) {
         dotLinePsoAndSrb_.pPSO->CreateShaderResourceBinding(&dotLinePsoAndSrb_.pSRB, true);
@@ -1515,6 +2243,7 @@ void ShaderManager::Impl::createUtilityFamilyPSOs()
     gizmoGP.InputLayout.NumElements = _countof(gizmoLayoutElems);
     gizmoInfo.PSODesc.ResourceLayout.Variables = gizmoVars;
     gizmoInfo.PSODesc.ResourceLayout.NumVariables = _countof(gizmoVars);
+    gizmoInfo_ = gizmoInfo;
     device_->CreateGraphicsPipelineState(gizmoInfo, &gizmo3DPsoAndSrb_.pPSO);
     if (gizmo3DPsoAndSrb_.pPSO) {
         gizmo3DPsoAndSrb_.pPSO->CreateShaderResourceBinding(&gizmo3DPsoAndSrb_.pSRB, true);
@@ -1524,6 +2253,7 @@ void ShaderManager::Impl::createUtilityFamilyPSOs()
     gizmoTriangleInfo.PSODesc.Name = "Gizmo3D Triangle PSO";
     gizmoTriangleInfo.pPSOCache = psoCache_.RawPtr();
     gizmoTriangleInfo.GraphicsPipeline.PrimitiveTopology = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    gizmoTriangleInfo_ = gizmoTriangleInfo;
     device_->CreateGraphicsPipelineState(gizmoTriangleInfo, &gizmo3DTrianglePsoAndSrb_.pPSO);
     if (gizmo3DTrianglePsoAndSrb_.pPSO) {
         gizmo3DTrianglePsoAndSrb_.pPSO->CreateShaderResourceBinding(&gizmo3DTrianglePsoAndSrb_.pSRB, true);
@@ -1561,6 +2291,7 @@ void ShaderManager::Impl::createPSOs()
     device_->CreateSampler(spriteSamplerDesc, &glyphAtlasSampler_);
 
     savePSOCache();
+    ensureShaderHotReloadWatcher();
 }
 
 void ShaderManager::Impl::destroy(bool persistCache)
@@ -1570,13 +2301,29 @@ void ShaderManager::Impl::destroy(bool persistCache)
     if (persistCache) {
         savePSOCache();
     }
-    auto clearPso = [](auto& pair) {
-        pair.pPSO = nullptr;
-        pair.pSRB = nullptr;
+    // When persisting, the device is still alive: release references
+    // properly so device objects (and the device itself) can be destroyed
+    // by callers that create a fresh device afterwards. When abandoning
+    // (device already gone), only null the pointers, as before.
+    auto clearPso = [persistCache](auto& pair) {
+        if (persistCache) {
+            if (pair.pSRB) { pair.pSRB->Release(); pair.pSRB = nullptr; }
+            if (pair.pPSO) { pair.pPSO->Release(); pair.pPSO = nullptr; }
+        } else {
+            pair.pPSO = nullptr;
+            pair.pSRB = nullptr;
+        }
     };
-    auto clearShaderPair = [](auto& pair) {
-        pair.VS = nullptr;
-        pair.PS = nullptr;
+    auto clearShaderPair = [persistCache](auto& pair) {
+        if (persistCache) {
+            if (pair.MS) { pair.MS->Release(); pair.MS = nullptr; }
+            if (pair.PS) { pair.PS->Release(); pair.PS = nullptr; }
+            if (pair.VS) { pair.VS->Release(); pair.VS = nullptr; }
+        } else {
+            pair.VS = nullptr;
+            pair.PS = nullptr;
+            pair.MS = nullptr;
+        }
     };
 
     clearPso(linePsoAndSrb_);
@@ -1627,6 +2374,9 @@ void ShaderManager::Impl::destroy(bool persistCache)
     spriteSampler_ = nullptr;
     glyphAtlasSampler_ = nullptr;
     psoCache_ = nullptr;
+
+    delete shaderHotReloadWatcher_;
+    shaderHotReloadWatcher_ = nullptr;
 
     initialized_ = false;
 }
@@ -1695,6 +2445,7 @@ RenderShaderPair ShaderManager::solidShaders() const
 
 RenderShaderPair ShaderManager::spriteShaders() const
 {
+    std::lock_guard lock(impl_->spriteMutex_);
     return impl_->spriteShaders_;
 }
 
@@ -1730,6 +2481,7 @@ RenderShaderPair ShaderManager::maskedSpriteShaders() const
 
 PSOAndSRB ShaderManager::linePsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->linePsoAndSrb_;
 }
 
@@ -1755,21 +2507,25 @@ PSOAndSRB ShaderManager::gradientRectPsoAndSrb() const
 
 PSOAndSRB ShaderManager::spritePsoAndSrb() const
 {
+    std::lock_guard lock(impl_->spriteMutex_);
     return impl_->spritePsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::thickLinePsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->thickLinePsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::dotLinePsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->dotLinePsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::solidTrianglePsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->solidTrianglePsoAndSrb_;
 }
 
@@ -1785,11 +2541,13 @@ PSOAndSRB ShaderManager::gridPsoAndSrb() const
 
 PSOAndSRB ShaderManager::spriteTransformPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->spriteMutex_);
     return impl_->spriteTransformPsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::clonerSpriteTransformPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->spriteMutex_);
     return impl_->clonerSpriteTransformPsoAndSrb_;
 }
 
@@ -1801,11 +2559,13 @@ bool ShaderManager::hasClonerSpriteTransformPipeline() const noexcept
 
 PSOAndSRB ShaderManager::maskedSpritePsoAndSrb() const
 {
+    std::lock_guard lock(impl_->spriteMutex_);
     return impl_->maskedSpritePsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::glyphQuadPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->spriteMutex_);
     return impl_->glyphQuadPsoAndSrb_;
 }
 
@@ -1816,11 +2576,13 @@ PSOAndSRB ShaderManager::glyphQuadTransformPsoAndSrb() const
 
 PSOAndSRB ShaderManager::gizmo3DPsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->gizmo3DPsoAndSrb_;
 }
 
 PSOAndSRB ShaderManager::gizmo3DTrianglePsoAndSrb() const
 {
+    std::lock_guard lock(impl_->thickMutex_);
     return impl_->gizmo3DTrianglePsoAndSrb_;
 }
 
@@ -1866,6 +2628,26 @@ QString ShaderManager::pipelineStateCacheDebugState() const
 bool ShaderManager::isInitialized() const
 {
     return impl_->initialized_;
+}
+
+std::uint64_t ShaderManager::pipelineGeneration() const
+{
+    return impl_->pipelineGeneration_.load(std::memory_order_acquire);
+}
+
+bool ShaderManager::reloadSpriteShadersFromDisk()
+{
+    return impl_->reloadSpriteShaders();
+}
+
+bool ShaderManager::reloadThickLineAndGizmoShadersFromDisk()
+{
+    return impl_->reloadThickLineAndGizmoShaders();
+}
+
+bool ShaderManager::reloadDotLineShadersFromDisk()
+{
+    return impl_->reloadDotLineShaders();
 }
 
 }

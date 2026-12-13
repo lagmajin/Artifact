@@ -1,5 +1,6 @@
 module;
 
+#include <cstdint>
 #include <QImage>
 #include <QMatrix4x4>
 #include <QRectF>
@@ -348,6 +349,12 @@ public:
 
     PSOAndSRB gizmo3DPsoAndSrb_;
     PSOAndSRB gizmo3DTrianglePsoAndSrb_;
+    // Graphics hot reload: generation observed at setPSOs() time; gizmo
+    // PSO copies are refreshed (pointer-compared) at flush boundaries.
+    ShaderManager* shaderManager_ = nullptr;
+    std::uint64_t pipelineGeneration_ = 0;
+    bool createPrivateGizmoBindings_ = false;
+    void refreshGizmoPipelinesIfStale();
     RefCntAutoPtr<IBuffer> gizmoLineConstantBuffer_;
     RefCntAutoPtr<IBuffer> gizmoLineVertexBuffer_;
     Uint32 gizmoLineVertexCapacity_ = 0;
@@ -1737,6 +1744,9 @@ void PrimitiveRenderer3D::setPSOs(ShaderManager& shaderManager,
 {
     impl_->gizmo3DPsoAndSrb_ = shaderManager.gizmo3DPsoAndSrb();
     impl_->gizmo3DTrianglePsoAndSrb_ = shaderManager.gizmo3DTrianglePsoAndSrb();
+    impl_->shaderManager_ = &shaderManager;
+    impl_->pipelineGeneration_ = shaderManager.pipelineGeneration();
+    impl_->createPrivateGizmoBindings_ = createPrivateGizmoBindings;
     if (!createPrivateGizmoBindings) {
         return;
     }
@@ -1756,6 +1766,43 @@ void PrimitiveRenderer3D::setPSOs(ShaderManager& shaderManager,
     };
     createPrivateBinding(impl_->gizmo3DPsoAndSrb_);
     createPrivateBinding(impl_->gizmo3DTrianglePsoAndSrb_);
+}
+
+void PrimitiveRenderer3D::Impl::refreshGizmoPipelinesIfStale()
+{
+    if (shaderManager_ == nullptr)
+    {
+        return;
+    }
+    const std::uint64_t generation = shaderManager_->pipelineGeneration();
+    if (generation == pipelineGeneration_)
+    {
+        return;
+    }
+    pipelineGeneration_ = generation;
+
+    const auto refreshOne = [this](PSOAndSRB& member, const PSOAndSRB& current) {
+        if (current.pPSO == nullptr || current.pPSO == member.pPSO)
+        {
+            return;
+        }
+        member = current;
+        if (createPrivateGizmoBindings_ && member.pPSO)
+        {
+            IShaderResourceBinding* privateBinding = nullptr;
+            member.pPSO->CreateShaderResourceBinding(&privateBinding, true);
+            if (privateBinding)
+            {
+                if (member.pSRB)
+                {
+                    member.pSRB->Release();
+                }
+                member.pSRB = privateBinding;
+            }
+        }
+    };
+    refreshOne(gizmo3DPsoAndSrb_, shaderManager_->gizmo3DPsoAndSrb());
+    refreshOne(gizmo3DTrianglePsoAndSrb_, shaderManager_->gizmo3DTrianglePsoAndSrb());
 }
 
 void PrimitiveRenderer3D::setContext(IDeviceContext* ctx)
@@ -1836,6 +1883,7 @@ void PrimitiveRenderer3D::destroy()
     impl_->cmdBuf_ = nullptr;
     impl_->device_ = nullptr;
     impl_->frameCostStats_ = nullptr;
+    impl_->shaderManager_ = nullptr;
 }
 
 void PrimitiveRenderer3D::setViewMatrix(const QMatrix4x4& view)
@@ -2159,6 +2207,7 @@ void PrimitiveRenderer3D::draw3DCube(const QVector3D& center, float halfExtent,
 
 void PrimitiveRenderer3D::flushGizmo3D()
 {
+    impl_->refreshGizmoPipelinesIfStale();
     impl_->flushGizmoGeometry();
 }
 
@@ -2168,6 +2217,7 @@ void PrimitiveRenderer3D::flushGizmo3DWithContext(
     if (!context) {
         return;
     }
+    impl_->refreshGizmoPipelinesIfStale();
     impl_->flushGizmoGeometry(context, targetRTV);
 }
 

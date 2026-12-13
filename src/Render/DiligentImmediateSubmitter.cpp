@@ -888,6 +888,95 @@ void DiligentImmediateSubmitter::setPSOs(ShaderManager& sm)
         ? m_draw_glyph_pso_and_srb.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_texture") : nullptr;
     m_var_glyphXform_gTexture_  = m_draw_glyph_transform_pso_and_srb.pSRB
         ? m_draw_glyph_transform_pso_and_srb.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_texture") : nullptr;
+
+    m_shaderManager_ = &sm;
+    m_pipelineGeneration_ = sm.pipelineGeneration();
+}
+
+void DiligentImmediateSubmitter::refreshGraphicsPipelinesIfStale()
+{
+    if (m_shaderManager_ == nullptr)
+    {
+        return;
+    }
+    const std::uint64_t generation = m_shaderManager_->pipelineGeneration();
+    if (generation == m_pipelineGeneration_)
+    {
+        return;
+    }
+    m_pipelineGeneration_ = generation;
+
+    bool changed = false;
+    const auto refreshOne = [&](PSOAndSRB& member, const PSOAndSRB& current) {
+        if (current.pPSO != nullptr && current.pPSO != member.pPSO)
+        {
+            member = cloneSubmitterPipeline(current);
+            changed = true;
+        }
+    };
+    refreshOne(m_draw_sprite_pso_and_srb, m_shaderManager_->spritePsoAndSrb());
+    refreshOne(m_draw_sprite_transform_pso_and_srb, m_shaderManager_->spriteTransformPsoAndSrb());
+    refreshOne(m_draw_masked_sprite_pso_and_srb, m_shaderManager_->maskedSpritePsoAndSrb());
+    refreshOne(m_draw_glyph_pso_and_srb, m_shaderManager_->glyphQuadPsoAndSrb());
+    refreshOne(m_draw_line_pso_and_srb, m_shaderManager_->linePsoAndSrb());
+    refreshOne(m_draw_thick_line_pso_and_srb, m_shaderManager_->thickLinePsoAndSrb());
+    refreshOne(m_draw_solid_triangle_pso_and_srb, m_shaderManager_->solidTrianglePsoAndSrb());
+    refreshOne(m_draw_dot_line_pso_and_srb, m_shaderManager_->dotLinePsoAndSrb());
+    if (m_shaderManager_->hasClonerSpriteTransformPipeline())
+    {
+        refreshOne(m_draw_cloner_sprite_transform_pso_and_srb_,
+                   m_shaderManager_->clonerSpriteTransformPsoAndSrb());
+    }
+    if (!changed)
+    {
+        return;
+    }
+
+    // Rebind this submitter's own resources and recache variable pointers,
+    // mirroring the setPSOs() pre-bind block for the refreshed pipelines.
+    auto bindVar = [](IShaderResourceBinding* srb, SHADER_TYPE type, const char* name, IDeviceObject* res) {
+        if (srb && res)
+            if (auto* v = srb->GetVariableByName(type, name)) v->Set(res);
+    };
+    bindVar(m_draw_sprite_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_sprite_cb);
+    if (m_sprite_sampler)
+        bindVar(m_draw_sprite_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "g_sampler", m_sprite_sampler);
+    bindVar(m_draw_sprite_transform_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_sprite_transform_matrix_cb);
+    if (m_sprite_sampler)
+        bindVar(m_draw_sprite_transform_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "g_sampler", m_sprite_sampler);
+    bindVar(m_draw_masked_sprite_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_sprite_cb);
+    if (m_sprite_sampler)
+        bindVar(m_draw_masked_sprite_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "g_sampler", m_sprite_sampler);
+    bindVar(m_draw_glyph_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_sprite_cb);
+    ISampler* gSampler = m_glyph_sampler ? m_glyph_sampler.RawPtr()
+                       : (m_sprite_sampler ? m_sprite_sampler.RawPtr() : nullptr);
+    if (gSampler)
+        bindVar(m_draw_glyph_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "g_sampler", gSampler);
+    bindVar(m_draw_line_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
+    bindVar(m_draw_thick_line_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
+    bindVar(m_draw_solid_triangle_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
+    bindVar(m_draw_dot_line_pso_and_srb.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_solid_rect_trnsform_cb);
+    bindVar(m_draw_dot_line_pso_and_srb.pSRB, SHADER_TYPE_PIXEL, "DotLineCB", m_draw_dot_line_cb);
+    bindVar(m_draw_cloner_sprite_transform_pso_and_srb_.pSRB, SHADER_TYPE_VERTEX, "TransformCB", m_draw_sprite_transform_matrix_cb);
+    bindVar(m_draw_cloner_sprite_transform_pso_and_srb_.pSRB, SHADER_TYPE_VERTEX, "ClonerSpriteCB", m_draw_cloner_sprite_cb_);
+    if (m_sprite_sampler)
+        bindVar(m_draw_cloner_sprite_transform_pso_and_srb_.pSRB, SHADER_TYPE_PIXEL, "g_sampler", m_sprite_sampler);
+
+    m_var_sprite_gTexture_ = m_draw_sprite_pso_and_srb.pSRB
+        ? m_draw_sprite_pso_and_srb.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_texture") : nullptr;
+    m_var_spriteXform_gTexture_ = m_draw_sprite_transform_pso_and_srb.pSRB
+        ? m_draw_sprite_transform_pso_and_srb.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_texture") : nullptr;
+    m_var_maskedSprite_gScene_ = m_draw_masked_sprite_pso_and_srb.pSRB
+        ? m_draw_masked_sprite_pso_and_srb.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_scene") : nullptr;
+    m_var_maskedSprite_gMask_ = m_draw_masked_sprite_pso_and_srb.pSRB
+        ? m_draw_masked_sprite_pso_and_srb.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_mask") : nullptr;
+    m_var_glyph_gTexture_ = m_draw_glyph_pso_and_srb.pSRB
+        ? m_draw_glyph_pso_and_srb.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_texture") : nullptr;
+    m_var_clonerGridOutput_ = m_draw_cloner_sprite_transform_pso_and_srb_.pSRB
+        ? m_draw_cloner_sprite_transform_pso_and_srb_.pSRB->GetVariableByName(SHADER_TYPE_VERTEX, "g_ClonerGridOutput") : nullptr;
+    m_var_clonerSprite_gTexture_ = m_draw_cloner_sprite_transform_pso_and_srb_.pSRB
+        ? m_draw_cloner_sprite_transform_pso_and_srb_.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_texture") : nullptr;
+    m_currentPSO_ = nullptr;
 }
 
 void DiligentImmediateSubmitter::destroy()
@@ -927,6 +1016,7 @@ void DiligentImmediateSubmitter::destroy()
     m_glyph_atlas_texture                   = nullptr;
     m_glyph_atlas_srv                       = nullptr;
     m_device                                = nullptr;
+    m_shaderManager_                        = nullptr;
     m_draw_sprite_pso_and_srb               = {};
     m_draw_sprite_transform_pso_and_srb     = {};
     m_draw_cloner_sprite_transform_pso_and_srb_ = {};
@@ -1335,6 +1425,7 @@ bool DiligentImmediateSubmitter::submitImpl(
     RenderCommandBuffer& buf, IDeviceContext* ctx, Uint32 immediateContextId,
     bool recordOnly, RefCntAutoPtr<ICommandList>* outCommandList)
 {
+    refreshGraphicsPipelinesIfStale();
     ArtifactCore::ScopedPerformanceTimer _profSubmit2D("Submit2DAndGizmo3D");
     if (!recordOnly && !ctx) { buf.reset(); return false; }
     const auto gizmoVertexCount = m_primitiveRenderer3D_
@@ -1782,7 +1873,8 @@ bool DiligentImmediateSubmitter::submitImpl(
                             const auto& vertex = p.vertices[index + corner];
                             m_batchTriVerts_.push_back(RectVertex{
                                 {vertex.x, vertex.y},
-                                {p.color.x, p.color.y, p.color.z,
+                                {p.color.x * vertex.r, p.color.y * vertex.g,
+                                 p.color.z * vertex.b,
                                  vertex.a * p.color.w}});
                         }
                     }

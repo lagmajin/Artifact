@@ -1,4 +1,5 @@
 module;
+#include <cstdint>
 #include <RenderDevice.h>
 #include <PipelineStateCache.h>
 #include <Sampler.h>
@@ -79,6 +80,27 @@ public:
     QString pipelineStateCacheDebugState() const;
 
     bool isInitialized() const;
+
+    // ─── Graphics shader hot reload (Phase 2 pilot: DrawSprite) ───────
+    // Bumped (release) after a successful sprite pipeline rebuild; cheap
+    // for consumers (e.g. DiligentImmediateSubmitter) to poll at coarse
+    // boundaries instead of holding callbacks.
+    std::uint64_t pipelineGeneration() const;
+    // Re-reads SpriteVS.hlsl/SpritePS.hlsl from the shader hot-reload
+    // directory (see ArtifactCore shaderHotReloadDirectory) and, when
+    // their content changed, recompiles the sprite shaders and rebuilds
+    // the DrawSprite PSO. On any failure the current pipeline stays in
+    // place and false is returned. Only the DrawSprite PSO participates
+    // in this phase; other PSOs sharing sprite shader objects keep the
+    // previously compiled shaders.
+    bool reloadSpriteShadersFromDisk();
+    // Thick-line/gizmo counterpart: re-reads ThickLineVS.hlsl,
+    // ThickLinePS.hlsl and GizmoVS.hlsl and rebuilds the Line, ThickLine,
+    // SolidTriangle, Gizmo3D and Gizmo3DTriangle PSOs (all-or-nothing).
+    bool reloadThickLineAndGizmoShadersFromDisk();
+    // DotLine counterpart: DotLineVS.hlsl/DotLinePS.hlsl overrides and
+    // DrawDotLine PSO rebuild.
+    bool reloadDotLineShadersFromDisk();
 
 private:
     class Impl;

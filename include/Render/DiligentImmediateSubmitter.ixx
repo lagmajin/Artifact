@@ -159,6 +159,13 @@ private:
     // H3: Current PSO for per-submit deduplication
     IPipelineState* m_currentPSO_ = nullptr;
 
+    // Graphics shader hot reload: generation observed at setPSOs() time;
+    // refreshGraphicsPipelinesIfStale() re-clones the sprite-family
+    // pipelines when ShaderManager rebuilds them. Submit boundaries only.
+    ShaderManager* m_shaderManager_ = nullptr;
+    std::uint64_t m_pipelineGeneration_ = 0;
+    void refreshGraphicsPipelinesIfStale();
+
     // H5: Immutable unit-quad VB for opacity==1.0f sprites (avoids mapWriteDiscard per draw)
     RefCntAutoPtr<IBuffer> m_sprite_unit_quad_vb_;
 
