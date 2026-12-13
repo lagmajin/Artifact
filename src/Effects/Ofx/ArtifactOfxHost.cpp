@@ -58,6 +58,7 @@ import Property.Abstract;
 import Time.Rational;
 import Utils.String.UniString;
 import Artifact.Effect.Context;
+import Graphics.Compute;
 import Memory.SharedPtr;
 
 namespace Artifact {
@@ -3154,6 +3155,28 @@ ImageEffectState *imageEffectForClip(const ClipState *clip) {
   // descriptor and the reverse lookup failed for all render-time fetches.
   return clip ? clip->owner : nullptr;
 }
+
+namespace {
+// Registers the OFX rescan action with the ArtifactCore hot-reload
+// command channel at startup. Execution remains gated by the
+// hot-reload enable flag inside the command processor; rescan itself
+// is generation-guarded (see clearLoadedPlugins).
+struct OfxHotReloadActionRegistrar {
+    OfxHotReloadActionRegistrar()
+    {
+        ArtifactCore::setShaderHotReloadActionHandler(
+            [](const std::string& action) -> ArtifactCore::ShaderHotReloadActionResult {
+                if (action != "rescanOfxPlugins")
+                {
+                    return {};
+                }
+                ArtifactOfxHost::instance().rescan();
+                return {true, true, "OFX plugins rescanned (generation-guarded)"};
+            });
+    }
+};
+const OfxHotReloadActionRegistrar kOfxHotReloadActionRegistrar;
+} // namespace
 
 } // namespace Ofx
 } // namespace Artifact
