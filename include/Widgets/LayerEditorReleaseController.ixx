@@ -7,6 +7,8 @@ module;
 
 export module Artifact.Widgets.LayerEditor.ReleaseController;
 
+import Core.ArtifactFunction;
+
 export namespace Artifact {
 
 struct LayerEditorReleaseState {
@@ -38,14 +40,14 @@ struct LayerEditorReleaseState {
 };
 
 struct LayerEditorReleaseCallbacks {
- std::function<void()> commitModal;
- std::function<void()> cancelModal;
- std::function<void()> resetProportionalState;
- std::function<void()> commitMaskEdit;
- std::function<void()> commitPathEdit;
- std::function<void()> commitPolygonEdit;
- std::function<void()> commitParameterEdit;
- std::function<void()> releaseGizmo;
+ ArtifactCore::ArtifactFunction<void()> commitModal;
+ ArtifactCore::ArtifactFunction<void()> cancelModal;
+ ArtifactCore::ArtifactFunction<void()> resetProportionalState;
+ ArtifactCore::ArtifactFunction<void()> commitMaskEdit;
+ ArtifactCore::ArtifactFunction<void()> commitPathEdit;
+ ArtifactCore::ArtifactFunction<void()> commitPolygonEdit;
+ ArtifactCore::ArtifactFunction<void()> commitParameterEdit;
+ ArtifactCore::ArtifactFunction<void()> releaseGizmo;
 };
 
 struct LayerEditorReleaseResult {

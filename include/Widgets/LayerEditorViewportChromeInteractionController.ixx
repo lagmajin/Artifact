@@ -6,6 +6,7 @@ module;
 
 export module Artifact.Widgets.LayerEditor.ViewportChromeInteractionController;
 
+import Core.ArtifactFunction;
 import Artifact.Layer.Abstract;
 import Artifact.Render.IRenderer;
 import Artifact.Widgets.LayerEditor.ViewportChrome;
@@ -32,10 +33,10 @@ struct LayerEditorViewportChromeInteractionState {
 };
 
 struct LayerEditorViewportChromeCallbacks {
- std::function<void(LayerEditorSurfaceMode)> setSurfaceMode;
- std::function<void(EditMode)> setEditMode;
- std::function<void(DisplayMode)> setDisplayMode;
- std::function<bool(int)> toggleLayerState;
+ ArtifactCore::ArtifactFunction<void(LayerEditorSurfaceMode)> setSurfaceMode;
+ ArtifactCore::ArtifactFunction<void(EditMode)> setEditMode;
+ ArtifactCore::ArtifactFunction<void(DisplayMode)> setDisplayMode;
+ ArtifactCore::ArtifactFunction<bool(int)> toggleLayerState;
 };
 
 struct LayerEditorViewportChromePressResult {

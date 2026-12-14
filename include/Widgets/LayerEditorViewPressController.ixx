@@ -6,6 +6,7 @@ module;
 
 export module Artifact.Widgets.LayerEditor.ViewPressController;
 
+import Core.ArtifactFunction;
 import Artifact.Layer.Abstract;
 import Artifact.Render.IRenderer;
 import Artifact.Widgets.LayerEditor.ShapeParameterController;
@@ -34,8 +35,8 @@ struct LayerEditorViewPressState {
 };
 
 struct LayerEditorViewPressCallbacks {
- std::function<bool(ArtifactCore::Coordinates::ScreenLogicalPoint2)> pressViewportChrome;
- std::function<void()> clearViewportChromeHover;
+ ArtifactCore::ArtifactFunction<bool(ArtifactCore::Coordinates::ScreenLogicalPoint2)> pressViewportChrome;
+ ArtifactCore::ArtifactFunction<void()> clearViewportChromeHover;
 };
 
 struct LayerEditorViewPressResult {

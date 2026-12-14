@@ -5,6 +5,7 @@ module;
 
 export module Artifact.Widgets.LayerEditor.ViewKeyInputController;
 
+import Core.ArtifactFunction;
 import Artifact.Render.IRenderer;
 import Math.Vec;
 import Tool;
@@ -26,13 +27,13 @@ struct LayerEditorViewKeyInputState {
 };
 
 struct LayerEditorViewKeyInputCallbacks {
- std::function<void(int)> toggleLayerState;
- std::function<void(LayerEditorSurfaceMode)> setSurfaceMode;
- std::function<void(DisplayMode)> setDisplayMode;
+ ArtifactCore::ArtifactFunction<void(int)> toggleLayerState;
+ ArtifactCore::ArtifactFunction<void(LayerEditorSurfaceMode)> setSurfaceMode;
+ ArtifactCore::ArtifactFunction<void(DisplayMode)> setDisplayMode;
  // Invoked for discrete view navigation (fit / reset / 100% / zoom keys /
  // arrow pan) so the widget can push one history entry per action. Wheel and
  // drag navigation deliberately do not call this: they are continuous.
- std::function<void()> recordViewStateBeforeNavigation;
+ ArtifactCore::ArtifactFunction<void()> recordViewStateBeforeNavigation;
 };
 
 struct LayerEditorViewKeyInputResult {

@@ -6,6 +6,7 @@ module;
 
 export module Artifact.Widgets.LayerEditor.KeyInputController;
 
+import Core.ArtifactFunction;
 import Artifact.Layer.Abstract;
 import Artifact.Widgets.LayerEditor.ModalTransformController;
 import Artifact.Widgets.LayerEditor.ShapeEditSession;
@@ -39,11 +40,11 @@ struct LayerEditorKeyInputState {
 };
 
 struct LayerEditorKeyInputCallbacks {
- std::function<bool(LayerEditorModalTransformMode)> beginModalTransform;
- std::function<void()> commitModalTransform;
- std::function<void()> cancelModalTransform;
- std::function<bool()> deleteMaskVertex;
- std::function<bool()> deleteShapeGeometry;
+ ArtifactCore::ArtifactFunction<bool(LayerEditorModalTransformMode)> beginModalTransform;
+ ArtifactCore::ArtifactFunction<void()> commitModalTransform;
+ ArtifactCore::ArtifactFunction<void()> cancelModalTransform;
+ ArtifactCore::ArtifactFunction<bool()> deleteMaskVertex;
+ ArtifactCore::ArtifactFunction<bool()> deleteShapeGeometry;
 };
 
 struct LayerEditorKeyInputResult {
