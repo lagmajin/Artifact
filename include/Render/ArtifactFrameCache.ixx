@@ -19,6 +19,7 @@ export module Artifact.Render.FrameCache;
 
 
 
+import Core.ArtifactFunction;
 import Frame.Position;
 import Memory.SharedPtr;
 
@@ -107,7 +108,7 @@ enum class CachePolicy {
 
 enum class RenderQuality;
 
-using RenderCallback = std::function<bool(RenderQuality)>;
+using RenderCallback = ArtifactCore::ArtifactFunction<bool(RenderQuality)>;
 
 /**
  * @brief Frame cache for storing rendered frames

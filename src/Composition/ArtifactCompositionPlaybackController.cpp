@@ -38,6 +38,8 @@ module;
 
 module Artifact.Composition.PlaybackController;
 
+import Core.ArtifactFunction;
+
 import Frame.Position;
 import Frame.Rate;
 import Frame.Range;
@@ -72,7 +74,7 @@ public:
 
   // Output monitoring
   bool outputMonitoringEnabled_ = false;
-  std::function<void(bool, bool, const QString &)> outputMonitorCallback_;
+  ArtifactCore::ArtifactFunction<void(bool, bool, const QString &)> outputMonitorCallback_;
   QObject *owner_ = nullptr;
 
   Impl(QObject *owner) : currentFrame_(0) {
