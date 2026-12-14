@@ -1,5 +1,7 @@
 # Playback Engine Stabilization (2026-03-25)
 
+**最終更新:** 2026-07-21
+
 `ArtifactPlaybackEngine` は新しい再生スレッド基盤として入っているが、
 `ArtifactPlaybackService` と `ArtifactCompositionPlaybackController` の二重経路がまだ残っており、
 シグナル契約や状態表現の不整合が再発しやすい。

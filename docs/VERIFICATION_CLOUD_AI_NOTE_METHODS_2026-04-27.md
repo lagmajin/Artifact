@@ -1,5 +1,7 @@
 # Cloud AI Widget: Note Methods Verification (2026-04-27)
 
+**最終更新:** 2026-04-27
+
 ## Verification Summary
 
 Verified that composition and layer note methods are properly exposed in WorkspaceAutomation and accessible to external AI tools via IDescribable interface.

@@ -1,5 +1,7 @@
 # AI Cloud UI / Provider Milestone (2026-04-09)
 
+**最終更新:** 2026-07-25
+
 **Status:** AI-1〜2 and cloud adapter foundation implemented; AI-3〜5 integration pending
 
 `ローカル AI を既定に保ちつつ、必要なときだけクラウド AI を選べるようにする`

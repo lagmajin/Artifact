@@ -1,5 +1,7 @@
 # Milestone: Style Surface Kit / QProxyStyle-Backed Widget Primitives (2026-04-09)
 
+**最終更新:** 2026-04-10
+
 **Status:** Draft  
 **Goal:** `QSS` に頼らず、`QProxyStyle` と軽量な汎用 widget で再利用できる見た目の surface を作る。
 

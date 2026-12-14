@@ -1,5 +1,7 @@
 # FFmpeg Backend Split Milestone
 
+**最終更新:** 2026-03-21
+
 日付: 2026-03-20
 目的: Render Queue の動画エンコード経路を `ffmpeg.exe` パイプ型と FFmpeg C API 直呼び型に分離し、用途ごとに明示的に選べるようにする。
 

@@ -1,5 +1,7 @@
 # Composition Editor Implementation Rules
 
+**最終更新:** 2026-04-14
+
 `ArtifactCompositionEditor` 周辺の実装で迷いを減らすための、入力解釈と状態管理のルール集。
 
 この文書の対象は次の範囲に絞る。

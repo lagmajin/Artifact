@@ -1,5 +1,7 @@
 ﻿# Timeline Panel Implementation Checklist
 
+**最終更新:** 2026-03-10
+
 ## 0. Goal
 左パネル（Layer Panel）と右パネル（Timeline Track Area）の仕様を実装で満たしているかを確認するためのチェックリスト。
 

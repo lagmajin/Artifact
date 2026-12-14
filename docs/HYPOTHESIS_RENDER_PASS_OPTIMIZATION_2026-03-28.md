@@ -1,5 +1,7 @@
 # Render Pass Optimization Hypotheses (2026-03-28)
 
+**最終更新:** 2026-04-05
+
 現在の `CompositionRenderController` におけるレンダリング負荷を軽減し、特に高解像度・多レイヤー環境でのインタラクティブ性を向上させるための最適化仮説。
 
 ---

@@ -1,5 +1,7 @@
 # Save/Load Project Tree Verification Cases (2026-03-12)
 
+**最終更新:** 2026-03-12
+
 ## Goal
 
 Define manual verification cases for `M-RC-1 / RC-4`:

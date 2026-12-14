@@ -1,5 +1,7 @@
 # Preview Freeze & Stop Responsiveness (2026-06-05)
 
+**最終更新:** 2026-06-09
+
 ## Goal
 
 動画プレビュー再生中の UI フリーズと、Stop ボタンの応答不能を解消する。

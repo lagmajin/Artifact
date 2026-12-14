@@ -1,5 +1,7 @@
 # Milestone: AI Cloud Widget Hardening / OpenRouter-Kilo Gateway Trial (2026-04-09)
 
+**最終更新:** 2026-07-25
+
 **Status:** Phases 1〜6 implemented, runtime/provider verification pending  
 **Goal:** まだ実運用に耐えないクラウド AI ウィジェットを、`Kilo Gateway` 優先で試せる程度まで整備し、あわせてまともな設定ウィジェットを用意する。
 

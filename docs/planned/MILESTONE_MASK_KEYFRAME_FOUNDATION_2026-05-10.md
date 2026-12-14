@@ -1,5 +1,7 @@
 # Milestone: Mask Keyframe Foundation
 
+**最終更新:** 2026-07-25
+
 **Status:** Phase 1-3 implemented, runtime verification pending
 **Goal:** make layer mask parameters time-addressable without rebuilding the whole mask editor
 

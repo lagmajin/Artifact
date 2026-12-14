@@ -1,5 +1,7 @@
 # Cloud AI Phase 4: Keyframe Animation API (2026-04-27)
 
+**最終更新:** 2026-04-27
+
 ## Summary
 
 Cloud AI Phase 4 implements keyframe animation control for layer properties. The API allows external AI tools to set, query, and delete keyframes for animatable properties like position, rotation, scale, and anchor.

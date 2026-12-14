@@ -1,5 +1,7 @@
 # GPU Direct Text Draw on CompositeEditor (2026-04-14)
 
+**最終更新:** 2026-07-29
+
 DiligentEngine 上の `CompositeEditor` に、Qt オーバーレイを経由せず  
 **直接文字を描画（GPU text draw）** するためのマイルストーン。
 

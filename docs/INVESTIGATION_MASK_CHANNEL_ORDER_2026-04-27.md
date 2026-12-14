@@ -1,5 +1,7 @@
 # Mask Rendering: Channel Order Investigation (2026-04-27)
 
+**最終更新:** 2026-04-27
+
 ## Investigation Summary
 
 Analyzed mask rendering channel order issues related to RGB/BGR conventions across different backends.

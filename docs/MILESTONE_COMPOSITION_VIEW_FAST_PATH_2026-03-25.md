@@ -1,5 +1,7 @@
 # Composition View Fast Path (2026-03-25)
 
+**最終更新:** 2026-03-25
+
 `Composition Viewer` は viewport 操作中に重くなりやすい。
 現在は interaction 中の downsample と描画間引きを入れてあるが、
 根本は `camera 操作だけでも重い全再描画 path` に入る構造にある。

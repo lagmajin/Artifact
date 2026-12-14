@@ -1,5 +1,7 @@
 # Diagnostic Phase 2: Frame Timing Logger (2026-04-27)
 
+**最終更新:** 2026-04-27
+
 ## Summary
 
 Diagnostic Phase 2 implements frame-level render timing statistics with debug output. The goal is to provide real-time visibility into composition rendering performance.

@@ -1,5 +1,7 @@
 # M12 Cloner Generator Foundation (2026-03-17)
 
+**最終更新:** 2026-07-25
+
 **Status:** Core generator/effector and clone render path implemented; future extensions and runtime verification pending
 
 日付：2026-03-17  

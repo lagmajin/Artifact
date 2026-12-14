@@ -1,5 +1,7 @@
 # Artifact Milestone Roadmap (2026-03-10)
 
+**最終更新:** 2026-03-11
+
 ## Active
 
 1. [v0.2 Production Path](./MILESTONE_V0_2_PRODUCTION_PATH_2026-03-10.md)

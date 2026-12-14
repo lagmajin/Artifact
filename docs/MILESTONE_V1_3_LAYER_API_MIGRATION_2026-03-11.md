@@ -1,5 +1,7 @@
 # Artifact v1.3 Layer API Migration (2026-03-11)
 
+**最終更新:** 2026-03-11
+
 v1.3 は、Layer 関連 API の新旧混在（例: `BlendMode` と `LAYER_BLEND_TYPE`）を
 計画的に整理し、互換性を保ちながら段階移行するためのフェーズ。
 

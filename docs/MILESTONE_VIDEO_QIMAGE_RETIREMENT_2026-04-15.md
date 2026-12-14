@@ -1,5 +1,7 @@
 # Milestone: Video QImage Retirement (2026-04-15)
 
+**最終更新:** 2026-04-30
+
 **Status:** In Progress
 
 ## Goal

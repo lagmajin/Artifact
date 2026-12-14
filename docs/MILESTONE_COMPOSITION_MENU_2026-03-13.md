@@ -1,5 +1,7 @@
 # Composition Menu Milestone
 
+**最終更新:** 2026-03-16
+
 Composition Menu / コンポジションメニューの機能強化と UX 改善のための実装メモ。
 
 ## M-CM-1 Basic Composition Operations

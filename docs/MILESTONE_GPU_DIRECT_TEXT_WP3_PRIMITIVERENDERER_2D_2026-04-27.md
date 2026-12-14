@@ -1,5 +1,7 @@
 # GPU Direct Text Draw WP-3: PrimitiveRenderer2D GlyphAtlas Integration (2026-04-27)
 
+**最終更新:** 2026-07-29
+
 ## Overview
 
 Work Package 3 integrates GPU-accelerated glyph rendering into the `PrimitiveRenderer2D` class. This is the first concrete GPU text rendering layer in the direct text draw system.

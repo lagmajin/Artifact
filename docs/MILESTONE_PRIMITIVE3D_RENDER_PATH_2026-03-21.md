@@ -1,5 +1,7 @@
 # Primitive 3D Render Path Milestone
 
+**最終更新:** 2026-08-30
+
 **進捗状態:** P3D-1〜4 は実装済み、P3D-5 は backend 側の基盤実装済みで parity の runtime 検証待ち。3D primitive 形状は Plane/Box/Sphere/Cylinder/Cone + Torus/Capsule/Pyramid (2026-08-29 追加)。
 
 ### 実装状況（2026-07-25 確認）

@@ -1,5 +1,7 @@
 # Milestone: Clone Layer Consolidation (2026-03-30)
 
+**最終更新:** 2026-06-24
+
 **Status:** Planned
 **Goal:** Move clone-system features into a new `Clone Layer`, and remove the legacy `LayerTransform` rack from the normal Inspector flow.
 

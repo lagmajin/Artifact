@@ -1,5 +1,7 @@
 # Milestone: OIIO Image Pipeline Migration (2026-03-30)
 
+**最終更新:** 2026-04-05
+
 **Status:** Planned
 **Goal:** Introduce an `OIIO`-based image pipeline alongside the existing `QImage` path, then gradually move load/metadata/processing/export responsibilities to the new path. The legacy `QImage` route stays alive until coverage is complete. Color management is the final phase, not the starting point.
 

@@ -1,5 +1,7 @@
 # Artifact v0.9 Operations and Diagnostics (2026-03-11)
 
+**最終更新:** 2026-03-11
+
 v0.9 は「RC品質」から「実運用で保守できる品質」へ進める段階。
 
 ## Goal

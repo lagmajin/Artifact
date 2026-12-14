@@ -1,5 +1,7 @@
 # Artifact v1.2 Toolchain and Module Hardening (2026-03-11)
 
+**最終更新:** 2026-03-11
+
 v1.2 は、C++23 / `import std` / C++ Modules の実運用安定化を目的としたフェーズ。
 
 ## Goal

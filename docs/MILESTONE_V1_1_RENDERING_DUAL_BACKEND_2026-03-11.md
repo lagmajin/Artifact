@@ -1,5 +1,7 @@
 # Artifact v1.1 Rendering Dual Backend (2026-03-11)
 
+**最終更新:** 2026-03-11
+
 v1.1 は、DX12 依存のデバッグ難易度を下げるために
 `DiligentEngine` と `Software/OpenCV` の二重バックエンドを実運用可能にする段階。
 

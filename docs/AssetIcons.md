@@ -1,5 +1,7 @@
 ﻿# Asset Icons List
 
+**最終更新:** 2026-07-13
+
 このドキュメントは、AssetBrowserやAssetDirectoryModel等で使用するアイコンの種類と対応するファイル名を列挙するためのものです。
 
 ## 格納場所

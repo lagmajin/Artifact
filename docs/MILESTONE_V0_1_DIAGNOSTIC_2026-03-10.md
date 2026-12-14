@@ -1,5 +1,7 @@
 # v0.1 Diagnostic (2026-03-10)
 
+**最終更新:** 2026-03-10
+
 対象: `docs/MILESTONE_V0_1_USABLE_APP.md` の 1〜7
 
 ## Summary

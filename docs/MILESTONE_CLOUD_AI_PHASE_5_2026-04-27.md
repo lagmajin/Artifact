@@ -1,5 +1,7 @@
 # Cloud AI Phase 5: Group Layers API (2026-04-27)
 
+**最終更新:** 2026-04-27
+
 ## Summary
 
 Cloud AI Phase 5 implements layer grouping functionality for AI-driven composition manipulation. The API allows external tools to create group layers, move layers into groups, and ungroup layers back to the main composition.

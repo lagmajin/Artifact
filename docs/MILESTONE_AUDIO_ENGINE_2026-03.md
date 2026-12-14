@@ -1,5 +1,7 @@
 # Audio Engine Implementation Milestone
 
+**最終更新:** 2026-07-25
+
 **Status:** M-AUDIO-1〜3 partial/implemented, M-AUDIO-4 and runtime verification pending
 
 Date: 2026-03-22

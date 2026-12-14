@@ -1,5 +1,7 @@
 # BUG: Property Widget – Selection Clears on Slider Commit / Keyframe Button Blue Fill
 
+**最終更新:** 2026-04-20
+
 **Date:** 2026-04-20  
 **Status:** Fixed (commit 80842dc on Artifact main)  
 **Files Changed:**

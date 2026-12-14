@@ -1,5 +1,7 @@
 # Mesh Instancing Phase 2: CloneData to InstanceData Conversion (2026-04-27)
 
+**最終更新:** 2026-04-27
+
 ## Status: ✅ Implementation Complete
 
 Phase 2 adds GPU-ready instance data conversion to the mesh instancing pipeline.

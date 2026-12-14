@@ -1,5 +1,7 @@
 ﻿# Project Tree Floating Resize Investigation (2026-03-14)
 
+**最終更新:** 2026-03-16
+
 ## Reported symptom
 - `ArtifactProjectView` (Project Tree) becomes unstable or visually broken when the dock is in floating mode and repeatedly resized.
 

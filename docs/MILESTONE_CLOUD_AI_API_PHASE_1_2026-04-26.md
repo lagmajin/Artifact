@@ -1,5 +1,7 @@
 # Milestone: Cloud AI Widget API Expansion - Phase 1 (2026-04-26)
 
+**最終更新:** 2026-04-26
+
 **Status**: Implemented & Documented ✅  
 **Goal**: Enable Cloud AI agent to read/write composition and layer notes.
 

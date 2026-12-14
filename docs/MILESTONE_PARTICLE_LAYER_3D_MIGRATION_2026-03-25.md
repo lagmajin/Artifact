@@ -1,5 +1,7 @@
 # ParticleLayer 3D Migration Milestone (2026-03-25)
 
+**最終更新:** 2026-03-25
+
 `ParticleLayer` は現状すでに「画像としては描画できる」が、実体は
 `ParticleSystem -> software frame (QImage) -> layer sprite draw`
 の 2D 合成経路に寄っている。

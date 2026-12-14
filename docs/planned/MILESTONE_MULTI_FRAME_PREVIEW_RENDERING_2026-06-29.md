@@ -1,5 +1,7 @@
 # Milestone: Multi-Frame Preview Rendering
 
+**最終更新:** 2026-07-25
+
 **Date:** 2026-06-29  
 **Status:** Phase 0 audit complete, Phase 1 implemented; Phase 2+ planned
 **Primary goal:** 同一 Diligent device / immediate context のままフレーム別 render target を持ち、RAM Preview の複数フレームをパイプライン処理できるようにする

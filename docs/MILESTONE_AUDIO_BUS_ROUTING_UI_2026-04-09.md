@@ -1,5 +1,7 @@
 # Audio Bus Routing UI Milestone
 
+**最終更新:** 2026-08-16
+
 **Status:** AUR-1〜2 partial implementation, AUR-3〜4 persistence/runtime acceptance pending
 
 Date: 2026-04-09

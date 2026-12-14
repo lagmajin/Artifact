@@ -1,5 +1,7 @@
 # Timeline Transform Keyframe Editing Milestone
 
+**最終更新:** 2026-04-27
+
 日付: 2026-04-12
 
 ## Goal

@@ -1,5 +1,7 @@
 # FFmpeg Bridge Runtime Resolution (2026-03-25)
 
+**最終更新:** 2026-03-25
+
 レンダーキューの `PipeFFmpegExeBackend` は `ffmpeg.exe` を直接起動するが、
 実行環境によっては `PATH` に載っておらず、bridge mode だけ失敗する。
 

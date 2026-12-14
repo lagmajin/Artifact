@@ -1,5 +1,7 @@
 # Weekly Progress Summary - 2026-05-10
 
+**最終更新:** 2026-05-10
+
 ## 1. This Week's Progress
 
 - Timeline scrubbar cache visuals now update during playback, so the RAM preview band follows frame changes live.

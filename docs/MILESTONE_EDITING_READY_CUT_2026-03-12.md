@@ -1,5 +1,7 @@
 # Editing Ready Cut Milestone (M-RC-1)
 
+**最終更新:** 2026-03-12
+
 ## Goal
 
 Create a stable "editing-ready" baseline where a user can:

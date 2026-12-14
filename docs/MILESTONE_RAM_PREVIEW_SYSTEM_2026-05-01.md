@@ -1,5 +1,7 @@
 # RAM Preview System
 
+**最終更新:** 2026-05-16
+
 ## Goal
 
 After Effects のように、再生前にフレームを確保し、確保済み範囲は安定再生できる RAM preview を Artifact の playback / cache / timeline に正式導入する。

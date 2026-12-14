@@ -1,5 +1,7 @@
 # MILESTONE_V1_4_CREATION_FLOW_AND_MODULE_ROLLOUT_2026-03-11
 
+**最終更新:** 2026-03-11
+
 ## Goal
 プロジェクト未作成時でも編集開始できる導線を確立し、`import std;` 置換を段階的に進めてモジュール移行の安全性を高める。
 

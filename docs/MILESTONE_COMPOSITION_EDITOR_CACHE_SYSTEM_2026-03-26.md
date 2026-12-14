@@ -1,5 +1,7 @@
 # Composition Editor Cache System (2026-03-26)
 
+**最終更新:** 2026-04-05
+
 `ArtifactCompositionEditor` は、単純な `Image` + `Solid` 構成でも重くなりやすい。
 主因は `CompositionRenderController` が同一フレームでも再合成しやすく、
 さらに `mask` / `Rasterizer effect` 付きレイヤーで CPU 側の `QImage` 加工を

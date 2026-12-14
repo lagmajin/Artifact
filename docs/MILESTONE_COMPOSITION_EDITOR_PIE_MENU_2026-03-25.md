@@ -1,5 +1,7 @@
 # Composition Editor Pie Menu (2026-03-25)
 
+**最終更新:** 2026-04-05
+
 `ArtifactCompositionEditor` で、ツール切替や viewport 操作補助を素早く呼べる
 `pie menu` を導入するためのマイルストーン。
 
