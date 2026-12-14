@@ -17,6 +17,7 @@ module;
 #include <QGuiApplication>
 #include <QVector3D>
 #include <array>
+#include <functional>
 
 module Artifact.Widgets.TransformGizmo;
 

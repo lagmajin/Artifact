@@ -1,6 +1,5 @@
 module;
 #include "../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"
-#include <vector>
 #include <QAction>
 #include <QFont>
 #include <QFontMetrics>

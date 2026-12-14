@@ -9,7 +9,6 @@ module;
 #include <string>
 #include <typeindex>
 #include <utility>
-#include <vector>
 #include <QDebug>
 #include <QImage>
 #include <QPointF>

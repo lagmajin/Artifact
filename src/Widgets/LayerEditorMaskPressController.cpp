@@ -4,7 +4,6 @@ module;
 #include <QRectF>
 #include <QTransform>
 
-#include <vector>
 
 module Artifact.Widgets.LayerEditor.MaskPressController;
 

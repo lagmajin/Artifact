@@ -2,7 +2,6 @@ module;
 
 #include <QPointF>
 
-#include <vector>
 
 module Artifact.Widgets.LayerEditor.ShapeDeleteController;
 

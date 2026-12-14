@@ -4,6 +4,7 @@ module;
 #include <cmath>
 #include <memory>
 #include <vector>
+#include <functional>
 #include <QVector>
 
 module Artifact.Service.FootageInterpret;

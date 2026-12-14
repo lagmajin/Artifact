@@ -9,7 +9,6 @@ module;
 #include <QUrl>
 #include <utility>
 #include <variant>
-#include <vector>
 #include "../../include/Define/DllExportMacro.hpp"
 
 module Artifact.Layer.NLETransitionBridge;

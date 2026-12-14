@@ -49,6 +49,7 @@ module;
 #include <optional>
 #include <vector>
 #include <memory>
+#include <functional>
 
 module Artifact.Composition.Abstract;
 

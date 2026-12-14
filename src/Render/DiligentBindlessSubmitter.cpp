@@ -4,7 +4,6 @@ module;
 #include <type_traits>
 #include <utility>
 #include <variant>
-#include <vector>
 #include <QString>
 #include <Common/interface/BasicMath.hpp>
 #include <Buffer.h>

@@ -36,7 +36,6 @@ module;
 #include <unordered_set>
 #include <utility>
 #include <variant>
-#include <vector>
 
 module Artifact.Composition.PlaybackController;
 

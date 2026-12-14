@@ -7,6 +7,7 @@ module;
 #include <QFileDialog>
 #include <wobjectimpl.h>
 #include <wobjectdefs.h>
+#include <functional>
 #include <QFileInfo>
 #include <QDateTime>
 #include <QHash>

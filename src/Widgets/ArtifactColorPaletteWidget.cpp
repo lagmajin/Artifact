@@ -15,7 +15,6 @@ module;
 // Q_MOC_RUN skip workaround
 #ifndef Q_MOC_RUN
 #include <iostream>
-#include <vector>
 #include <string>
 #include <map>
 #include <unordered_map>

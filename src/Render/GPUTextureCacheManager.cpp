@@ -6,7 +6,6 @@ module;
 #include <cstring>
 #include <limits>
 #include <variant>
-#include <vector>
 #include <utility>
 #include <QByteArray>
 #include <QHash>

@@ -4,7 +4,6 @@
 #include <wobjectimpl.h>
 #include "../../include/Application/ArtifactCurrentLayerAccess.hpp"
 #include <iostream>
-#include <vector>
 #include <string>
 #include <map>
 #include <unordered_map>

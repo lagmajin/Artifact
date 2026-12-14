@@ -41,7 +41,6 @@ module;
 #include <QJsonObject>
 #include <wobjectimpl.h>
 #include <memory>
-#include <vector>
 
 module Artifact.Widgets.CompositionAudioMixer;
 

@@ -3,7 +3,6 @@ module;
 #include <string>
 #include <unordered_map>
 #include <algorithm>
-#include <vector>
 #include <QString>
 
 module Artifact.Engine.DAG.CompositionGraphBuilder;

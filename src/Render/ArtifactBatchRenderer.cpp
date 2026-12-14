@@ -11,7 +11,6 @@ module;
 #include <QDateTime>
 #include <QRegularExpression>
 #include <memory>
-#include <vector>
 
 module Artifact.Render.Batch;
 
