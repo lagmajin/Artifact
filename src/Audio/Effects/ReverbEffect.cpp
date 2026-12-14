@@ -3,7 +3,6 @@ module;
 #include <limits>
 #include <vector>
 #include <algorithm>
-#include <string>
 #include <memory>
 #include <cstdint>
 #include <QVector>

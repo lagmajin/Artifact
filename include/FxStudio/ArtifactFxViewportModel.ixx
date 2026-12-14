@@ -1,7 +1,6 @@
 module;
 
 #include <cstdint>
-#include <string>
 #include <vector>
 
 export module Artifact.FxStudio.ViewportModel;

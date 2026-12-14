@@ -6,7 +6,6 @@ module;
 #include <QTreeWidgetItem>
 #include <QLabel>
 #include <wobjectimpl.h>
-#include <string>
 #include <unordered_map>
 
 module Artifact.Widgets.ContextShortcutHelperWidget;

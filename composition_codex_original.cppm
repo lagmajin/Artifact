@@ -69,6 +69,7 @@ module;
 #define NOMINMAX
 #include <windows.h>
 #include <windowsx.h>
+#include <string>
 #endif
 
 module Artifact.Widgets.CompositionEditor;

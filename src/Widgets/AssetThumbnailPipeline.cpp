@@ -31,7 +31,6 @@ module;
 #include <algorithm>
 #include <cmath>
 #include <exception>
-#include <string>
 #include <vector>
 
 module Artifact.Widgets.AssetThumbnailPipeline;

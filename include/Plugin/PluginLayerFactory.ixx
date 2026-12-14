@@ -1,7 +1,6 @@
 module;
 
 #include <memory>
-#include <string>
 #include <vector>
 #include "Plugin/ArtifactPluginABI.h"
 

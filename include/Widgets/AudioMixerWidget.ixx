@@ -1,7 +1,6 @@
 module;
 #include <utility>
 #include <memory>
-#include <string>
 #include <functional>
 
 #include <wobjectdefs.h>
