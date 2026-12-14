@@ -1,4 +1,5 @@
 module;
+#include <functional>
 #include <utility>
 
 #include <QColor>
@@ -14,6 +15,8 @@ module;
 #include <QDropEvent>
 #include <QFocusEvent>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QMenu>
 #include <QWheelEvent>
 #include <QSet>
@@ -30,6 +33,7 @@ import Artifact.Composition.Abstract;
 import Artifact.Layers.Selection.Manager;
 import Geometry.Interpolate;
 import Property.Abstract;
+import Time.Rational;
 
 W_REGISTER_ARGTYPE(ArtifactCore::LayerID)
 
@@ -79,6 +83,15 @@ export namespace Artifact
   };
 
   struct CompositionMarkerVisual {
+   double frame = 0.0;
+   QString comment;
+   QColor color = QColor(198, 163, 75);
+   bool chapter = false;
+  };
+
+  struct LayerMarkerVisual {
+   LayerID layerId;
+   int trackIndex = -1;
    double frame = 0.0;
    QString comment;
    QColor color = QColor(198, 163, 75);
@@ -147,6 +160,7 @@ export namespace Artifact
  protected:
  void paintEvent(QPaintEvent* event) override;
  void mousePressEvent(QMouseEvent* event) override;
+ void mouseDoubleClickEvent(QMouseEvent* event) override;
  void mouseMoveEvent(QMouseEvent* event) override;
  void mouseReleaseEvent(QMouseEvent* event) override;
  void keyPressEvent(QKeyEvent* event) override;
@@ -199,6 +213,8 @@ export namespace Artifact
   void setClips(const QVector<TrackClipVisual>& clips);
   void setKeyframeMarkers(const QVector<KeyframeMarkerVisual>& markers);
   void setCompositionMarkers(const QVector<CompositionMarkerVisual>& markers);
+  void setLayerMarkers(const QVector<LayerMarkerVisual>& markers);
+  const QVector<LayerMarkerVisual>& layerMarkersView() const;
   QVector<KeyframeMarkerVisual> keyframeMarkers() const;
   const QVector<KeyframeMarkerVisual>& keyframeMarkersView() const;
   const QVector<CompositionMarkerVisual>& compositionMarkersView() const;
@@ -219,6 +235,15 @@ export namespace Artifact
                            Qt::KeyboardModifiers modifiers);
   void touchTimelineVisuals();
   QVector<KeyframeMarkerVisual> selectedKeyframeMarkers() const;
+  static QJsonArray serializeSelectedKeyframeMarkers(
+      const ArtifactCompositionPtr &composition,
+      const QVector<KeyframeMarkerVisual> &markers);
+  static ArtifactCore::RationalTime pasteRecordSourceTime(
+      const QJsonObject &record, qint64 fallbackScale);
+  bool nudgeSelectedKeyframes(int frameDelta);
+  static int applyEasyEase(const ArtifactCompositionPtr &composition,
+                           const QVector<KeyframeMarkerVisual> &markers,
+                           ArtifactCore::InterpolationType type);
   KeyframeMarkerVisual hoveredKeyframeMarker() const;
   void selectAllKeyframeMarkers();
   bool reverseSelectedKeyframeMarkers();
@@ -229,6 +254,7 @@ export namespace Artifact
   void selectNeighborKeyframeMarkers();
   void clearKeyframeSelection();
   void setSelectedKeyframeKeys(const QSet<QString>& selectedKeys);
+  void setGraphEditorToggleCallback(std::function<void()> callback);
   bool setSelectedKeyframeAnchor(ArtifactCore::KeyFrame::Anchor anchor);
   bool setSelectedKeyframeColorLabel(ArtifactCore::KeyFrame::ColorLabel label);
   bool editSoftKeyframes(const QVector<KeyframeMarkerVisual>& targets,

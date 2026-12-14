@@ -2,10 +2,13 @@
 
 #include <wobjectdefs.h>
 #include <QMenu>
+#include <QString>
 export module Menu.Animation;
 
 
 export namespace Artifact {
+
+  bool bakeRigidBody2DRange(const QString& compositionId, int firstFrame, int lastFrame);
 
   class ArtifactAnimationMenu : public QMenu {
    W_OBJECT(ArtifactAnimationMenu)

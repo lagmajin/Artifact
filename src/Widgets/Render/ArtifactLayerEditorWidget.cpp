@@ -29,16 +29,10 @@ module;
 module Artifact.Widgets.LayerEditorWidget;
 import Math.Vec;
 import Frame.Position;
-import Graphics.Shader.Set;
-import Graphics.Shader.Compile.Task;
-import Graphics.Shader.Compute.HLSL.Blend;
-import Layer.Blend;
 import Artifact.Application.Manager;
-import Artifact.Layers.Selection.Manager;
 import Artifact.Service.Application;
 import Artifact.Service.Project;
 import Artifact.Service.Playback;
-import Artifact.Service.ActiveContext;
 import Artifact.Mask.LayerMask;
 import Artifact.Mask.Path;
 import UI.ShortcutBindings;
@@ -94,15 +88,11 @@ import Artifact.Widgets.LayerEditor.ViewKeyInputController;
 import Artifact.Widgets.LayerEditor.ViewPressController;
 import Artifact.Widgets.LayerEditor.ViewWheelController;
 import Artifact.Widgets.LayerEditor.ViewHistory;
-import Artifact.Effect.Abstract;
-import Property.Abstract;
 
 import Artifact.Render.IRenderer;
 import Artifact.Render.CompositionRenderer;
-import Artifact.Preview.Pipeline;
 import Artifact.Widgets.TransformGizmo;
 import Artifact.Core.SmartGuidesManager;
-import Color.Float;
 import Memory.SharedPtr;
 
 namespace Artifact {
@@ -1459,12 +1449,12 @@ void ArtifactLayerEditorWidget::Impl::cancelModalTransform()
   // treat every Ctrl combination as "not mine" rather than unhandled.
   {
    const auto& bindings = ArtifactCore::ShortcutBindings::instance();
-   if (bindings.matches(event, ArtifactCore::ShortcutId::LayerEditorUndoView)) {
+   if (bindings.matchesInContext(event, ArtifactCore::ShortcutId::LayerEditorUndoView, QStringLiteral("Panel.LayerEditor"))) {
     undoView();
     event->accept();
     return;
    }
-   if (bindings.matches(event, ArtifactCore::ShortcutId::LayerEditorRedoView)) {
+   if (bindings.matchesInContext(event, ArtifactCore::ShortcutId::LayerEditorRedoView, QStringLiteral("Panel.LayerEditor"))) {
     redoView();
     event->accept();
     return;

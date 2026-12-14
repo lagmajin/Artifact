@@ -1,5 +1,7 @@
 module;
 #include <random>
+#include <functional>
+#include <iterator>
 #include <QContextMenuEvent>
 #include <QAction>
 #include <QApplication>
@@ -21,6 +23,10 @@ module;
 #include <QInputDialog>
 #include <QLineF>
 #include <QLineEdit>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QMimeData>
 #include <QMessageBox>
 #include <cmath>
@@ -82,6 +88,7 @@ import Artifact.Timeline.KeyframeModel;
 import Artifact.Timeline.KeyBinding;
 import Artifact.Service.Project;
 import Artifact.Service.Playback;
+import Artifact.Composition.InOutPoints;
 import Artifact.Service.ActiveContext;
 import Event.Bus;
 import Artifact.Event.Layer.Change.Types;
@@ -93,6 +100,7 @@ import Math.Interpolate;
 import Translation.Manager;
 import File.TypeDetector;
 import Frame.Position;
+import Frame.Range;
 import Property.Abstract;
 import Undo.UndoManager;
 import Artifact.Timeline.KeyframeUndoCommand;
@@ -4805,9 +4813,11 @@ public:
   QVector<TrackClipVisual> clips_;
   QVector<QVector<int>> clipIndicesByTrack_;
   QVector<CompositionMarkerVisual> compositionMarkers_;
+  QVector<LayerMarkerVisual> layerMarkers_;
   QVector<TimelineRowDescriptor> trackRows_;
   // GPU snapshot cache key: bumped on every visual-data mutation below.
   quint64 visualRevision_ = 0;
+  std::function<void()> graphEditorToggleCallback_;
 
   // ドラッグ / ホバー状態
   DragMode dragMode_ = DragMode::None;
@@ -4907,6 +4917,13 @@ public:
   // Scrub preview tool state
   ToolType activeTool_ = ToolType::Selection;
   bool scrubDragging_ = false;
+  bool draggingCompositionMarker_ = false;
+  int dragCompositionMarkerIndex_ = -1;
+  int64_t dragCompositionMarkerOrigFrame_ = 0;
+  bool draggingLayerMarker_ = false;
+  int dragLayerMarkerIndex_ = -1;
+  int64_t dragLayerMarkerOrigFrame_ = 0;
+  LayerID dragLayerMarkerLayerId_;
   double scrubLastFrame_ = 0.0;
   ArtifactCore::EventBus eventBus_ = ArtifactCore::globalEventBus();
   std::vector<ArtifactCore::EventBus::Subscription> eventBusSubscriptions_;
@@ -5156,6 +5173,11 @@ void ArtifactTimelineTrackPainterView::setDurationFrames(const double frames) {
 
 double ArtifactTimelineTrackPainterView::durationFrames() const {
   return impl_->durationFrames_;
+}
+
+void ArtifactTimelineTrackPainterView::setGraphEditorToggleCallback(
+    std::function<void()> callback) {
+  impl_->graphEditorToggleCallback_ = callback;
 }
 
 void ArtifactTimelineTrackPainterView::setCurrentFrame(const double frame) {
@@ -5452,6 +5474,18 @@ ArtifactTimelineTrackPainterView::keyframeMarkersView() const {
 const QVector<ArtifactTimelineTrackPainterView::CompositionMarkerVisual>&
 ArtifactTimelineTrackPainterView::compositionMarkersView() const {
   return impl_->compositionMarkers_;
+}
+
+void ArtifactTimelineTrackPainterView::setLayerMarkers(
+    const QVector<LayerMarkerVisual>& markers) {
+  impl_->layerMarkers_ = markers;
+  touchTimelineVisuals();
+  update();
+}
+
+const QVector<ArtifactTimelineTrackPainterView::LayerMarkerVisual>&
+ArtifactTimelineTrackPainterView::layerMarkersView() const {
+  return impl_->layerMarkers_;
 }
 
 quint64 ArtifactTimelineTrackPainterView::timelineVisualRevision() const {
@@ -7094,6 +7128,42 @@ void ArtifactTimelineTrackPainterView::paintEvent(QPaintEvent *event) {
     }
   }
 
+  // Layer markers: small diamonds on their layer rows.
+  for (const auto& marker : impl_->layerMarkers_) {
+    if (marker.trackIndex < 0 ||
+        marker.trackIndex >= impl_->trackTops_.size()) {
+      continue;
+    }
+    const double x = marker.frame * ppf - xOffset;
+    if (x < dirtyRect.left() - 8.0 || x > dirtyRect.right() + 8.0) {
+      continue;
+    }
+    const int rowTop = impl_->trackTops_[marker.trackIndex] -
+                       static_cast<int>(std::round(yOffset));
+    const int rowH =
+        (marker.trackIndex >= 0 &&
+         marker.trackIndex < impl_->trackHeights_.size())
+            ? impl_->trackHeights_[marker.trackIndex]
+            : kDefaultTrackHeight;
+    if (rowTop + rowH < dirtyRect.top() || rowTop > dirtyRect.bottom()) {
+      continue;
+    }
+    QColor color = marker.color.isValid() ? marker.color : theme.accent;
+    color.setAlpha(230);
+    const double cy = rowTop + 6.0;
+    const QPolygonF diamond = marker.chapter
+        ? QPolygonF{QPointF(x, cy - 5.0), QPointF(x - 4.0, cy),
+                    QPointF(x, cy + 5.0), QPointF(x + 4.0, cy)}
+        : QPolygonF{QPointF(x, cy - 4.0), QPointF(x - 4.0, cy),
+                    QPointF(x, cy + 4.0), QPointF(x + 4.0, cy)};
+    p.setBrush(color);
+    p.setPen(Qt::NoPen);
+    p.drawPolygon(diamond);
+    p.setPen(QPen(color, 1.0));
+    p.drawLine(QPointF(x, cy + 5.0),
+               QPointF(x, std::min(static_cast<double>(rowTop + rowH), cy + 12.0)));
+  }
+
   // Clips.
   p.setRenderHint(QPainter::Antialiasing, true);
   const QFontMetrics metrics = p.fontMetrics();
@@ -8224,6 +8294,57 @@ void ArtifactTimelineTrackPainterView::mousePressEvent(QMouseEvent *event) {
       return;
     }
 
+    // Composition marker drag: grabbing a marker at the top ruler moves it.
+    if (mouseY <= 16.0 && impl_->pixelsPerFrame_ > 0.0) {
+      for (int ci = 0; ci < impl_->compositionMarkers_.size(); ++ci) {
+        const double markerX =
+            impl_->compositionMarkers_[ci].frame * impl_->pixelsPerFrame_ -
+            impl_->horizontalOffset_;
+        if (std::abs(mouseX - markerX) <= 6.0) {
+          impl_->draggingCompositionMarker_ = true;
+          impl_->dragCompositionMarkerIndex_ = ci;
+          impl_->dragCompositionMarkerOrigFrame_ = static_cast<int64_t>(
+              std::llround(impl_->compositionMarkers_[ci].frame));
+          setCursor(Qt::SizeAllCursor);
+          event->accept();
+          return;
+        }
+      }
+    }
+
+    // Layer marker drag: grabbing a marker on a layer row moves it.
+    if (impl_->pixelsPerFrame_ > 0.0) {
+      for (int li = 0; li < impl_->layerMarkers_.size(); ++li) {
+        const auto& lm = impl_->layerMarkers_[li];
+        if (lm.trackIndex < 0 ||
+            lm.trackIndex >= impl_->trackTops_.size()) {
+          continue;
+        }
+        const int rowTop =
+            trackTopAt(impl_->trackTops_, impl_->trackHeights_,
+                       lm.trackIndex) -
+            static_cast<int>(std::round(impl_->verticalOffset_));
+        const int rowH =
+            (lm.trackIndex >= 0 &&
+             lm.trackIndex < impl_->trackHeights_.size())
+                ? impl_->trackHeights_[lm.trackIndex]
+                : kDefaultTrackHeight;
+        const double markerX = lm.frame * impl_->pixelsPerFrame_ -
+                               impl_->horizontalOffset_;
+        if (std::abs(mouseX - markerX) <= 6.0 && mouseY >= rowTop &&
+            mouseY <= rowTop + rowH) {
+          impl_->draggingLayerMarker_ = true;
+          impl_->dragLayerMarkerIndex_ = li;
+          impl_->dragLayerMarkerLayerId_ = lm.layerId;
+          impl_->dragLayerMarkerOrigFrame_ =
+              static_cast<int64_t>(std::llround(lm.frame));
+          setCursor(Qt::SizeAllCursor);
+          event->accept();
+          return;
+        }
+      }
+    }
+
     // Audio fade endpoints are editable directly on the existing fade ramp.
     // Resolve them before generic clip/keyframe hits so the ramp is a clear target.
     for (int clipIndex = 0; clipIndex < impl_->clips_.size(); ++clipIndex) {
@@ -8710,6 +8831,38 @@ void ArtifactTimelineTrackPainterView::mouseMoveEvent(QMouseEvent *event) {
       ArtifactCore::globalEventBus().publish<TimelineSeekRequestedEvent>(
           TimelineSeekRequestedEvent{evaluatedFrame});
     }
+    event->accept();
+    return;
+  }
+
+  if (impl_->draggingCompositionMarker_ &&
+      impl_->dragCompositionMarkerIndex_ >= 0 &&
+      impl_->dragCompositionMarkerIndex_ < impl_->compositionMarkers_.size() &&
+      (event->buttons() & Qt::LeftButton)) {
+    const double ppf = std::max(0.001, impl_->pixelsPerFrame_);
+    const double frame = (mouseX + impl_->horizontalOffset_) / ppf;
+    const double clamped = std::clamp(
+        frame, 0.0, std::max(0.0, impl_->durationFrames_ - 1.0));
+    impl_->compositionMarkers_[impl_->dragCompositionMarkerIndex_].frame =
+        std::round(clamped);
+    touchTimelineVisuals();
+    update();
+    event->accept();
+    return;
+  }
+
+  if (impl_->draggingLayerMarker_ &&
+      impl_->dragLayerMarkerIndex_ >= 0 &&
+      impl_->dragLayerMarkerIndex_ < impl_->layerMarkers_.size() &&
+      (event->buttons() & Qt::LeftButton)) {
+    const double ppf = std::max(0.001, impl_->pixelsPerFrame_);
+    const double frame = (mouseX + impl_->horizontalOffset_) / ppf;
+    const double clamped = std::clamp(
+        frame, 0.0, std::max(0.0, impl_->durationFrames_ - 1.0));
+    impl_->layerMarkers_[impl_->dragLayerMarkerIndex_].frame =
+        std::round(clamped);
+    touchTimelineVisuals();
+    update();
     event->accept();
     return;
   }
@@ -9257,7 +9410,23 @@ void ArtifactTimelineTrackPainterView::mouseMoveEvent(QMouseEvent *event) {
         std::max(0.0, (mouseX + impl_->horizontalOffset_) / ppf)));
     if (hoverFrame != impl_->hoverReadoutFrame_) {
       impl_->hoverReadoutFrame_ = hoverFrame;
-      impl_->hoverReadoutText_ = QStringLiteral("F %1").arg(hoverFrame);
+      // Frame + timecode readout (fractional rates are rounded for display).
+      double fps = 30.0;
+      if (auto *svc = ArtifactProjectService::instance()) {
+        if (auto comp = svc->currentComposition().lock()) {
+          fps = safeTimelineFrameRate(comp);
+        }
+      }
+      const qint64 framesPerSecond = std::max<qint64>(1, std::llround(fps));
+      const qint64 withinSecond = hoverFrame % framesPerSecond;
+      const qint64 totalSeconds = hoverFrame / framesPerSecond;
+      impl_->hoverReadoutText_ =
+          QStringLiteral("F %1  %2:%3:%4:%5")
+              .arg(hoverFrame)
+              .arg(totalSeconds / 3600, 2, 10, QLatin1Char('0'))
+              .arg((totalSeconds / 60) % 60, 2, 10, QLatin1Char('0'))
+              .arg(totalSeconds % 60, 2, 10, QLatin1Char('0'))
+              .arg(withinSecond, 2, 10, QLatin1Char('0'));
     }
   }
 
@@ -9411,6 +9580,229 @@ void ArtifactTimelineTrackPainterView::mouseMoveEvent(QMouseEvent *event) {
   QWidget::mouseMoveEvent(event);
 }
 
+void ArtifactTimelineTrackPainterView::mouseDoubleClickEvent(QMouseEvent *event) {
+  if (!event || event->button() != Qt::LeftButton || !impl_) {
+    QWidget::mouseDoubleClickEvent(event);
+    return;
+  }
+  const double mouseX = event->position().x();
+  const double mouseY = event->position().y();
+  // Composition markers sit at the top ruler; double-click edits
+  // comment / web link / tags / color in a single dialog.
+  for (const auto &marker : impl_->compositionMarkers_) {
+    const double x =
+        marker.frame * impl_->pixelsPerFrame_ - impl_->horizontalOffset_;
+    if (std::abs(mouseX - x) <= 6.0 && mouseY <= 16.0) {
+      auto *service = ArtifactPlaybackService::instance();
+      const FramePosition framePos(
+          static_cast<int64_t>(std::llround(marker.frame)));
+      ArtifactMarker *modelMarker = nullptr;
+      if (service && service->inOutPoints()) {
+        modelMarker = service->inOutPoints()->getMarkerAt(framePos);
+      }
+      const QString curComment =
+          modelMarker ? modelMarker->comment() : marker.comment;
+      const QString curLink = modelMarker ? modelMarker->webLink() : QString();
+      const QStringList curTags = modelMarker ? modelMarker->tags() : QStringList();
+      struct MarkerColorChoice {
+        const char *name;
+        const char *hex;
+      };
+      static const MarkerColorChoice kMarkerColors[] = {
+          {"Red", "#D64550"}, {"Orange", "#E08A3C"}, {"Yellow", "#D8B13A"},
+          {"Green", "#5FA860"}, {"Blue", "#4A7FD4"}, {"Purple", "#8A5FBF"},
+          {"None", ""}};
+      const QString curColorName =
+          (modelMarker && modelMarker->color().isValid())
+              ? modelMarker->color().name(QColor::HexRgb)
+              : QString();
+      QDialog markerDialog(this);
+      markerDialog.setWindowTitle(
+          tt("timeline.edit_marker_title", "Edit Marker"));
+      auto *form = new QFormLayout(&markerDialog);
+      auto *commentEdit = new QLineEdit(curComment, &markerDialog);
+      form->addRow(tt("timeline.marker_comment_prompt", "Comment:"),
+                   commentEdit);
+      auto *linkEdit = new QLineEdit(curLink, &markerDialog);
+      form->addRow(tt("timeline.marker_weblink_prompt", "Web Link:"),
+                   linkEdit);
+      auto *tagsEdit = new QLineEdit(
+          curTags.join(QStringLiteral(", ")), &markerDialog);
+      form->addRow(
+          tt("timeline.marker_tags_prompt", "Tags (comma separated):"),
+          tagsEdit);
+      auto *colorCombo = new QComboBox(&markerDialog);
+      int colorCurrent = static_cast<int>(std::size(kMarkerColors)) - 1;
+      for (int ci = 0; ci < static_cast<int>(std::size(kMarkerColors)); ++ci) {
+        colorCombo->addItem(QString::fromLatin1(kMarkerColors[ci].name));
+        if (!curColorName.isEmpty() &&
+            curColorName.compare(QString::fromLatin1(kMarkerColors[ci].hex),
+                                 Qt::CaseInsensitive) == 0) {
+          colorCurrent = ci;
+        }
+      }
+      colorCombo->setCurrentIndex(colorCurrent);
+      form->addRow(tt("timeline.marker_color_prompt", "Color:"), colorCombo);
+      auto *buttons = new QDialogButtonBox(
+          QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &markerDialog);
+      form->addRow(buttons);
+      connect(buttons, &QDialogButtonBox::accepted, &markerDialog,
+              &QDialog::accept);
+      connect(buttons, &QDialogButtonBox::rejected, &markerDialog,
+              &QDialog::reject);
+      if (markerDialog.exec() != QDialog::Accepted) {
+        event->accept();
+        return;
+      }
+      QString colorHex;
+      const int colorIndex = colorCombo->currentIndex();
+      if (colorIndex >= 0 &&
+          colorIndex < static_cast<int>(std::size(kMarkerColors))) {
+        colorHex = QString::fromLatin1(kMarkerColors[colorIndex].hex);
+      }
+      QStringList tags;
+      const QStringList parts =
+          tagsEdit->text().split(QLatin1Char(','));
+      for (const auto &part : parts) {
+        const QString tag = part.trimmed();
+        if (!tag.isEmpty()) {
+          tags.push_back(tag);
+        }
+      }
+      if (service) {
+        service->editMarkerAt(framePos, commentEdit->text(), linkEdit->text(),
+                              tags, colorHex);
+      }
+      event->accept();
+      return;
+    }
+  }
+  // Layer markers on layer rows; double-click edits the marker.
+  if (impl_->pixelsPerFrame_ > 0.0) {
+    for (const auto& marker : impl_->layerMarkers_) {
+      if (marker.trackIndex < 0 ||
+          marker.trackIndex >= impl_->trackTops_.size()) {
+        continue;
+      }
+      const int rowTop =
+          trackTopAt(impl_->trackTops_, impl_->trackHeights_,
+                     marker.trackIndex) -
+          static_cast<int>(std::round(impl_->verticalOffset_));
+      const int rowH =
+          (marker.trackIndex >= 0 &&
+           marker.trackIndex < impl_->trackHeights_.size())
+              ? impl_->trackHeights_[marker.trackIndex]
+              : kDefaultTrackHeight;
+      const double x = marker.frame * impl_->pixelsPerFrame_ -
+                       impl_->horizontalOffset_;
+      if (std::abs(mouseX - x) > 6.0 || mouseY < rowTop ||
+          mouseY > rowTop + rowH) {
+        continue;
+      }
+      auto* service = ArtifactPlaybackService::instance();
+      const FramePosition framePos(
+          static_cast<int64_t>(std::llround(marker.frame)));
+      ArtifactAbstractLayerPtr layer;
+      if (auto* svc = ArtifactProjectService::instance()) {
+        if (auto comp = svc->currentComposition().lock()) {
+          layer = comp->layerById(marker.layerId);
+        }
+      }
+      ArtifactMarker* modelMarker =
+          layer ? layer->getMarkerAt(framePos) : nullptr;
+      const QString curComment =
+          modelMarker ? modelMarker->comment() : marker.comment;
+      const QString curLink =
+          modelMarker ? modelMarker->webLink() : QString();
+      const QStringList curTags =
+          modelMarker ? modelMarker->tags() : QStringList();
+      struct MarkerColorChoice {
+        const char* name;
+        const char* hex;
+      };
+      static const MarkerColorChoice kMarkerColors[] = {
+          {"Red", "#D64550"}, {"Orange", "#E08A3C"}, {"Yellow", "#D8B13A"},
+          {"Green", "#5FA860"}, {"Blue", "#4A7FD4"}, {"Purple", "#8A5FBF"},
+          {"None", ""}};
+      const QString curColorName =
+          (modelMarker && modelMarker->color().isValid())
+              ? modelMarker->color().name(QColor::HexRgb)
+              : QString();
+      QDialog markerDialog(this);
+      markerDialog.setWindowTitle(
+          tt("timeline.edit_marker_title", "Edit Marker"));
+      auto* form = new QFormLayout(&markerDialog);
+      auto* commentEdit = new QLineEdit(curComment, &markerDialog);
+      form->addRow(tt("timeline.marker_comment_prompt", "Comment:"),
+                   commentEdit);
+      auto* linkEdit = new QLineEdit(curLink, &markerDialog);
+      form->addRow(tt("timeline.marker_weblink_prompt", "Web Link:"),
+                   linkEdit);
+      auto* tagsEdit = new QLineEdit(
+          curTags.join(QStringLiteral(", ")), &markerDialog);
+      form->addRow(
+          tt("timeline.marker_tags_prompt", "Tags (comma separated):"),
+          tagsEdit);
+      auto* colorCombo = new QComboBox(&markerDialog);
+      int colorCurrent = static_cast<int>(std::size(kMarkerColors)) - 1;
+      for (int ci = 0; ci < static_cast<int>(std::size(kMarkerColors)); ++ci) {
+        colorCombo->addItem(QString::fromLatin1(kMarkerColors[ci].name));
+        if (!curColorName.isEmpty() &&
+            curColorName.compare(QString::fromLatin1(kMarkerColors[ci].hex),
+                                 Qt::CaseInsensitive) == 0) {
+          colorCurrent = ci;
+        }
+      }
+      colorCombo->setCurrentIndex(colorCurrent);
+      form->addRow(tt("timeline.marker_color_prompt", "Color:"), colorCombo);
+      auto* buttons = new QDialogButtonBox(
+          QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &markerDialog);
+      form->addRow(buttons);
+      connect(buttons, &QDialogButtonBox::accepted, &markerDialog,
+              &QDialog::accept);
+      connect(buttons, &QDialogButtonBox::rejected, &markerDialog,
+              &QDialog::reject);
+      if (markerDialog.exec() == QDialog::Accepted) {
+        QString colorHex;
+        const int colorIndex = colorCombo->currentIndex();
+        if (colorIndex >= 0 &&
+            colorIndex < static_cast<int>(std::size(kMarkerColors))) {
+          colorHex = QString::fromLatin1(kMarkerColors[colorIndex].hex);
+        }
+        QStringList tags;
+        const QStringList parts =
+            tagsEdit->text().split(QLatin1Char(','));
+        for (const auto& part : parts) {
+          const QString tag = part.trimmed();
+          if (!tag.isEmpty()) {
+            tags.push_back(tag);
+          }
+        }
+        if (service) {
+          service->editLayerMarkerAt(marker.layerId, framePos,
+                                     commentEdit->text(), linkEdit->text(),
+                                     tags, colorHex);
+        }
+      }
+      event->accept();
+      return;
+    }
+  }
+  const auto markerHit = hitTestMarkers(impl_->keyframeMarkers_, impl_->trackHeights_,
+                                        impl_->trackTops_, mouseX, mouseY,
+                                        impl_->pixelsPerFrame_, impl_->horizontalOffset_,
+                                        impl_->verticalOffset_);
+  if (markerHit.markerIndex >= 0) {
+    setFocus(Qt::MouseFocusReason);
+    if (impl_->graphEditorToggleCallback_) {
+      impl_->graphEditorToggleCallback_();
+    }
+    event->accept();
+    return;
+  }
+  QWidget::mouseDoubleClickEvent(event);
+}
+
 void ArtifactTimelineTrackPainterView::mouseReleaseEvent(QMouseEvent *event) {
   // Any release may have committed visual data (drags, menus, toggles);
   // invalidate the GPU static cache once instead of auditing every path.
@@ -9419,6 +9811,51 @@ void ArtifactTimelineTrackPainterView::mouseReleaseEvent(QMouseEvent *event) {
   if (event->button() == Qt::MiddleButton && impl_->panning_) {
     handleNavigationPan(event->button(), event->position(), event->buttons(),
                         event->modifiers());
+    event->accept();
+    return;
+  }
+
+  if (event->button() == Qt::LeftButton &&
+      impl_->draggingLayerMarker_) {
+    const int markerIndex = impl_->dragLayerMarkerIndex_;
+    const int64_t origFrame = impl_->dragLayerMarkerOrigFrame_;
+    const LayerID layerId = impl_->dragLayerMarkerLayerId_;
+    impl_->draggingLayerMarker_ = false;
+    impl_->dragLayerMarkerIndex_ = -1;
+    setCursor(Qt::ArrowCursor);
+    if (markerIndex >= 0 &&
+        markerIndex < impl_->layerMarkers_.size()) {
+      const int64_t newFrame = static_cast<int64_t>(std::llround(
+          impl_->layerMarkers_[markerIndex].frame));
+      if (newFrame != origFrame) {
+        if (auto *service = ArtifactPlaybackService::instance()) {
+          service->moveLayerMarkerAt(layerId, FramePosition(origFrame),
+                                     FramePosition(newFrame));
+        }
+      }
+    }
+    event->accept();
+    return;
+  }
+
+  if (event->button() == Qt::LeftButton &&
+      impl_->draggingCompositionMarker_) {
+    const int markerIndex = impl_->dragCompositionMarkerIndex_;
+    const int64_t origFrame = impl_->dragCompositionMarkerOrigFrame_;
+    impl_->draggingCompositionMarker_ = false;
+    impl_->dragCompositionMarkerIndex_ = -1;
+    setCursor(Qt::ArrowCursor);
+    if (markerIndex >= 0 &&
+        markerIndex < impl_->compositionMarkers_.size()) {
+      const int64_t newFrame = static_cast<int64_t>(std::llround(
+          impl_->compositionMarkers_[markerIndex].frame));
+      if (newFrame != origFrame) {
+        if (auto *service = ArtifactPlaybackService::instance()) {
+          service->moveMarkerAt(FramePosition(origFrame),
+                                FramePosition(newFrame));
+        }
+      }
+    }
     event->accept();
     return;
   }
@@ -10154,6 +10591,11 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
      jumpToMarkerAct = menu.addAction(tt("timeline.jump_to_marker", "Jump to %1").arg(label));
      setActionIcon(jumpToMarkerAct, QStringLiteral("timeline_keyframe_select"));
    }
+  QAction *addLayerMarkerAct = nullptr;
+  if (composition && !targetLayerId.isNil()) {
+    addLayerMarkerAct =
+        menu.addAction(tt("timeline.add_layer_marker", "Add Layer Marker"));
+  }
   QAction *addKeyframeAct = nullptr;
   QAction *addSoftKeyframeAct = nullptr;
   QAction *removeKeyframeAct = nullptr;
@@ -10702,6 +11144,15 @@ void ArtifactTimelineTrackPainterView::contextMenuEvent(
     }
     if (chosen == deleteAreaPointsAct) {
       deleteSelectedKeyframeMarkers();
+    }
+    event->accept();
+    return;
+  }
+
+  if (chosen == addLayerMarkerAct) {
+    if (auto *service = ArtifactPlaybackService::instance()) {
+      service->addLayerMarkerAt(targetLayerId, FramePosition(contextFrame),
+                                QString());
     }
     event->accept();
     return;
@@ -12359,17 +12810,17 @@ void ArtifactTimelineTrackPainterView::keyPressEvent(QKeyEvent *event) {
     return true;
   };
 
-  if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineZoomIn)) {
+  if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineZoomIn, QStringLiteral("Workspace.Timeline"))) {
     if (zoomTimelineBy(1.12)) {
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineZoomOut)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineZoomOut, QStringLiteral("Workspace.Timeline"))) {
     if (zoomTimelineBy(1.0 / 1.12)) {
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineZoomReset)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineZoomReset, QStringLiteral("Workspace.Timeline"))) {
     const double oldPpf = std::max<double>(0.001, static_cast<double>(impl_->pixelsPerFrame_));
     if (std::abs(oldPpf - 2.0) > 0.0001) {
       const double anchorX = static_cast<double>(std::max(1, width())) * 0.5;
@@ -12411,7 +12862,7 @@ void ArtifactTimelineTrackPainterView::keyPressEvent(QKeyEvent *event) {
     }
   }
 
-  if (shortcuts.matches(event, ArtifactCore::ShortcutId::LayerDeleteSelected)) {
+  if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::LayerDeleteSelected, QStringLiteral("Workspace.Timeline"))) {
     const auto selection = ArtifactLayerSelectionManager::instance();
     const auto selectedLayers = selection ? selection->selectedLayers()
                                           : QSet<ArtifactAbstractLayerPtr>{};
@@ -12421,7 +12872,7 @@ void ArtifactTimelineTrackPainterView::keyPressEvent(QKeyEvent *event) {
     }
   }
 
-  if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineSplitLayerAtPlayhead)) {
+  if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineSplitLayerAtPlayhead, QStringLiteral("Workspace.Timeline"))) {
     if (auto *activeContext = ArtifactActiveContextService::instance()) {
       activeContext->splitLayerAtCurrentTime();
       event->accept();
@@ -12442,8 +12893,7 @@ void ArtifactTimelineTrackPainterView::keyPressEvent(QKeyEvent *event) {
       event->accept();
       return;
     }
-    if (shortcuts.matches(event,
-                          ArtifactCore::ShortcutId::TimelineRemoveKeyframeAtPlayhead) ||
+    if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineRemoveKeyframeAtPlayhead, QStringLiteral("Workspace.Timeline")) ||
         key == Qt::Key_Backspace) {
       if (deleteSelectedKeyframeMarkers()) {
         event->accept();

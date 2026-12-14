@@ -1,4 +1,5 @@
 module;
+#include "Render/MpmSurfaceVertex.hpp"
 #include <cstdio>
 #include <QElapsedTimer>
 #include <cmath>

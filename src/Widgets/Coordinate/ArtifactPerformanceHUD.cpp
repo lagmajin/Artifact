@@ -18,6 +18,7 @@ module;
 module Artifact.Widgets.PerformanceHUD;
 
 import Artifact.Widgets.CompositionRenderController;
+import Container.Debug;
 import Artifact.Composition.Abstract;
 
 namespace Artifact {

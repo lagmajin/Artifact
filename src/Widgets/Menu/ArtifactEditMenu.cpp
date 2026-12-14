@@ -27,6 +27,7 @@ module;
 module Artifact.Menu.Edit;
 
 import Event.Bus;
+import Utils.Id;
 import Artifact.Event.Layer.Selection.Types;
 import Artifact.Event.Project.State.Types;
 import Artifact.Event.Project.Composition.Types;
@@ -128,9 +129,10 @@ private:
 
   splitAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.edit.split_layer"), QStringLiteral("レイヤーを分割 (&S)")));
   splitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D));
+  splitAction->setAutoRepeat(false);
   splitAction->setIcon(QIcon(resolveIconPath("Studio/editmenu_split.svg")));
   splitAction->setToolTip(QStringLiteral("Split Layer"));
-  splitAction->setStatusTip(QStringLiteral("Split the selected layer at the current time"));
+  splitAction->setStatusTip(QStringLiteral("Split selected layers at the current time"));
 
   trimInAction = new QAction(TranslationManager::instance().tr(QStringLiteral("menu.edit.trim_in"), QStringLiteral("インポイントを現在の時間にトリム")));
   trimInAction->setIcon(QIcon(resolveIconPath("Studio/editmenu_trim_in.svg")));
@@ -666,11 +668,7 @@ void ArtifactEditMenu::Impl::handleCutAction()
   if (!svc) return;
   auto comp = svc->currentComposition().lock();
   if (!comp) return;
-  auto* sel = ArtifactLayerSelectionManager::instance();
-  if (!sel) return;
-  auto layer = sel->currentLayer();
-  if (!layer) return;
-  svc->splitLayerWithUndo(comp->id(), layer->id());
+  svc->splitSelectedLayersWithUndo(comp->id());
  }
  void ArtifactEditMenu::Impl::handleTrimIn() { 
   if (auto* ctx = getActiveContext()) {

@@ -9,6 +9,7 @@ module;
 export module Artifact.Menu.LayerTransformFieldUndoCommands;
 
 import Artifact.Composition.Abstract;
+import Container.Debug;
 import Undo.UndoManager;
 
 namespace Artifact {

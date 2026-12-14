@@ -46,7 +46,7 @@ import Utils.Id;
 
 namespace Artifact {
 
-Q_LOGGING_CATEGORY(compositionViewLog, "artifact.compositionview")
+Q_DECLARE_LOGGING_CATEGORY(compositionViewLog)
 
 cv::Mat compositionQImageToCvMat(const QImage& image,
                                 const bool cloneData = true) {

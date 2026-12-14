@@ -112,6 +112,12 @@ import Artifact.Service.Playback;
 import ArtifactCore.Control.External;
 import UI.ShortcutBindings;
 import Time.Rational;
+import Frame.Position;
+import Frame.Range;
+import ImageProcessing.ProceduralTexture;
+import Container.Debug;
+import Artifact.Project.Items;
+import Artifact.Composition.InitParams;
 
 namespace Artifact {
 using namespace ArtifactCore;
@@ -911,6 +917,7 @@ public:
     QAction* clearProxyAction = nullptr;
     QAction* generateSelectedProxyAction = nullptr;
     QAction* clearSelectedProxyAction = nullptr;
+    QAction* newMaskAction = nullptr;
     QAction* saveMaskPresetAction = nullptr;
     QAction* loadMaskPresetAction = nullptr;
     QAction* createMaskFromTextAction = nullptr;
@@ -1038,6 +1045,7 @@ public:
     void handleSaveMaskPreset();
     void handleLoadMaskPreset();
     void handleCreateMaskFromText();
+    void handleNewMask();
     void handleConvertShapeToMask();
     void handleLinkShapeToMask();
     void handleConvertMaskToShape();
@@ -1466,6 +1474,8 @@ ArtifactLayerMenu::Impl::Impl(ArtifactLayerMenu* menu) : menu_(menu)
     maskMenu->setIcon(QIcon(resolveIconPath("Studio/toolbar_tool_shape.svg")));
     maskMenu->setAccessibleName(QStringLiteral("Mask and Shape"));
     maskMenu->setAccessibleDescription(QStringLiteral("Convert between masks, shapes, and vector paths"));
+    newMaskAction = maskMenu->addAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.new_mask"), QStringLiteral("新規マスク")));
+    newMaskAction->setIcon(QIcon(resolveIconPath("Studio/toolbar_tool_shape.svg")));
     saveMaskPresetAction = maskMenu->addAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.save_mask_preset"), QStringLiteral("マスクをプリセットとして保存...")));
     saveMaskPresetAction->setIcon(QIcon(resolveIconPath("Studio/layermenu_save.svg")));
     loadMaskPresetAction = maskMenu->addAction(TranslationManager::instance().tr(QStringLiteral("menu.layer.mask_preset_apply_dots"), QStringLiteral("マスクプリセットを適用...")));
@@ -1826,6 +1836,7 @@ ArtifactLayerMenu::Impl::Impl(ArtifactLayerMenu* menu) : menu_(menu)
         if (action == revealProxyAction) { handleRevealProxy(); return; }
         if (action == clearProxyAction) { handleClearProxy(); return; }
         if (action == clearSelectedProxyAction) { handleClearSelectedProxies(); return; }
+        if (action == newMaskAction) { handleNewMask(); return; }
         if (action == saveMaskPresetAction) { handleSaveMaskPreset(); return; }
         if (action == loadMaskPresetAction) { handleLoadMaskPreset(); return; }
         if (action == createMaskFromTextAction) { handleCreateMaskFromText(); return; }
@@ -2585,6 +2596,7 @@ void ArtifactLayerMenu::Impl::refreshEnabledState()
     clearSelectedProxyAction->setEnabled(selectedVideoCount > 1 && selectedVideoProxyCount > 0);
     saveMaskPresetAction->setEnabled(hasMask);
     loadMaskPresetAction->setEnabled(hasLayer);
+    newMaskAction->setEnabled(hasLayer);
     convertMaskToShapeAction->setEnabled(hasMask);
     maskMenu->setEnabled(hasLayer);
     if (isVideoSelected) {
@@ -4126,6 +4138,48 @@ void ArtifactLayerMenu::Impl::handleCreateMaskFromText()
         QMessageBox::warning(
             menu_->window(), TranslationManager::instance().tr(QStringLiteral("menu.layer.text_mask"), QStringLiteral("テキストマスク")),
             TranslationManager::instance().tr(QStringLiteral("dialog.layer.text_mask_failed"), QStringLiteral("テキストマスクを適用できませんでした。")));
+        return;
+    }
+}
+
+void ArtifactLayerMenu::Impl::handleNewMask()
+{
+    auto* service = ArtifactProjectService::instance();
+    if (!service || selectedLayerId_.isNil()) {
+        return;
+    }
+
+    auto comp = service->currentComposition().lock();
+    if (!comp) {
+        return;
+    }
+
+    auto layer = comp->layerById(selectedLayerId_);
+    if (!layer) {
+        return;
+    }
+
+    const auto size = layer->sourceSize();
+    if (size.width <= 0 || size.height <= 0) {
+        return;
+    }
+
+    MaskPath path;
+    path.addVertex({QPointF(0.0, 0.0), {}, {}});
+    path.addVertex({QPointF(size.width, 0.0), {}, {}});
+    path.addVertex({QPointF(size.width, size.height), {}, {}});
+    path.addVertex({QPointF(0.0, size.height), {}, {}});
+    path.setClosed(true);
+
+    LayerMask mask;
+    mask.addMaskPath(path);
+
+    const int maskIndex = layer->maskCount();
+    if (!applyLayerMenuUndoCommand(std::make_unique<AddLayerMaskCommand>(
+            layer, mask, maskIndex))) {
+        QMessageBox::warning(
+            menu_->window(), TranslationManager::instance().tr(QStringLiteral("menu.layer.new_mask"), QStringLiteral("新規マスク")),
+            TranslationManager::instance().tr(QStringLiteral("dialog.layer.new_mask_failed"), QStringLiteral("新規マスクを作成できませんでした。")));
         return;
     }
 }

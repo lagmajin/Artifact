@@ -38,6 +38,7 @@ module;
 export module Artifact.Widgets.ProjectItemPresentation;
 
 import Widgets.Utils.CSS;
+import Memory.SharedPtr;
 import Artifact.Widgets.SoftwareRenderInspectors;
 import Artifact.Widgets.ProjectResponsiveLayout;
 import Artifact.Project.Items;

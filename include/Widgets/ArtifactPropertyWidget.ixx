@@ -46,11 +46,11 @@ export module Artifact.Widgets.ArtifactPropertyWidget;
 
 import Artifact.Layer.Abstract;
 import Artifact.Effect.Abstract;
+import Artifact.Service.Playback;
 import Time.Rational;
 
 export namespace Artifact {
 
-class ArtifactPlaybackService;
 
 namespace detail {
 enum class LayerPresentationBadgeTone {
@@ -62,7 +62,6 @@ enum class LayerPresentationBadgeTone {
 };
 ArtifactCore::RationalTime currentPlaybackTime(ArtifactPlaybackService* playback);
 ArtifactCore::RationalTime currentPlaybackTime(ArtifactPlaybackService* playback, const ArtifactAbstractLayerPtr& layer);
-void applyThemeTextPalette(QWidget* widget, int shade);
 void applyPropertySectionBox(QGroupBox* box);
 void applyPresentationToneLabel(QLabel* label, LayerPresentationBadgeTone tone, bool emphasized = true);
 void applyPropertyPanelPalette(QWidget* widget, bool elevated = false);

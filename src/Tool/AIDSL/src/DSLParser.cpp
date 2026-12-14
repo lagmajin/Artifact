@@ -20,6 +20,7 @@ module;
 module AIToolDSL.Types;
 
 import Core.ArtifactRegex;
+import Core.ArtifactString;
 
 namespace AIToolDSL {
 

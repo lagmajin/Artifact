@@ -1528,14 +1528,13 @@ private:
 // --- SplitLayerUndoCommand ---
 class SplitLayerUndoCommand : public UndoCommand {
 public:
-  SplitLayerUndoCommand(CompositionID compId, LayerID layerId)
-      : compId_(compId), layerId_(layerId) {}
+  SplitLayerUndoCommand(CompositionID compId, LayerID layerId, int64_t splitFrame)
+      : compId_(compId), layerId_(layerId), splitFrame_(splitFrame) {}
 
   bool succeeded() const { return succeeded_; }
 
   void redo() override {
     succeeded_ = false;
-    newLayer_.reset();
     auto *svc = ArtifactProjectService::instance();
     if (!svc) return;
     // Try current composition first, then project lookup
@@ -1548,31 +1547,54 @@ public:
     }
     auto layer = comp->layerById(layerId_);
     if (!layer) return;
-    auto now = comp->framePosition();
-    if (now.framePosition() <= layer->inPoint().framePosition() ||
-        now.framePosition() >= layer->outPoint().framePosition()) return;
+    const int64_t inFrame = layer->inPoint().framePosition();
+    if (splitFrame_ <= inFrame || splitFrame_ >= layer->outPoint().framePosition()) {
+      return;
+    }
     if (layer->isTimingLocked()) return;
     auto project = svc->getCurrentProjectSharedPtr();
     if (!project) return;
     // Store pre-split state for undo
     oldOutFrame_ = layer->outPoint().framePosition();
-    splitFrame_ = now.framePosition();
-    // Duplicate for second half
-    auto result = project->duplicateLayerInComposition(comp->id(), layerId_);
-    if (!result.success || !result.layer || result.layer->isTimingLocked()) {
-      if (result.layer && result.layer->isTimingLocked() &&
-          comp->containsLayerById(result.layer->id())) {
-        comp->removeLayer(result.layer->id());
+    const int64_t rightSourceStart = layer->startTime().framePosition() + splitFrame_ - inFrame;
+    const bool reinserting = static_cast<bool>(newLayer_);
+    if (reinserting) {
+      if (newLayer_->isTimingLocked() || comp->containsLayerById(newLayer_->id()) ||
+          !comp->insertLayerAt(newLayer_, newLayerIndex_).success) {
+        return;
       }
-      return;
+    } else {
+      auto result = project->duplicateLayerInComposition(comp->id(), layerId_);
+      if (!result.success || !result.layer || result.layer->isTimingLocked()) {
+        if (result.layer && comp->containsLayerById(result.layer->id())) {
+          comp->removeLayer(result.layer->id());
+        }
+        return;
+      }
+      newLayer_ = std::move(result.layer);
+      const auto layers = comp->allLayer();
+      const auto leftIndex = layers.indexOf(layer);
+      const auto rightIndex = layers.indexOf(newLayer_);
+      if (leftIndex >= 0 && rightIndex >= 0) {
+        // The parts cover disjoint ranges, so their common position relative
+        // to other layers must stay the same after the cut.
+        newLayerIndex_ = static_cast<int>(leftIndex + (rightIndex > leftIndex ? 1 : 0));
+        if (rightIndex != newLayerIndex_) {
+          comp->moveLayerToIndex(newLayer_->id(), newLayerIndex_);
+        }
+      }
     }
-    // The duplicate is valid, so the original can now be truncated without
-    // leaving a partial split when prerequisite checks fail.
+
     layer->setOutPoint(FramePosition(splitFrame_));
-    newLayer_ = result.layer;
     newLayer_->setInPoint(FramePosition(splitFrame_));
+    newLayer_->setStartTime(FramePosition(rightSourceStart));
     newLayer_->setOutPoint(FramePosition(oldOutFrame_));
     succeeded_ = true;
+    if (reinserting) {
+      ArtifactCore::globalEventBus().publish<LayerChangedEvent>(LayerChangedEvent{
+          comp->id().toString(), newLayer_->id().toString(),
+          LayerChangedEvent::ChangeType::Created});
+    }
     if (auto *mgr = UndoManager::instance()) mgr->notifyAnythingChanged();
   }
 
@@ -1588,17 +1610,16 @@ public:
       comp = project->findComposition(compId_).ptr.lock();
       if (!comp) return;
     }
-    // Remove the cloned layer
-    comp->removeLayer(newLayer_->id());
-    if (comp->containsLayerById(newLayer_->id())) return;
-    newLayer_.reset();
-    // Restore original layer's out point
-    if (auto layer = comp->layerById(layerId_)) {
-      layer->setOutPoint(FramePosition(oldOutFrame_));
-      if (layer->outPoint().framePosition() != oldOutFrame_) return;
-    } else {
+    const auto layer = comp->layerById(layerId_);
+    if (!layer || layer->isTimingLocked() || newLayer_->isTimingLocked() ||
+        !comp->containsLayerById(newLayer_->id())) {
       return;
     }
+    comp->removeLayer(newLayer_->id());
+    if (comp->containsLayerById(newLayer_->id())) return;
+    // Restore original layer's out point
+    layer->setOutPoint(FramePosition(oldOutFrame_));
+    if (layer->outPoint().framePosition() != oldOutFrame_) return;
     succeeded_ = true;
     if (auto *mgr = UndoManager::instance()) mgr->notifyAnythingChanged();
   }
@@ -1612,6 +1633,7 @@ private:
   CompositionID compId_;
   LayerID layerId_;
   ArtifactAbstractLayerPtr newLayer_;
+  int newLayerIndex_ = 0;
   int64_t oldOutFrame_ = 0;
   int64_t splitFrame_ = 0;
   bool succeeded_ = false;
@@ -4633,7 +4655,7 @@ bool ArtifactProjectService::splitLayerWithUndo(
       !getCurrentProjectSharedPtr()) {
     return false;
   }
-  auto cmd = std::make_unique<SplitLayerUndoCommand>(compositionId, layerId);
+  auto cmd = std::make_unique<SplitLayerUndoCommand>(compositionId, layerId, frame);
   auto *command = cmd.get();
   const size_t undoCountBefore = mgr->undoCount();
   if (!mgr->push(std::move(cmd))) {
@@ -4644,6 +4666,36 @@ bool ArtifactProjectService::splitLayerWithUndo(
     mgr->undo();
   }
   return applied;
+}
+
+bool ArtifactProjectService::splitSelectedLayersWithUndo(
+    const CompositionID &compositionId) {
+  const auto composition = findComposition(compositionId).ptr.lock();
+  auto *selection = ArtifactLayerSelectionManager::instance();
+  auto *undo = UndoManager::instance();
+  if (!composition || !selection || !undo || !getCurrentProjectSharedPtr()) {
+    return false;
+  }
+
+  auto selected = selection->selectedLayers();
+  if (selected.isEmpty() && selection->currentLayer()) {
+    selected.insert(selection->currentLayer());
+  }
+  const auto frame = composition->framePosition().framePosition();
+  auto macro = std::make_unique<MacroUndoCommand>(QStringLiteral("Split Layers"));
+  bool hasTargets = false;
+  for (const auto &layer : composition->allLayer()) {
+    if (!layer || !selected.contains(layer) || layer->isTimingLocked() ||
+        frame <= layer->inPoint().framePosition() ||
+        frame >= layer->outPoint().framePosition()) {
+      continue;
+    }
+    macro->addChild(
+        std::make_unique<SplitLayerUndoCommand>(compositionId, layer->id(), frame));
+    hasTargets = true;
+  }
+
+  return hasTargets && undo->push(std::move(macro));
 }
 
 void ArtifactProjectService::splitLayerAtCurrentTime(
@@ -4688,6 +4740,8 @@ void ArtifactProjectService::splitLayerAtCurrentTime(
     return;
   }
   newLayer->setInPoint(now);
+  newLayer->setStartTime(FramePosition(
+      layer->startTime().framePosition() + nowFrame - inFrame));
   newLayer->setOutPoint(oldOut);
   ArtifactCore::globalEventBus().publish<ProjectChangedEvent>({QString(), QString()});
 }

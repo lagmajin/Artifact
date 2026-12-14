@@ -190,6 +190,13 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
   obj["isTimingLocked"] = impl_->isTimingLocked_;
   obj["isGuide"] = impl_->isGuide_;
   obj["isSolo"] = impl_->isSolo_;
+  QJsonArray markersArray;
+  for (const auto* marker : impl_->markers_) {
+    if (marker) {
+      markersArray.append(marker->toJson());
+    }
+  }
+  obj["markers"] = markersArray;
   obj["layerCachePolicy"] = static_cast<int>(impl_->layerCachePolicy_);
   obj["isShy"] = impl_->isShy_;
   obj["labelColorIndex"] = impl_->labelColorIndex_;
@@ -351,6 +358,8 @@ QJsonObject ArtifactAbstractLayer::toJson() const {
   obj["effects"] = effectsArr;
   obj["isAdjustment"] = impl_->isAdjustmentLayer_;
   QJsonObject physicsObj = impl_->physicsComponent_.settings().toJson();
+  physicsObj[QStringLiteral("collisionOwnsPhysicsEnable")] =
+      impl_->collisionOwnsPhysicsEnable_;
   physicsObj[QStringLiteral("cloneInitialVelocityY")] =
       static_cast<double>(impl_->clonePhysicsInitialVelocityY_);
   physicsObj[QStringLiteral("cloneMaxBounces")] = impl_->clonePhysicsMaxBounces_;
@@ -895,6 +904,22 @@ ArtifactAbstractLayer::fromJson(const QJsonObject &obj) {
 
 void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
   impl_->deformation2DData_ = obj.value(QStringLiteral("deformation2D")).toObject();
+  qDeleteAll(impl_->markers_);
+  impl_->markers_.clear();
+  if (obj.value(QStringLiteral("markers")).isArray()) {
+    for (const auto& value : obj.value(QStringLiteral("markers")).toArray()) {
+      if (!value.isObject()) {
+        continue;
+      }
+      auto* marker = new ArtifactMarker(FramePosition(0), QString(),
+                                        MarkerType::Comment, this);
+      if (marker->fromJson(value.toObject())) {
+        impl_->markers_.push_back(marker);
+      } else {
+        delete marker;
+      }
+    }
+  }
   if (obj.value(QStringLiteral("modulation")).isObject()) {
     restoreLayerModulationRouter(obj.value(QStringLiteral("modulation")).toObject(),
                                  impl_->modulationRouter_);
@@ -979,7 +1004,7 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
     setLabelColorIndex(obj["labelColorIndex"].toInt(0));
   AssetManager::instance().releaseSource(impl_->revealTimingAsset_);
   AssetManager::instance().releaseSource(impl_->revealSupportAsset_);
-  impl_->revealTimingAsset_ = {}; impl_->revealSupportAsset_ = {};
+  impl_->revealTimingAsset_ = QUuid(); impl_->revealSupportAsset_ = QUuid();
   impl_->revealTimingPath_.clear(); impl_->revealSupportPath_.clear();
   impl_->revealStrokeData_.clear(); impl_->revealBrushRadius_ = 0.16f;
   impl_->revealBrushPreset_ = 0;
@@ -1008,8 +1033,8 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
     impl_->revealSupportPath_ = revealObject.value(QStringLiteral("supportPath")).toString().left(32768);
     impl_->revealTimingAsset_ = QUuid(revealObject.value(QStringLiteral("timingAssetId")).toString());
     impl_->revealSupportAsset_ = QUuid(revealObject.value(QStringLiteral("supportAssetId")).toString());
-    if (!AssetManager::instance().acquireExistingSource(impl_->revealTimingAsset_)) impl_->revealTimingAsset_ = {};
-    if (!AssetManager::instance().acquireExistingSource(impl_->revealSupportAsset_)) impl_->revealSupportAsset_ = {};
+    if (!AssetManager::instance().acquireExistingSource(impl_->revealTimingAsset_)) impl_->revealTimingAsset_ = QUuid();
+    if (!AssetManager::instance().acquireExistingSource(impl_->revealSupportAsset_)) impl_->revealSupportAsset_ = QUuid();
     impl_->revealProgress_ = persistentLayerProperty(QStringLiteral("reveal.progress"), PropertyType::Float, r.progress);
     impl_->revealProgress_->setAnimatable(true);
     SerializedProperty progress;
@@ -1118,6 +1143,16 @@ void ArtifactAbstractLayer::fromJsonProperties(const QJsonObject &obj) {
   if (obj.contains("physics") && obj["physics"].isObject()) {
       const QJsonObject physicsObj = obj["physics"].toObject();
       impl_->physicsComponent_.settings().fromJson(physicsObj);
+      const auto& physicsSettings = impl_->physicsComponent_.settings();
+      // Older projects stored the effective enable flag only. For a saved
+      // 2D rigid body, treat its collision enable as the owner unless a
+      // newer file explicitly records independent layer physics.
+      const bool legacyCollisionOwned = physicsSettings.collisionEnabled &&
+          physicsSettings.authoring.solverKind == PhysicsSolverKind::RigidBody2D;
+      impl_->collisionOwnsPhysicsEnable_ = physicsSettings.enabled &&
+          physicsSettings.collisionEnabled &&
+          physicsObj.value(QStringLiteral("collisionOwnsPhysicsEnable"))
+              .toBool(legacyCollisionOwned);
       impl_->clonePhysicsInitialVelocityY_ = static_cast<float>(finiteClamped(
           physicsObj.value(QStringLiteral("cloneInitialVelocityY"))
               .toDouble(impl_->clonePhysicsInitialVelocityY_),

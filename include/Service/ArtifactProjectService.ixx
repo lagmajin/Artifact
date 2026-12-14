@@ -227,6 +227,7 @@ export namespace Artifact {
 
   // Undo-aware split
   bool splitLayerWithUndo(const CompositionID& compositionId, const LayerID& layerId);
+  bool splitSelectedLayersWithUndo(const CompositionID& compositionId);
 
   // Undo-aware effect operations
   bool addEffectToLayerWithUndo(const LayerID& layerId,

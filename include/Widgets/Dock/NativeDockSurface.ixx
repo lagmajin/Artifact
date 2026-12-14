@@ -8,6 +8,7 @@ module;
 #include <QSet>
 #include <QByteArray>
 #include <QBasicTimer>
+#include <QBrush>
 #include <QColor>
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -23,7 +24,12 @@ module;
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QLinearGradient>
 #include <QIcon>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QPixmap>
+#include <QList>
 #include <QToolButton>
 #include <QStyle>
 #include <QCommonStyle>
@@ -77,7 +83,7 @@ class NativeDockSurface final : public QWidget {
 
       QSize tabSizeHint(int index) const override {
         QSize size = QTabBar::tabSizeHint(index);
-        size.setHeight((size.height() * 6 + 4) / 5);
+        size.setHeight(std::max(size.height(), tabs_->compact_ ? 24 : 30));
         return size;
       }
 
@@ -183,7 +189,7 @@ class NativeDockSurface final : public QWidget {
 
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
-        QPen pen(QColor(145, 132, 238), 2.0);
+        QPen pen(palette().color(QPalette::Highlight), 2.0);
         pen.setJoinStyle(Qt::RoundJoin);
         pen.setCapStyle(Qt::RoundCap);
         painter.setPen(pen);
@@ -423,6 +429,27 @@ class NativeDockSurface final : public QWidget {
       tabListButton_->setVisible(visible);
     }
 
+    void setCompactHeader(bool compact) {
+      compact_ = compact;
+      const int side = compact ? 20 : 22;
+      cornerLayout_->setSpacing(compact ? 1 : 3);
+      cornerLayout_->setContentsMargins(2, compact ? 0 : 2, 2, compact ? 0 : 2);
+      for (auto *button : {tabListButton_, closeGroupButton_, floatGroupButton_,
+                           autoHideButton_}) {
+        if (!button) continue;
+        button->setFixedSize(side, side);
+        button->setIconSize(QSize(16, 16));
+      }
+      tabBar()->setFont(compact ? font() : regularTabFont_);
+      tabBar()->setIconSize(compact ? QSize(14, 14) : QSize(16, 16));
+      setMinimumWidth(compact ? 144 : 176);
+      syncTabListButtonCorner();
+      updateGeometry();
+    }
+
+    bool compact_ = false;
+    QFont regularTabFont_;
+
     void refreshFocusChrome() {
       update();
       tabBar()->update();
@@ -523,7 +550,7 @@ class NativeDockSurface final : public QWidget {
 
       QPainter painter(this);
       painter.setRenderHint(QPainter::Antialiasing, true);
-      QPen pen(QColor(145, 132, 238), 2.0);
+      QPen pen(palette().color(QPalette::Highlight), 2.0);
       pen.setJoinStyle(Qt::RoundJoin);
       pen.setCapStyle(Qt::RoundCap);
       painter.setPen(pen);
@@ -603,16 +630,80 @@ class NativeDockSurface final : public QWidget {
   };
 
   class DockSplitter final : public QSplitter {
+    static constexpr int gutterWidth = 8;
+
     class Handle final : public QSplitterHandle {
     public:
       Handle(Qt::Orientation orientation, DockSplitter *owner)
           : QSplitterHandle(orientation, owner), owner_(owner) {
         setCursor(orientation == Qt::Horizontal ? Qt::SplitHCursor
                                                 : Qt::SplitVCursor);
+        setBackgroundRole(QPalette::Dark);
+        setAutoFillBackground(true);
+        refreshGutter(owner->gutterPalette_);
+      }
+
+      void refreshGutter(const QPalette &source) {
+        const QColor panel = source.color(QPalette::Window);
+        const QColor recess = panel.darker(155);
+        const QColor accent = source.color(QPalette::Highlight);
+        const auto brush = [&](const QColor &center) {
+          const bool across = orientation() == Qt::Horizontal;
+          QLinearGradient gradient(0, 0, across ? 1 : 0, across ? 0 : 1);
+          gradient.setCoordinateMode(QGradient::ObjectMode);
+          constexpr qreal edge = 1.0 / gutterWidth;
+          gradient.setColorAt(0, panel.darker(115));
+          gradient.setColorAt(edge, recess.darker(119));
+          gradient.setColorAt(2 * edge, center);
+          gradient.setColorAt(1 - edge, center);
+          gradient.setColorAt(1, panel.darker(115));
+          return QBrush(gradient);
+        };
+        // Only the handle uses these roles. Build both brushes off the pointer path.
+        QPalette colors = palette();
+        colors.setBrush(QPalette::Dark, brush(recess));
+        colors.setBrush(QPalette::Mid, brush(QColor(
+            (3 * recess.red() + accent.red()) / 4,
+            (3 * recess.green() + accent.green()) / 4,
+            (3 * recess.blue() + accent.blue()) / 4)));
+        setPalette(colors);
       }
 
     protected:
+      // QWidget fills the gutter. Skip the platform splitter grip on top.
+      void paintEvent(QPaintEvent *) override {}
+
+      bool event(QEvent *event) override {
+        if (event->type() == QEvent::Enter || event->type() == QEvent::Leave) {
+          setBackgroundRole(event->type() == QEvent::Enter
+                                ? QPalette::Mid : QPalette::Dark);
+        }
+        return QSplitterHandle::event(event);
+      }
+
+      void mouseDoubleClickEvent(QMouseEvent *event) override {
+        if (event->button() != Qt::LeftButton || !owner_->surface_ ||
+            owner_->surface_->layoutLocked_) return;
+        const int right = owner_->indexOf(this);
+        if (right < 1) return;
+        auto sizes = owner_->sizes();
+        int left = right - 1;
+        while (left >= 0 && !sizes.at(left)) --left;
+        if (left < 0 || right >= sizes.size() || !sizes.at(right)) return;
+        const auto before = owner_->surface_->beginLayoutMutation();
+        const int total = sizes.at(left) + sizes.at(right);
+        sizes[left] = total / 2;
+        sizes[right] = total - sizes.at(left);
+        owner_->setSizes(sizes);
+        owner_->surface_->finishLayoutMutation(before, tr("Balance adjacent panels"));
+        event->accept();
+      }
+
       void mousePressEvent(QMouseEvent *event) override {
+        if (owner_->surface_ && owner_->surface_->layoutLocked_) {
+          event->accept();
+          return;
+        }
         if (event->button() != Qt::LeftButton) {
           QSplitterHandle::mousePressEvent(event);
           return;
@@ -682,11 +773,25 @@ class NativeDockSurface final : public QWidget {
     };
 
   public:
-    explicit DockSplitter(Qt::Orientation orientation, QWidget *parent)
-        : QSplitter(orientation, parent) {
+    DockSplitter(Qt::Orientation orientation, QWidget *parent,
+                 NativeDockSurface *surface)
+        : QSplitter(orientation, parent), gutterPalette_(surface->dockPalette_),
+          surface_(surface) {
       setChildrenCollapsible(false);
-      setHandleWidth(8);
+      setHandleWidth(gutterWidth);
       setOpaqueResize(false);
+    }
+
+    void changeEvent(QEvent *event) override {
+      QSplitter::changeEvent(event);
+      if (event->type() == QEvent::PaletteChange) {
+        gutterPalette_ = palette();
+        for (int i = 0; i < count(); ++i) {
+          if (auto *grip = static_cast<Handle *>(handle(i))) {
+            grip->refreshGutter(gutterPalette_);
+          }
+        }
+      }
     }
 
     void previewHandlePosition(int position) {
@@ -702,6 +807,10 @@ class NativeDockSurface final : public QWidget {
     QSplitterHandle *createHandle() override {
       return new Handle(orientation(), this);
     }
+
+  private:
+    QPalette gutterPalette_;
+    QPointer<NativeDockSurface> surface_;
   };
 
   class DockDropPreview final : public QWidget {
@@ -977,6 +1086,7 @@ public:
   explicit NativeDockSurface(const QPalette &dockPalette = QPalette(),
                              QWidget *parent = nullptr)
       : QWidget(parent), dockPalette_(dockPalette) {
+    updateDimHeaderPalette();
     setAcceptDrops(true);
     qApp->installEventFilter(this);
     dropPreview_ = new DockDropPreview(this);
@@ -1102,7 +1212,7 @@ public:
 
   DockSplitter *createConfiguredDockSplitter(Qt::Orientation orientation,
                                              QWidget *parent) {
-    auto *splitter = new DockSplitter(orientation, parent);
+    auto *splitter = new DockSplitter(orientation, parent, this);
     splitter->setOpaqueResize(opaqueSplitterResize_);
     return splitter;
   }
@@ -1113,16 +1223,14 @@ public:
 
   void setDockPalette(const QPalette &palette) {
     dockPalette_ = palette;
+    updateDimHeaderPalette();
     QWidget::setPalette(dockPalette_);
     for (auto *tabs : dockedTabSurfaces_) {
       applyDockPalette(tabs);
     }
-    for (auto *tabs : dynamicTabSurfaces_) {
-      applyDockPalette(tabs);
-    }
-    for (auto *tabs : floatingTabSurfaces_) {
-      applyDockPalette(tabs);
-    }
+    for (auto it = floatingTabOwners_.cbegin(); it != floatingTabOwners_.cend(); ++it)
+      applyDockPalette(it.key());
+    for (auto *tabs : std::as_const(autoHidePanelSurfaces_)) applyDockPalette(tabs);
     update();
   }
 
@@ -1465,6 +1573,7 @@ public:
   }
 
   bool restoreLayout(const QList<DockLayoutEntry> &entries) {
+    leaveSolo();
     const bool wasRestoringLayout = restoringLayout_;
     restoringLayout_ = true;
     QList<DockLayoutEntry> normalized;
@@ -1631,6 +1740,7 @@ public:
   }
 
   QByteArray saveLayoutState() const {
+    if (!soloState_.isEmpty()) return soloState_;
     DockLayoutDocument document;
     document.areaTabsAtBottom = areaTabsAtBottom_;
     document.middleMouseButtonClosesTab = middleMouseButtonClosesTab_;
@@ -2293,6 +2403,7 @@ public:
   }
 
   bool setDockVisible(const QString &dockId, bool visible) {
+    leaveSolo();
     const QString resolvedId = resolveDockId(dockId);
     const bool wasVisible = dockOpen(resolvedId);
     if (!visible && wasVisible && !restoringLayout_) {
@@ -2607,6 +2718,8 @@ public:
   }
 
   bool activateDock(const QString &dockId) {
+    if (!soloState_.isEmpty() && tabsForWidget(dockWidget(dockId)) != soloTabs_.data())
+      leaveSolo();
     const QString resolvedId = resolveDockId(dockId);
     if (autoHideAreas_.contains(resolvedId)) {
       if (!autoHideVisible_.value(resolvedId, false)) {
@@ -2857,17 +2970,17 @@ public:
 
   bool canMoveDock(const QString &dockId) const {
     return restoringLayout_ ||
-           (!dockLocked(dockId) && dockMovable(dockId));
+           (!layoutLocked_ && soloState_.isEmpty() && !dockLocked(dockId) && dockMovable(dockId));
   }
 
   bool canFloatDock(const QString &dockId) const {
     return restoringLayout_ ||
-           (!dockLocked(dockId) && dockFloatable(dockId));
+           (!layoutLocked_ && soloState_.isEmpty() && !dockLocked(dockId) && dockFloatable(dockId));
   }
 
   bool canDragDock(const QString &dockId) const {
     return restoringLayout_ ||
-           (!dockLocked(dockId) &&
+           (!layoutLocked_ && soloState_.isEmpty() && !dockLocked(dockId) &&
             (dockMovable(dockId) || dockFloatable(dockId)));
   }
 
@@ -3466,6 +3579,13 @@ protected:
   }
 
   bool eventFilter(QObject *watched, QEvent *event) override {
+    if (!soloState_.isEmpty() && event && event->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape &&
+        !QApplication::activePopupWidget() && !QApplication::activeModalWidget() &&
+        window()->isActiveWindow()) {
+      leaveSolo();
+      return true;
+    }
     if (!dragSourceId_.isEmpty() && event &&
         event->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
@@ -4533,7 +4653,21 @@ private:
       return;
     }
     tabs->setPalette(dockPalette_);
-    tabs->tabBar()->setPalette(dockPalette_);
+    applyHeaderPalette(tabs);
+  }
+
+  QPalette dimHeaderPalette_;
+  void updateDimHeaderPalette() {
+    dimHeaderPalette_ = dockPalette_;
+    for (auto role : {QPalette::Button, QPalette::Window, QPalette::ButtonText,
+                      QPalette::WindowText, QPalette::Text}) {
+      dimHeaderPalette_.setColor(role, dockPalette_.color(role).darker(125));
+    }
+  }
+
+  void applyHeaderPalette(QTabWidget *tabs) const {
+    const bool dim = focusMode_ && activeTabs_ && tabs != activeTabs_;
+    tabs->tabBar()->setPalette(dim ? dimHeaderPalette_ : dockPalette_);
   }
 
   static QList<int> normalizedSplitterRatios(const QList<int> &sizes) {
@@ -7987,6 +8121,107 @@ private:
     }
   }
 
+  bool layoutLocked_ = false;
+  bool focusMode_ = false;
+  QByteArray soloState_;
+  QPointer<QTabWidget> soloTabs_;
+  QList<QPointer<QWidget>> soloHidden_;
+
+  void refreshHeaders() {
+    const auto refresh = [this](QTabWidget *tabs) {
+      if (!tabs) return;
+      tabs->setMovable(!layoutLocked_ && soloState_.isEmpty());
+      applyHeaderPalette(tabs);
+    };
+    for (auto *tabs : dockedTabSurfaces_) refresh(tabs);
+    for (auto it = floatingTabOwners_.cbegin(); it != floatingTabOwners_.cend(); ++it)
+      refresh(it.key());
+    for (auto *tabs : std::as_const(autoHidePanelSurfaces_)) refresh(tabs);
+  }
+
+  void leaveSolo() {
+    if (soloState_.isEmpty()) return;
+    soloState_.clear();
+    soloTabs_.clear();
+    const auto hidden = std::exchange(soloHidden_, QList<QPointer<QWidget>>{});
+    for (const auto &node : hidden) {
+      if (node && isAncestorOf(node.data())) node->show();
+    }
+    refreshHeaders();
+  }
+
+  void enterSolo(QTabWidget *tabs) {
+    if (!tabs || !isAncestorOf(tabs) || !soloState_.isEmpty()) return;
+    // Hide sibling branches only. Keep native viewport children parented.
+    for (QWidget *node = tabs; node && node != this; node = node->parentWidget()) {
+      auto *split = qobject_cast<QSplitter *>(node->parentWidget());
+      if (!split) continue;
+      for (int i = 0; i < split->count(); ++i) {
+        auto *other = split->widget(i);
+        if (other != node && !other->isHidden()) soloHidden_.append(QPointer<QWidget>(other));
+      }
+    }
+    if (soloHidden_.isEmpty()) return;
+    soloState_ = saveLayoutState();
+    if (soloState_.isEmpty()) {
+      soloHidden_.clear();
+      return;
+    }
+    soloTabs_ = tabs;
+    for (const auto &node : std::as_const(soloHidden_)) {
+      if (node) node->hide();
+    }
+    refreshHeaders();
+  }
+
+  void findPanel(const QPoint &position) {
+    bool accepted = false;
+    const QString query = QInputDialog::getText(this, tr("Find panel"),
+        tr("Panel name"), QLineEdit::Normal, QString{}, &accepted).trimmed();
+    if (!accepted) return;
+    QMenu matches(this);
+    auto ids = titles_.keys();
+    ids.sort(Qt::CaseInsensitive);
+    for (const auto &id : std::as_const(ids)) {
+      const QString title = titles_.value(id, id);
+      if (!dockWidget(id) || (!title.contains(query, Qt::CaseInsensitive) &&
+                              !id.contains(query, Qt::CaseInsensitive))) continue;
+      matches.addAction(dockIcon(id), title)->setData(id);
+    }
+    if (matches.isEmpty()) matches.addAction(tr("No matching panels"))->setEnabled(false);
+    if (auto *action = matches.exec(position)) {
+      leaveSolo();
+      restoreDockFromTabList(action->data().toString());
+    }
+  }
+
+  struct LayoutPreview {
+    QByteArray state;
+    QIcon icon;
+  };
+  QList<LayoutPreview> previews_;
+
+  void rememberLayout() {
+    // A schematic avoids capturing project pixels or reading back the GPU.
+    QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='64' viewBox='0 0 96 64'>";
+    const auto append = [this, &svg](QTabWidget *tabs) {
+      if (!tabs || !tabs->isVisible() || !isAncestorOf(tabs)) return;
+      const auto pos = tabs->mapTo(this, QPoint());
+      const int w = std::max(width(), 1), h = std::max(height(), 1);
+      svg += "<rect x='" + QByteArray::number(pos.x() * 96 / w) +
+             "' y='" + QByteArray::number(pos.y() * 64 / h) +
+             "' width='" + QByteArray::number(std::max(1, tabs->width() * 96 / w - 2)) +
+             "' height='" + QByteArray::number(std::max(1, tabs->height() * 64 / h - 2)) +
+             "' fill='" + (tabs == activeTabs_ ? "#69bbff" : "#8496a8") + "'/>";
+    };
+    for (auto *tabs : std::as_const(dockedTabSurfaces_)) append(tabs);
+    svg += "</svg>";
+    QPixmap preview;
+    preview.loadFromData(svg, "SVG");
+    if (previews_.size() >= 3) previews_.removeLast();
+    previews_.prepend(LayoutPreview{saveLayoutState(), QIcon(preview)});
+  }
+
   void showTabListMenu(QTabWidget *tabs, const QPoint &globalPosition) {
     if (!tabs || tabs->count() == 0) {
       return;
@@ -8043,6 +8278,32 @@ private:
       return;
     }
     QMenu menu(this);
+    auto *tools = menu.addMenu(tr("Workspace"));
+    auto *find = tools->addAction(tr("Find panel…"));
+    auto *solo = tools->addAction(soloState_.isEmpty()
+        ? tr("Maximize panel group") : tr("Restore panel group (Esc)"));
+    solo->setEnabled(docked || !soloState_.isEmpty());
+    auto *lock = tools->addAction(tr("Lock layout drag and resize"));
+    lock->setCheckable(true);
+    lock->setChecked(layoutLocked_);
+    auto *focus = tools->addAction(tr("Dim inactive headers"));
+    focus->setCheckable(true);
+    focus->setChecked(focusMode_);
+    auto *group = tabsForWidget(dockWidget(resolvedId));
+    auto *compact = tools->addAction(tr("Compact group header"));
+    compact->setCheckable(true);
+    compact->setEnabled(group != nullptr);
+    compact->setChecked(group && static_cast<DockTabSurface *>(group)->compact_);
+    tools->addSeparator();
+    auto *save = tools->addAction(tr("Remember layout (session only)"));
+    save->setEnabled(soloState_.isEmpty());
+    for (int i = 0; i < previews_.size(); ++i) {
+      auto *item = tools->addAction(previews_.at(i).icon,
+                                   tr("Restore layout %1").arg(i + 1));
+      item->setData(i);
+      item->setEnabled(!layoutLocked_);
+    }
+    menu.addSeparator();
     QAction *placementAction = nullptr;
     QAction *floatGroupAction = nullptr;
     QAction *closeOthersAction = nullptr;
@@ -8169,6 +8430,39 @@ private:
     closeAction->setEnabled(!dockPinned(resolvedId) &&
                             dockClosable(resolvedId));
     QAction *selected = menu.exec(globalPosition);
+    if (!selected) return;
+    if (selected->parent() == tools) {
+      if (selected == find) {
+        findPanel(globalPosition);
+      } else if (selected == solo) {
+        if (!soloState_.isEmpty()) leaveSolo();
+        else {
+          activateDock(resolvedId);
+          enterSolo(tabsForWidget(dockWidget(resolvedId)));
+        }
+      } else if (selected == lock || selected == focus) {
+        layoutLocked_ = lock->isChecked();
+        focusMode_ = focus->isChecked();
+        refreshHeaders();
+      } else if (selected == compact) {
+        if (auto *tabs = tabsForWidget(dockWidget(resolvedId)))
+          static_cast<DockTabSurface *>(tabs)->setCompactHeader(compact->isChecked());
+      } else if (selected == save) {
+        rememberLayout();
+      } else if (selected->data().isValid()) {
+        const int index = selected->data().toInt();
+        if (index < 0 || index >= previews_.size()) return;
+        leaveSolo();
+        const auto before = saveLayoutState();
+        const auto state = previews_.at(index).state;
+        if (restoreLayoutState(state))
+          finishLayoutMutation(before, tr("Restore layout snapshot"));
+        else
+          restoreLayoutState(before);
+      }
+      return;
+    }
+    leaveSolo();
     if (selected == placementAction) {
       if (autoHidden) {
         dockAutoHiddenWidget(
@@ -8507,14 +8801,14 @@ private:
     tabs->setDynamicTabListButtonVisibility(
         dynamicTabListButtonVisibility_);
     tabs->setDocumentMode(true);
-    tabs->setMovable(true);
+    tabs->setMovable(!layoutLocked_ && soloState_.isEmpty());
     QFont tabFont = tabs->tabBar()->font();
     if (tabFont.pointSizeF() > 0.0) {
       tabFont.setPointSizeF(tabFont.pointSizeF() * 1.2);
     } else if (tabFont.pixelSize() > 0) {
       tabFont.setPixelSize((tabFont.pixelSize() * 6 + 4) / 5);
     }
-    tabs->tabBar()->setFont(tabFont);
+    tabs->regularTabFont_ = tabFont;
     tabs->tabBar()->setExpanding(false);
     tabs->tabBar()->setUsesScrollButtons(true);
     tabs->tabBar()->setElideMode(disableTabTextEliding_
@@ -8557,6 +8851,7 @@ private:
     autoHideButton->setProperty("dockAutoHideActive", true);
     autoHideButton->setFixedSize(22, 22);
     tabs->setAutoHideButton(autoHideButton);
+    tabs->setCompactHeader(false);
     applyDockPalette(tabs);
     return tabs;
   }
@@ -8706,11 +9001,20 @@ private:
       refreshDockTabGroupCloseButton(tabs);
       return;
     }
+    auto *previous = activeTabs_.data();
     if (activeTabs_) {
       activeTabs_->setProperty("dockNativeActivePanel", false);
       static_cast<DockTabSurface *>(activeTabs_.data())->refreshFocusChrome();
     }
     activeTabs_ = tabs;
+    if (focusMode_) {
+      if (previous) {
+        applyHeaderPalette(previous);
+        applyHeaderPalette(tabs);
+      } else {
+        refreshHeaders();
+      }
+    }
     activeTabs_->setProperty("dockNativeActivePanel", true);
     static_cast<DockTabSurface *>(activeTabs_.data())->refreshFocusChrome();
     refreshDockTabGroupCloseButton(tabs);

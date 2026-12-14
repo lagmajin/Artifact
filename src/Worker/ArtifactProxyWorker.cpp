@@ -668,7 +668,8 @@ QString hresultReason(const QString& operation, HRESULT hr)
 }
 
 bool generateWithMediaFoundation(const QString& sourcePath, const QString& temporaryOutputPath,
-                                 double scale, const QString& cancelPath, QString* failureReason)
+                                 double scale, const QString& cancelPath,
+                                 const std::function<void(double)>& reportProgress, QString* failureReason)
 {
     MFS::Session session;
     if (!session.ok()) {
@@ -719,10 +720,67 @@ bool generateWithMediaFoundation(const QString& sourcePath, const QString& tempo
         MFS::H264Writer writer;
         if (!writer.Open(temporaryOutputPath.toStdWString(), videoInputType.Get(),
                          targetWidth, targetHeight, frameRateNumerator, frameRateDenominator,
-                         4'000'000, &hr)) {
+                         4'000'000, &hr, false)) {
             break;
         }
 
+        // Compressed-audio passthrough (AAC only). Any failure here
+        // degrades to the previous video-only behaviour instead of
+        // failing the job.
+        bool audioEnabled = false;
+        bool audioEnded = false;
+        ComPtr<IMFSample> pendingAudioSample;
+        LONGLONG pendingAudioTimestamp = 0;
+        auto readNextAudio = [&]() {
+            pendingAudioSample.Reset();
+            if (!audioEnabled || audioEnded) {
+                return;
+            }
+            for (int attempt = 0; attempt < 12; ++attempt) {
+                DWORD audioFlags = 0;
+                LONGLONG audioTimestamp = 0;
+                ComPtr<IMFSample> sample;
+                const HRESULT audioHr = reader.ReadNextAudio(&sample, &audioFlags, &audioTimestamp);
+                if (FAILED(audioHr) || (audioFlags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) {
+                    audioEnded = true;
+                    return;
+                }
+                if (sample) {
+                    pendingAudioSample = sample;
+                    pendingAudioTimestamp = audioTimestamp;
+                    return;
+                }
+                ::Sleep(1);
+            }
+            audioEnded = true;
+        };
+        if (reader.EnableAudioPassthrough()) {
+            audioEnabled = true;
+            readNextAudio();
+            if (pendingAudioSample) {
+                audioEnabled = writer.AddPassthroughAudioStream(reader.AudioInputType(), &hr);
+                if (!audioEnabled) {
+                    // The sink may hold a dangling audio stream after a
+                    // partial failure; recreate the writer video-only.
+                    pendingAudioSample.Reset();
+                    writer.Close();
+                    if (!writer.Open(temporaryOutputPath.toStdWString(), videoInputType.Get(),
+                                     targetWidth, targetHeight, frameRateNumerator, frameRateDenominator,
+                                     4'000'000, &hr)) {
+                        break;
+                    }
+                    hr = S_OK;
+                }
+            } else {
+                audioEnabled = false;
+            }
+        }
+        if (!writer.Begin(&hr)) {
+            break;
+        }
+
+        const int64_t totalDuration = reader.Duration();
+        double lastReportedFraction = -1.0;
         std::vector<std::uint8_t> destination(static_cast<size_t>(targetWidth) * targetHeight * 4);
         bool videoEnded = false;
         while (!videoEnded) {
@@ -750,10 +808,16 @@ bool generateWithMediaFoundation(const QString& sourcePath, const QString& tempo
             hr = sourceBuffer->Lock(&sourceBytes, &maxLength, &currentLength);
             if (FAILED(hr)) break;
             (void)maxLength;
-            (void)currentLength;
+            const int sourceStride = reader.Stride() > 0
+                ? reader.Stride() : static_cast<int>(sourceWidth) * 4;
+            if (currentLength < static_cast<DWORD>(sourceStride) * sourceHeight) {
+                sourceBuffer->Unlock();
+                hr = E_FAIL;
+                break;
+            }
             MFS::ResizeNearestBGRA(sourceBytes,
                                    static_cast<int>(sourceWidth), static_cast<int>(sourceHeight),
-                                   static_cast<int>(sourceWidth * 4),
+                                   sourceStride,
                                    destination.data(),
                                    static_cast<int>(targetWidth), static_cast<int>(targetHeight),
                                    static_cast<int>(targetWidth * 4));
@@ -765,6 +829,37 @@ bool generateWithMediaFoundation(const QString& sourcePath, const QString& tempo
             }
             hr = writer.WriteFrame(destination.data(), targetWidth, targetHeight, timestamp, duration);
             if (FAILED(hr)) break;
+            if (totalDuration > 0 && reportProgress) {
+                const double fraction = std::clamp(
+                    static_cast<double>(timestamp) / static_cast<double>(totalDuration), 0.0, 1.0);
+                if (fraction > lastReportedFraction + 0.01) {
+                    reportProgress(fraction);
+                    lastReportedFraction = fraction;
+                }
+            }
+            while (audioEnabled && pendingAudioSample && pendingAudioTimestamp <= timestamp) {
+                const HRESULT audioHr = writer.WriteAudioSample(pendingAudioSample.Get());
+                pendingAudioSample.Reset();
+                if (FAILED(audioHr)) {
+                    audioEnabled = false;
+                    break;
+                }
+                readNextAudio();
+            }
+        }
+        while (audioEnabled && pendingAudioSample && SUCCEEDED(hr)) {
+            if (!cancelPath.isEmpty() && QFileInfo(cancelPath).exists()) {
+                cancelled = true;
+                hr = E_ABORT;
+                break;
+            }
+            const HRESULT audioHr = writer.WriteAudioSample(pendingAudioSample.Get());
+            pendingAudioSample.Reset();
+            if (FAILED(audioHr)) {
+                audioEnabled = false;
+                break;
+            }
+            readNextAudio();
         }
         if (SUCCEEDED(hr)) hr = writer.Finalize();
         if (SUCCEEDED(hr) && QFileInfo(temporaryOutputPath).isFile()) succeeded = true;
@@ -863,9 +958,15 @@ bool runProxyJob(const QJsonObject& request, QTextStream& output)
         }
     }
 #ifdef _WIN32
-    if (!generated &&
-        (requestedBackend == QStringLiteral("auto") || requestedBackend == QStringLiteral("mediafoundation"))) {
-        generated = generateWithMediaFoundation(sourcePath, temporaryOutputPath, scale, cancelPath, &failureReason);
+    const bool mediaFoundationEligible = requestedBackend == QStringLiteral("mediafoundation") ||
+        (requestedBackend == QStringLiteral("auto") && !audioReencode);
+    if (!generated && mediaFoundationEligible) {
+        generated = generateWithMediaFoundation(sourcePath, temporaryOutputPath, scale, cancelPath,
+            [&output, &jobId](double fraction) {
+                writeMessage(output, {{QStringLiteral("type"), QStringLiteral("progress")},
+                                       {QStringLiteral("jobId"), jobId},
+                                       {QStringLiteral("fraction"), fraction}});
+            }, &failureReason);
         if (generated) selectedBackend = QStringLiteral("mediaFoundation");
         if (!generated && requestedBackend == QStringLiteral("mediafoundation")) {
             fail(output, jobId, failureReason);

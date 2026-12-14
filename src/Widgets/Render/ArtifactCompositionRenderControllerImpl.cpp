@@ -348,6 +348,9 @@ import Frame.Rate;
 import Math.Vec;
 
 import Color.Float;
+import Artifact.LOD.Manager;
+import Layer.Blend;
+import Image.UploadConversion;
 
 
 import ArtifactCore.ImageProcessing.OpenCV.RotoBrushEngine;

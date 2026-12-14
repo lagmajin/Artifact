@@ -33,6 +33,7 @@ import Frame.Rate;
 import Time.TimeRemap;
 import Event.Bus;
 import Artifact.Event.Timeline.CurveEditor.Types;
+import UI.ShortcutBindings;
 
 namespace ArtifactCore {
 
@@ -2088,6 +2089,23 @@ void ArtifactCurveEditorWidget::mousePressEvent(QMouseEvent* event) {
  int tk, kk;
  if (impl_->hitTestKey(pos, tk, kk) == 0) {
   if (event->modifiers() & Qt::ShiftModifier) {
+   // Shift+Click selects the range from the anchor key to the clicked key
+   // on the same track (AE semantics). Without a valid anchor on this
+   // track, fall back to CE-3 toggle behaviour.
+   if (impl_->selectedTrack_ == tk && impl_->selectedKey_ >= 0 &&
+       impl_->selectedKey_ != kk &&
+       impl_->selectedKey_ <
+           static_cast<int>(impl_->tracks_[tk].keys.size())) {
+    const int lo = std::min(impl_->selectedKey_, kk);
+    const int hi = std::max(impl_->selectedKey_, kk);
+    for (int ki = lo; ki <= hi; ++ki) {
+      impl_->selectedKeys_.insert({tk, ki});
+    }
+    impl_->selectedTrack_ = tk;
+    impl_->selectedKey_ = kk;
+    update();
+    return;
+   }
    // CE-3: shift-click toggles membership in the multi-selection.
    const std::pair<int, int> sel{tk, kk};
    if (impl_->selectedKeys_.count(sel)) {
@@ -2248,13 +2266,17 @@ void ArtifactCurveEditorWidget::mouseMoveEvent(QMouseEvent* event) {
    const float rawValue = impl_->displayToValue(impl_->tracks_[impl_->dragTrackIndex_],
                                                 static_cast<float>(data.y()));
    const bool wasBroken = key.brokenTangents;
+   const bool breakTangents =
+       (event->modifiers() & (Qt::AltModifier | Qt::ControlModifier)) != 0;
    key.inHandleFrame = static_cast<int64_t>(data.x()) - key.frame;
    key.inHandleValue = rawValue - key.value;
-   if (!wasBroken) {
+   if (!wasBroken && !breakTangents) {
     key.outHandleFrame = -key.inHandleFrame;
     key.outHandleValue = -key.inHandleValue;
    }
-   key.brokenTangents = true;
+   if (breakTangents) {
+    key.brokenTangents = true;
+   }
    key.smooth = true;
    update();
    break;
@@ -2266,13 +2288,17 @@ void ArtifactCurveEditorWidget::mouseMoveEvent(QMouseEvent* event) {
    const float rawValue = impl_->displayToValue(impl_->tracks_[impl_->dragTrackIndex_],
                                                 static_cast<float>(data.y()));
    const bool wasBroken = key.brokenTangents;
+   const bool breakTangents =
+       (event->modifiers() & (Qt::AltModifier | Qt::ControlModifier)) != 0;
    key.outHandleFrame = static_cast<int64_t>(data.x()) - key.frame;
    key.outHandleValue = rawValue - key.value;
-   if (!wasBroken) {
+   if (!wasBroken && !breakTangents) {
     key.inHandleFrame = -key.outHandleFrame;
     key.inHandleValue = -key.outHandleValue;
    }
-   key.brokenTangents = true;
+   if (breakTangents) {
+    key.brokenTangents = true;
+   }
    key.smooth = true;
    update();
    break;
@@ -2401,6 +2427,18 @@ void ArtifactCurveEditorWidget::mouseDoubleClickEvent(QMouseEvent* event) {
   return;
  }
 
+ // CurveEditor: double-click on the curve inserts a key at the click
+ // position, through the same path as Ctrl+Click insertion (CE-5).
+ if (impl_->keyEditingEnabled_ && !impl_->derivedGraphMode_) {
+  const QPointF data = impl_->pixelToData(event->position());
+  interactionStarted();
+  impl_->insertKeyAt(data);
+  interactionFinished();
+  update();
+  event->accept();
+  return;
+ }
+
  // Background double-click resets to all tracks and fits.
  focusTrack(-1);
  event->accept();
@@ -2415,20 +2453,26 @@ void ArtifactCurveEditorWidget::keyPressEvent(QKeyEvent* event) {
  if (event->modifiers().testFlag(Qt::ControlModifier) &&
      event->modifiers().testFlag(Qt::AltModifier) &&
      impl_->keyEditingEnabled_) {
-  if (event->key() == Qt::Key_V) {
+  if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+          event, ArtifactCore::ShortcutId::CurveEditorSetKeyValuePrompt, QStringLiteral("Workspace.Timeline"))) {
    promptSetSelectedKeyValue();
    event->accept();
    return;
   }
-  if (event->key() == Qt::Key_F) {
+  if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+          event, ArtifactCore::ShortcutId::CurveEditorSetKeyFramePrompt, QStringLiteral("Workspace.Timeline"))) {
    promptSetSelectedKeyFrame();
    event->accept();
    return;
   }
  }
 
- if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace ||
-     event->key() == Qt::Key_X) {
+ if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorDeleteKeys, QStringLiteral("Workspace.Timeline")) ||
+     ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorDeleteKeysBackspace, QStringLiteral("Workspace.Timeline")) ||
+     ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorDeleteKeysX, QStringLiteral("Workspace.Timeline"))) {
   if (!impl_->keyEditingEnabled_ || impl_->derivedGraphMode_) {
    event->accept();
    return;
@@ -2445,16 +2489,18 @@ void ArtifactCurveEditorWidget::keyPressEvent(QKeyEvent* event) {
   }
  }
 
- if (event->key() == Qt::Key_C && impl_->keyEditingEnabled_ &&
-     !impl_->derivedGraphMode_) {
+ if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorCopyKeys, QStringLiteral("Workspace.Timeline")) &&
+     impl_->keyEditingEnabled_ && !impl_->derivedGraphMode_) {
   if (impl_->copySelectedKeys()) {
    event->accept();
    return;
   }
  }
 
- if (event->key() == Qt::Key_V && impl_->keyEditingEnabled_ &&
-     !impl_->derivedGraphMode_) {
+ if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorPasteKeys, QStringLiteral("Workspace.Timeline")) &&
+     impl_->keyEditingEnabled_ && !impl_->derivedGraphMode_) {
   if (!impl_->copiedKeys_.empty()) {
    // pasteCopiedKeys() picks the destination and the playhead anchor itself.
    interactionStarted();
@@ -2468,8 +2514,8 @@ void ArtifactCurveEditorWidget::keyPressEvent(QKeyEvent* event) {
   }
  }
 
- if (event->key() == Qt::Key_D &&
-     event->modifiers().testFlag(Qt::ShiftModifier) &&
+ if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorCloneKeys, QStringLiteral("Workspace.Timeline")) &&
      impl_->keyEditingEnabled_ && !impl_->derivedGraphMode_) {
   if (!impl_->selectedKeys_.empty()) {
    interactionStarted();
@@ -2483,26 +2529,30 @@ void ArtifactCurveEditorWidget::keyPressEvent(QKeyEvent* event) {
   }
  }
 
- if (event->key() == Qt::Key_B) {
+ if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorToggleBufferCurve, QStringLiteral("Workspace.Timeline"))) {
   setBufferCurveVisible(!impl_->bufferCurveVisible_);
   event->accept();
   return;
  }
 
- if (event->key() == Qt::Key_N) {
+ if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorToggleNormalizedView, QStringLiteral("Workspace.Timeline"))) {
   setNormalizedView(!impl_->normalizedView_);
   event->accept();
   return;
  }
 
- if (event->key() == Qt::Key_F) {
+ if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorFrameSelection, QStringLiteral("Workspace.Timeline"))) {
   // Frame the selected keys; with no selection this fits every visible key.
   frameSelection();
   event->accept();
   return;
  }
 
- if (event->key() == Qt::Key_A) {
+ if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorSelectAllKeys, QStringLiteral("Workspace.Timeline"))) {
   // CE-3: select all keys across visible tracks (toggle to deselect).
   int totalKeys = 0;
   for (const auto& track : impl_->tracks_) {
@@ -2529,7 +2579,8 @@ void ArtifactCurveEditorWidget::keyPressEvent(QKeyEvent* event) {
   return;
  }
 
- if (event->key() == Qt::Key_Escape) {
+ if (ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         event, ArtifactCore::ShortcutId::CurveEditorClearSelection, QStringLiteral("Workspace.Timeline"))) {
   impl_->clearKeySelection();
   focusTrack(-1);
   event->accept();

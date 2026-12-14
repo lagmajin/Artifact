@@ -61,6 +61,7 @@ void ArtifactToolManager::setActiveTool(ToolType type) {
    case ToolType::RigSelect: return "RigSelectTool";
    case ToolType::RigWeight: return "WeightPaintTool";
    case ToolType::TrackPoint: return "TrackPointTool";
+   case ToolType::Camera: return "CameraTool";
    default: return "Unknown";
   }
  }

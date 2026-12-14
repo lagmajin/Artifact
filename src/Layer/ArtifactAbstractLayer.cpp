@@ -1214,6 +1214,49 @@ void ArtifactAbstractLayer::setGuide(bool guide) {
   notifyLayerMutation(this, LayerDirtyFlag::Visibility,
                       LayerDirtyReason::VisibilityChanged);
 }
+QVector<ArtifactMarker*> ArtifactAbstractLayer::markers() const {
+  return impl_->markers_;
+}
+ArtifactMarker* ArtifactAbstractLayer::addMarker(const FramePosition& position,
+                                                 const QString& comment,
+                                                 MarkerType type) {
+  auto* marker = new ArtifactMarker(position, comment, type, this);
+  impl_->markers_.push_back(marker);
+  notifyLayerMutation(this, LayerDirtyFlag::Property,
+                      LayerDirtyReason::PropertyChanged);
+  return marker;
+}
+bool ArtifactAbstractLayer::removeMarker(const FramePosition& position) {
+  for (int i = 0; i < impl_->markers_.size(); ++i) {
+    auto* marker = impl_->markers_[i];
+    if (marker && marker->position() == position) {
+      impl_->markers_.removeAt(i);
+      delete marker;
+      notifyLayerMutation(this, LayerDirtyFlag::Property,
+                          LayerDirtyReason::PropertyChanged);
+      return true;
+    }
+  }
+  return false;
+}
+void ArtifactAbstractLayer::clearMarkers() {
+  if (impl_->markers_.isEmpty()) {
+    return;
+  }
+  qDeleteAll(impl_->markers_);
+  impl_->markers_.clear();
+  notifyLayerMutation(this, LayerDirtyFlag::Property,
+                      LayerDirtyReason::PropertyChanged);
+}
+ArtifactMarker* ArtifactAbstractLayer::getMarkerAt(
+    const FramePosition& position) const {
+  for (auto* marker : impl_->markers_) {
+    if (marker && marker->position() == position) {
+      return marker;
+    }
+  }
+  return nullptr;
+}
 bool ArtifactAbstractLayer::isSolo() const { return impl_->isSolo_; }
 void ArtifactAbstractLayer::setSolo(bool solo) {
   if (!assignIfChanged(impl_->isSolo_, solo)) {

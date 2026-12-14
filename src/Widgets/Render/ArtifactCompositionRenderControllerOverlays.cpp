@@ -362,6 +362,8 @@ import Artifact.Widgets.CompositionEditUndoCommands;
 import Artifact.Widgets.CompositionGizmoUndoCommands;
 import Artifact.Widgets.LayerEditor.Geometry;
 import Artifact.Widgets.LayerEditor.ShapeOverlay;
+import Artifact.Generator.Particle;
+import Audio.Segment;
 
 
 

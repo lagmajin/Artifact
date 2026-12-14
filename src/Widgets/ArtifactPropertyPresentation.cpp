@@ -10,6 +10,7 @@ module;
 export module Artifact.Widgets.PropertyPresentation;
 
 import Artifact.Layer.Abstract;
+import Memory.SharedPtr;
 import Artifact.Layer.Text;
 import Property.Abstract;
 import Property.Group;

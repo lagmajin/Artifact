@@ -84,6 +84,13 @@ import Artifact.Event.Project.Composition.Types;
 import Artifact.Event.Workspace.Types;
 import Image.ImageF32x4_RGBA;
 import UI.ShortcutBindings;
+import Frame.Position;
+import Utils.Id;
+import Frame.Range;
+import ImageProcessing.ProceduralTexture;
+import Container.Debug;
+import Artifact.Composition.Abstract;
+import Artifact.Composition.InitParams;
 
 namespace Artifact {
  using namespace ArtifactCore;

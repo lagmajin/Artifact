@@ -46,6 +46,7 @@ module;
 module Artifact.Layer.Abstract;
 
 import :Impl;
+import Math.Interpolation.Types;
 import Core.ArtifactArray;
 import Asset.Manager;
 import AssetType;
@@ -1459,12 +1460,12 @@ bool ArtifactAbstractLayer::setLayerPropertyValue(const QString &propertyPath,
     }
     else if (propertyPath == QStringLiteral("reveal.timingPath")) {
       AssetManager::instance().releaseSource(impl_->revealTimingAsset_);
-      impl_->revealTimingAsset_ = {};
+      impl_->revealTimingAsset_ = QUuid();
       impl_->revealTimingPath_ = value.toString().left(32768);
     }
     else if (propertyPath == QStringLiteral("reveal.supportPath")) {
       AssetManager::instance().releaseSource(impl_->revealSupportAsset_);
-      impl_->revealSupportAsset_ = {};
+      impl_->revealSupportAsset_ = QUuid();
       impl_->revealSupportPath_ = value.toString().left(32768);
     }
     else return false;

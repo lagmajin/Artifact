@@ -14,6 +14,7 @@ module;
 #include <QWidget>
 #include <QListView>
 #include <QListWidget>
+#include <QTreeView>
 #include <QLayoutItem>
 #include <QToolButton>
 #include <QPushButton>
@@ -113,6 +114,7 @@ import Artifact.Widgets.AssetBrowserPresentation;
 import Widgets.Utils.CSS;
 import Artifact.Service.Project;
 import Artifact.Project;
+import Artifact.Project.Items;
 import Artifact.Application.Manager;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Layer.Abstract;
@@ -133,6 +135,7 @@ import Asset.Manager;
 import AssetMenuModel;
 import AssetDirectoryModel;
 import Utils.String.UniString;
+import Utils.Id;
 import Media.SourceInterpret;
 import File.TypeDetector;
 import MeshImporter;
@@ -480,6 +483,13 @@ public:
 
  void rebuild();
 };
+
+SearchBarWidget::SearchBarWidget() {}
+SearchBarWidget::~SearchBarWidget() {}
+W_OBJECT_IMPL(SearchBarWidget)
+
+AssetFolderTreeView::AssetFolderTreeView() {}
+AssetFolderTreeView::~AssetFolderTreeView() {}
 
 W_OBJECT_IMPL(ArtifactBreadcrumbWidget)
 

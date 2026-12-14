@@ -22,13 +22,15 @@ import Artifact.Render.Queue.Presets;
 import Frame.Debug;
 import Render.Farm.Types;
 export import Artifact.Render.Queue.Job;
+import Artifact.Render.Queue.Service.Impl;
 
 export namespace Artifact {
 // Forward declarations
 class ArtifactRenderQueueService : public QObject {
   W_OBJECT(ArtifactRenderQueueService)
 private:
-  class Impl;
+  using Impl = ArtifactRenderQueueServiceImpl;
+  friend class ArtifactRenderQueueServiceImpl;
   Impl *impl_;
 
 public:
@@ -222,7 +224,7 @@ public:
   RenderBackend renderBackend() const;
 
   // Tile render mode (Phase 6: Tiled ROI Engine)
-  enum class TileRenderMode { FullFrame, Tiled };
+  using TileRenderMode = ::Artifact::TileRenderMode;
   void setTileRenderMode(TileRenderMode mode);
   TileRenderMode tileRenderMode() const;
   void setTileSize(int pixels);

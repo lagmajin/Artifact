@@ -1,5 +1,6 @@
 module;
 #include "LocalFogConstants.hpp"
+#include "MpmSurfaceVertex.hpp"
 #include <QVector3D>
 #include <utility>
 // ArtifactIRenderer maintenance rule:

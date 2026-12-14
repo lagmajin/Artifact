@@ -39,7 +39,9 @@ export namespace Artifact {
   // 2D rig editing
   RigSelect,
   RigWeight,
-  Fill
+  Fill,
+  // Viewport camera manipulation (appended at end to keep existing values stable)
+  Camera
  };
 
  class ArtifactToolManager : public QObject {

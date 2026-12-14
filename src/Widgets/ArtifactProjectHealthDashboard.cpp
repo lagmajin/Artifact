@@ -38,6 +38,7 @@ export module Artifact.Widgets.ProjectHealthDashboard;
 
 
 import Artifact.Project;
+import Utils.Id;
 import Artifact.Project.Health;
 import Artifact.Widgets.ProjectHealthSummary;
 import Artifact.Service.Project;

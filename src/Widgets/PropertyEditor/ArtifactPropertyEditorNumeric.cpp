@@ -1,4 +1,6 @@
 module;
+#include <QSlider>
+#include <QDoubleSpinBox>
 #include <QApplication>
 #include <QAbstractButton>
 #include <QColor>
@@ -41,7 +43,6 @@ import Utils.Path;
 import Memory.SharedPtr;
 
 namespace Artifact {
-void installSliderJumpBehavior(QWidget *pickerRoot);
 } // namespace Artifact
 
 namespace Artifact::detail {

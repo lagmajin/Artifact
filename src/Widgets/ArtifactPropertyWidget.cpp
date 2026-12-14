@@ -77,6 +77,7 @@ module;
 module Artifact.Widgets.ArtifactPropertyWidget;
 
 import Artifact.Layer.Abstract;
+import Frame.Position;
 import Artifact.Layer.MpmSand2D;
 import Artifact.Layer.Text;
 import Artifact.Layer.InitParams;

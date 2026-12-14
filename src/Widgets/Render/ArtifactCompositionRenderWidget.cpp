@@ -38,6 +38,9 @@ module;
 
 module Artifact.Widgets.CompositionRenderWidget;
 import Playback.State;
+import Frame.Position;
+import Artifact.Render.IRenderer;
+import Memory.SharedPtr;
 import Artifact.Preview.Pipeline;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
@@ -1076,6 +1079,9 @@ void ArtifactCompositionRenderWidget::enterEvent(QEnterEvent* event) {
         controller && controller->editTextAtViewport(
             ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
                 event->position()))) {
+     if (controller->isTextEditSessionActive()) {
+       editor->activateTextEditOverlay();
+     }
      event->accept();
      return;
     }
@@ -2121,7 +2127,7 @@ void ArtifactCompositionRenderWidget::enterEvent(QEnterEvent* event) {
     }
   }
   if (event && !event->isAutoRepeat() &&
-      shortcuts.matches(event, ShortcutId::Undo)) {
+      shortcuts.matchesInContext(event, ShortcutId::Undo, QStringLiteral("Viewport.Composition"))) {
     if ((activeTool == ToolType::Brush || activeTool == ToolType::Fill ||
          activeTool == ToolType::RotoBrush ||
          activeTool == ToolType::Eraser) &&
@@ -2138,7 +2144,7 @@ void ArtifactCompositionRenderWidget::enterEvent(QEnterEvent* event) {
     // global input operator execute it on key press starts playback here and
     // immediately toggles it off again on release.
     const bool deferredPlaybackToggle =
-        event && shortcuts.matches(event, ShortcutId::PlaybackToggle);
+        event && shortcuts.matchesInContext(event, ShortcutId::PlaybackToggle, QStringLiteral("Viewport.Composition"));
     if (event && !deferredPlaybackToggle &&
         input->processKeyPress(this, event->key(), event->modifiers())) {
       event->accept();
@@ -2155,7 +2161,7 @@ void ArtifactCompositionRenderWidget::enterEvent(QEnterEvent* event) {
           event->accept();
           return;
       }
-      if (shortcuts.matches(event, ShortcutId::Undo)) {
+      if (shortcuts.matchesInContext(event, ShortcutId::Undo, QStringLiteral("Viewport.Composition"))) {
           const auto activeTool = tm ? tm->activeTool() : ToolType::Selection;
           if ((activeTool == ToolType::Brush || activeTool == ToolType::Fill ||
                activeTool == ToolType::RotoBrush ||
@@ -2171,19 +2177,19 @@ void ArtifactCompositionRenderWidget::enterEvent(QEnterEvent* event) {
           event->accept();
           return;
       }
-      if (shortcuts.matches(event, ShortcutId::Redo)) {
+      if (shortcuts.matchesInContext(event, ShortcutId::Redo, QStringLiteral("Viewport.Composition"))) {
           if (auto* undo = UndoManager::instance()) {
               undo->redo();
           }
           event->accept();
           return;
       }
-      if (shortcuts.matches(event, ShortcutId::SelectionTool)) tm->setActiveTool(ToolType::Selection);
-      else if (shortcuts.matches(event, ShortcutId::HandTool)) tm->setActiveTool(ToolType::Hand);
-      else if (shortcuts.matches(event, ShortcutId::ZoomTool)) tm->setActiveTool(ToolType::Zoom);
-      else if (shortcuts.matches(event, ShortcutId::RotateTool)) tm->setActiveTool(ToolType::Rotation);
-      else if (shortcuts.matches(event, ShortcutId::AnchorPointTool)) tm->setActiveTool(ToolType::AnchorPoint);
-      else if (shortcuts.matches(event, ShortcutId::PlaybackToggle)) {
+      if (shortcuts.matchesInContext(event, ShortcutId::SelectionTool, QStringLiteral("Viewport.Composition"))) tm->setActiveTool(ToolType::Selection);
+      else if (shortcuts.matchesInContext(event, ShortcutId::HandTool, QStringLiteral("Viewport.Composition"))) tm->setActiveTool(ToolType::Hand);
+      else if (shortcuts.matchesInContext(event, ShortcutId::ZoomTool, QStringLiteral("Viewport.Composition"))) tm->setActiveTool(ToolType::Zoom);
+      else if (shortcuts.matchesInContext(event, ShortcutId::RotateTool, QStringLiteral("Viewport.Composition"))) tm->setActiveTool(ToolType::Rotation);
+      else if (shortcuts.matchesInContext(event, ShortcutId::AnchorPointTool, QStringLiteral("Viewport.Composition"))) tm->setActiveTool(ToolType::AnchorPoint);
+      else if (shortcuts.matchesInContext(event, ShortcutId::PlaybackToggle, QStringLiteral("Viewport.Composition"))) {
           auto* actions = ArtifactCore::ActionManager::instance();
           if (actions && actions->getAction(QStringLiteral("playback.play_pause"))) {
               actions->executeAction(QStringLiteral("playback.play_pause"));

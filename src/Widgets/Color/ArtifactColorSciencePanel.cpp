@@ -64,6 +64,7 @@ module;
 
 module Artifact.Widgets.ColorSciencePanel;
 import Analyze.Histogram;
+import Color.ColorSpace;
 import Core.ArtifactArray;
 import Image.ImageSurfaceView;
 import Memory.SharedPtr;
@@ -73,6 +74,7 @@ import Color.LUT;
 import Artifact.Color.Palette;
 import Artifact.Color.OCIOManager;
 import Event.Bus;
+import Application.AppSettings;
 import Artifact.Event.Color.Types;
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
@@ -1021,6 +1023,15 @@ ArtifactColorSciencePanel::ArtifactColorSciencePanel(QWidget *parent)
   setAccessibleName(QStringLiteral("Color science panel"));
   setAccessibleDescription(QStringLiteral("Configure color spaces, LUTs, OCIO color management, HDR, and color constraints"));
   impl_->manager_ = new ArtifactColorScienceManager();
+  // Project default working color space (Application Settings) as initial value.
+  if (auto *appSettings = ArtifactCore::ArtifactAppSettings::instance()) {
+    auto initialSettings = impl_->manager_->getSettings();
+    const int spaceIndex = appSettings->projectWorkingColorSpaceIndex();
+    if (spaceIndex >= 0 && spaceIndex <= 6) {
+      initialSettings.workingSpace = static_cast<ColorSpace>(spaceIndex);
+      impl_->manager_->setSettings(initialSettings);
+    }
+  }
   impl_->scopeAnalyzer_ = new ArtifactHDRMonitor();
   impl_->paletteManager_ = ArtifactCore::makeShared<ArtifactCore::Color::ColorPaletteManager>();
   impl_->setupUI(this);
@@ -1539,6 +1550,14 @@ void ArtifactColorSciencePanel::Impl::connectSignals() {
             auto settings = manager_->getSettings();
             settings.workingSpace = static_cast<ColorSpace>(index);
             manager_->setSettings(settings);
+            // Persist as the project default working color space (index
+            // order matches getSupportedColorSpaces() / enum order).
+            if (auto *appSettings =
+                    ArtifactCore::ArtifactAppSettings::instance()) {
+              if (appSettings->projectWorkingColorSpaceIndex() != index) {
+                appSettings->setProjectWorkingColorSpaceIndex(index);
+              }
+            }
           });
 
   connect(outputSpaceCombo_,

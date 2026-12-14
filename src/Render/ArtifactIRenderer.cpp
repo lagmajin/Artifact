@@ -1,4 +1,5 @@
 module;
+#include "Render/MpmSurfaceVertex.hpp"
 #include "ArtifactLocalFogShader.hpp"
 #include "../../include/Render/LocalFogConstants.hpp"
 #include "../../include/Render/HeightFogDeviceDepthPass.hpp"

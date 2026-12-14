@@ -17,8 +17,8 @@ export namespace Artifact {
  private:
 
  public:
-  explicit ArtifactCompositionWidget(QWidget* parent = nullptr);
-  ~ArtifactCompositionWidget();
+  explicit ArtifactCompositionWidget(QWidget* parent = nullptr) : QWidget(parent) {}
+  ~ArtifactCompositionWidget() = default;
 	 
  };
 

@@ -49,6 +49,7 @@ class ArtifactTimelineWidget :public QWidget {
   void advanceGraphEditorFocus(bool reverse);
   bool isGraphEditorFocusWidget(const QWidget* widget) const;
    void setCurrentFrameForAll(double frame);
+  void seekToKeyframe(qint64 frame);
   void updateShortcuts();
  protected:
   void paintEvent(QPaintEvent* event) override;

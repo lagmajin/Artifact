@@ -316,16 +316,19 @@ ArtifactAbstractLayer::getLayerPropertyGroups() const {
   twoPointFiveDMaxBlur->setDisplayLabel(QStringLiteral("2.5D Max Blur"));
   twoPointFiveDMaxBlur->setHardRange(0.0, 64.0);
   layerGroup.addProperty(twoPointFiveDMaxBlur);
-  layerGroup.addProperty(makeProp(QStringLiteral("layer.2_5d.motionBlurEnabled"),
-      PropertyType::Boolean, impl_->twoPointFiveDMotionBlurEnabled_, -136));
+  auto twoPointFiveDMotionBlur = makeProp(QStringLiteral("layer.2_5d.motionBlurEnabled"),
+      PropertyType::Boolean, impl_->twoPointFiveDMotionBlurEnabled_, -136);
+  twoPointFiveDMotionBlur->setDisplayLabel(QStringLiteral("Motion Blur"));
+  twoPointFiveDMotionBlur->setTooltip(QStringLiteral("Sample this layer across the shutter interval (works with or without 2.5D)."));
+  layerGroup.addProperty(twoPointFiveDMotionBlur);
   auto twoPointFiveDShutter = makeProp(QStringLiteral("layer.2_5d.motionBlurShutterAngle"),
       PropertyType::Float, impl_->twoPointFiveDMotionBlurShutterAngle_, -135);
-  twoPointFiveDShutter->setDisplayLabel(QStringLiteral("2.5D Motion Blur Shutter"));
+  twoPointFiveDShutter->setDisplayLabel(QStringLiteral("Motion Blur Shutter"));
   twoPointFiveDShutter->setHardRange(0.0, 720.0);
   layerGroup.addProperty(twoPointFiveDShutter);
    auto twoPointFiveDSamples = makeProp(QStringLiteral("layer.2_5d.motionBlurSamples"),
        PropertyType::Integer, impl_->twoPointFiveDMotionBlurSamples_, -134);
-   twoPointFiveDSamples->setDisplayLabel(QStringLiteral("2.5D Motion Blur Samples"));
+   twoPointFiveDSamples->setDisplayLabel(QStringLiteral("Motion Blur Samples"));
    twoPointFiveDSamples->setHardRange(2.0, 8.0);
    layerGroup.addProperty(twoPointFiveDSamples);
 
@@ -349,7 +352,9 @@ ArtifactAbstractLayer::getLayerPropertyGroups() const {
   opacityProp->setSoftRange(0.0, 1.0);
   opacityProp->setStep(0.01);
   opacityProp->setAnimatable(true);
-  layerGroup.addProperty(opacityProp);
+  // Opacity は Transform グループに所属させる（下記 transformGroup へ追加）。
+  // タイムライン左ペインは Transform グループのみを表示するため、
+  // Layer グループのままだと Opacity キーが左ペインに露出しない。
 
   // トランスフォームのプロパティグループ（優先度を高く設定）
   PropertyGroup transformGroup(QStringLiteral("Transform"));
@@ -486,6 +491,7 @@ ArtifactAbstractLayer::getLayerPropertyGroups() const {
   anchorYProp->setSoftRange(-anchorRangeY, anchorRangeY);
   anchorYProp->setAnimatable(true);
   transformGroup.addProperty(anchorYProp);
+  transformGroup.addProperty(opacityProp);
 
   auto inPointProp =
       makeProp(QStringLiteral("time.inPoint"), PropertyType::Integer,

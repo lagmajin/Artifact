@@ -1,4 +1,6 @@
 module;
+#include <QRectF>
+#include <QPointF>
 
 module Artifact.Widgets.LayerEditor.InteractionStateController;
 

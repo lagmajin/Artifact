@@ -5,6 +5,10 @@ module;
 #include <QAction>
 #include <QFileDialog>
 #include <QDialog>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QVBoxLayout>
 #include <QApplication>
 #include <QDebug>
 #include <QDesktopServices>
@@ -43,6 +47,7 @@ import Artifact.Export.Dialog;
 import Application.AppSettings;
 import Utils.Path;
 import Artifact.Widgets.AppDialogs;
+import Dialog.Composition;
 import Undo.UndoManager;
 import Artifact.Composition.Abstract;
 import Artifact.Composition.InitParams;
@@ -211,6 +216,7 @@ public:
     QAction* restoreLatestBackupAction = nullptr;
     QAction* closeProjectAction = nullptr;
     QAction* newCompositionAction = nullptr;
+    QAction* projectSettingsAction = nullptr;
     QAction* importAssetsAction = nullptr;
     QAction* importOtioAction = nullptr;
     QAction* importPsdAction = nullptr;
@@ -237,6 +243,7 @@ public:
     void handleSaveNumberedCopy();
     void handleRestoreLatestBackup();
     void handleNewComposition();
+    void handleProjectSettings();
     void handleImportAssets();
     void handleImportOtio();
     void handleImportPsd();
@@ -281,6 +288,8 @@ ArtifactFileMenu::Impl::Impl(ArtifactFileMenu* menu)
     newCompositionAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
     newCompositionAction->setIcon(QIcon(resolveIconPath("Studio/filemenu_new_composition.svg")));
 
+    projectSettingsAction = new QAction(menuText(QStringLiteral("menu.file.project_settings"), QStringLiteral("プロジェクト設定...")));
+
     importAssetsAction = new QAction(menuText(QStringLiteral("menu.file.import"), QStringLiteral("アセットを読み込み(&I)...")));
     importAssetsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
     importAssetsAction->setIcon(QIcon(resolveIconPath("Studio/filemenu_import_assets.svg")));
@@ -315,6 +324,7 @@ ArtifactFileMenu::Impl::Impl(ArtifactFileMenu* menu)
     menu->addAction(restoreLatestBackupAction);
     menu->addSeparator();
     menu->addAction(newCompositionAction);
+    menu->addAction(projectSettingsAction);
     menu->addAction(importAssetsAction);
     menu->addAction(importOtioAction);
     menu->addAction(importPsdAction);
@@ -344,6 +354,7 @@ ArtifactFileMenu::Impl::Impl(ArtifactFileMenu* menu)
     QObject::connect(saveNumberedCopyAction, &QAction::triggered, menu, [this]() { handleSaveNumberedCopy(); });
     QObject::connect(restoreLatestBackupAction, &QAction::triggered, menu, [this]() { handleRestoreLatestBackup(); });
     QObject::connect(newCompositionAction, &QAction::triggered, menu, [this]() { handleNewComposition(); });
+    QObject::connect(projectSettingsAction, &QAction::triggered, menu, [this]() { handleProjectSettings(); });
     QObject::connect(importAssetsAction, &QAction::triggered, menu, [this]() { handleImportAssets(); });
     QObject::connect(importOtioAction, &QAction::triggered, menu, [this]() { handleImportOtio(); });
     QObject::connect(importPsdAction, &QAction::triggered, menu, [this]() { handleImportPsd(); });
@@ -553,54 +564,52 @@ void ArtifactFileMenu::Impl::handleNewComposition()
 {
     if (!menu_) return;
 
-    // Preset selection
-    struct PresetEntry {
-        QString label;
-        ArtifactCompositionInitParams params;
-    };
-    ArtifactCompositionInitParams hd720Preset = ArtifactCompositionInitParams::hdPreset();
-    hd720Preset.setResolution(1280, 720);
-    hd720Preset.setFrameRate(30.0);
-    ArtifactCompositionInitParams vertical60Preset = ArtifactCompositionInitParams::verticalPreset();
-    vertical60Preset.setFrameRate(60.0);
-    const QVector<PresetEntry> presets = {
-        {QStringLiteral("1920 x 1080  @ 30fps (Full HD)"), ArtifactCompositionInitParams::hdPreset()},
-        {QStringLiteral("2048 x 858   @ 24fps (Cinema)"), ArtifactCompositionInitParams::cinemaPreset()},
-        {QStringLiteral("3840 x 2160  @ 30fps (4K UHD)"), ArtifactCompositionInitParams::fourKPreset()},
-        {QStringLiteral("1280 x 720   @ 30fps (HD)"), hd720Preset},
-        {QStringLiteral("1080 x 1920  @ 30fps (Vertical HD)"), ArtifactCompositionInitParams::verticalPreset()},
-        {QStringLiteral("1080 x 1920  @ 60fps (Vertical 60)"), vertical60Preset},
-        {QStringLiteral("1080 x 1080  @ 30fps (Square)"), ArtifactCompositionInitParams::squarePreset()},
-        {QStringLiteral("1920 x 1080  @ 60fps (Full HD 60)"), ArtifactCompositionInitParams::fullHd60Preset()}
-    };
-
-    bool ok = false;
-    QStringList presetLabels;
-    presetLabels.reserve(presets.size() + 1);
-    QSettings settings(QStringLiteral("ArtifactStudio"), QStringLiteral("Artifact"));
-    const QString recentPreset = settings.value(QStringLiteral("recentCompositionPresetLabel")).toString();
-    int recentIndex = -1;
-    for (int i = 0; i < presets.size(); ++i) {
-        if (presets.at(i).label == recentPreset) { recentIndex = i; break; }
+    // Composition メニューと同じ作成ダイアログへ統一する（旧2段ダイアログは廃止）。
+    auto dialog = new CreateCompositionDialog(menu_);
+    if (dialog->exec()) {
+        const ArtifactCompositionInitParams params = dialog->acceptedInitParams();
+        QTimer::singleShot(0, menu_, [params]() {
+            if (auto* service = ArtifactProjectService::instance()) {
+                service->createComposition(params);
+            }
+        });
     }
-    if (recentIndex >= 0) presetLabels.push_back(QStringLiteral("★ %1").arg(recentPreset));
-    for (const auto& preset : presets) presetLabels.push_back(preset.label);
-    const QString selected = QInputDialog::getItem(menu_, menuText(QStringLiteral("dialog.new_composition.title"), QStringLiteral("新規コンポジション")), menuText(QStringLiteral("dialog.export.preset"), QStringLiteral("プリセット:")), presetLabels, 0, false, &ok);
-    if (!ok) return;
-    const QString preset = selected.startsWith(QStringLiteral("★ ")) ? selected.mid(2) : selected;
+    dialog->deleteLater();
+}
 
-    ArtifactCompositionInitParams params = ArtifactCompositionInitParams::hdPreset();
-    for (const auto& entry : presets) {
-        if (entry.label == preset) { params = entry.params; break; }
-    }
+void ArtifactFileMenu::Impl::handleProjectSettings()
+{
+    if (!menu_) return;
+    auto* settings = ArtifactCore::ArtifactAppSettings::instance();
+    if (!settings) return;
 
-    const QString name = QInputDialog::getText(menu_, menuText(QStringLiteral("dialog.export.composition_name"), QStringLiteral("コンポジション名")), "名前:", QLineEdit::Normal, "Composition", &ok);
-    if (!ok || name.trimmed().isEmpty()) return;
-
-    settings.setValue(QStringLiteral("recentCompositionPresetLabel"), preset);
-    params.setCompositionName(UniString(name.trimmed()));
-    if (auto* svc = ArtifactProjectService::instance()) {
-        svc->createComposition(params);
+    // Project Settings (color): the default working color space for new
+    // compositions. The stored key is shared with the settings dialog's
+    // Project Defaults page and the color science panel.
+    QDialog dialog(menu_);
+    dialog.setWindowTitle(menuText(QStringLiteral("menu.file.project_settings"), QStringLiteral("プロジェクト設定")));
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(
+        menuText(QStringLiteral("dialog.project.working_color_space"), QStringLiteral("ワーキングカラースペース:")), &dialog));
+    auto* combo = new QComboBox(&dialog);
+    combo->setAccessibleName(QStringLiteral("Project working color space"));
+    combo->setAccessibleDescription(
+        QStringLiteral("Default working color space for new compositions"));
+    combo->addItems(
+        {QStringLiteral("Linear"), QStringLiteral("sRGB"),
+         QStringLiteral("Rec.709"), QStringLiteral("Rec.2020"),
+         QStringLiteral("DCI-P3"), QStringLiteral("ACEScg"),
+         QStringLiteral("ACEScct")});
+    combo->setCurrentIndex(
+        qBound(0, settings->projectWorkingColorSpaceIndex(), 6));
+    layout->addWidget(combo);
+    auto* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() == QDialog::Accepted) {
+        settings->setProjectWorkingColorSpaceIndex(combo->currentIndex());
     }
 }
 

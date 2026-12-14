@@ -225,6 +225,44 @@ bool ArtifactMarker::operator==(const ArtifactMarker& other) const {
     return position_ == other.position_;
 }
 
+QJsonObject ArtifactMarker::toJson() const {
+    QJsonObject item;
+    item.insert(QStringLiteral("position"), position_.framePosition());
+    item.insert(QStringLiteral("comment"), comment_);
+    item.insert(QStringLiteral("type"), static_cast<int>(type_));
+    item.insert(QStringLiteral("color"), color_.name(QColor::HexArgb));
+    item.insert(QStringLiteral("webLink"), webLink_);
+    item.insert(QStringLiteral("tags"), QJsonArray::fromStringList(tags_));
+    return item;
+}
+
+bool ArtifactMarker::fromJson(const QJsonObject& object) {
+    const auto positionValue = object.value(QStringLiteral("position"));
+    if (!positionValue.isDouble()) {
+        return false;
+    }
+    position_ = FramePosition(positionValue.toInt());
+    comment_ = object.value(QStringLiteral("comment")).toString();
+    const int rawType = object.value(QStringLiteral("type")).toInt(0);
+    type_ = rawType >= static_cast<int>(MarkerType::Comment) &&
+                    rawType <= static_cast<int>(MarkerType::Color)
+                ? static_cast<MarkerType>(rawType)
+                : MarkerType::Comment;
+    const QColor color(object.value(QStringLiteral("color")).toString());
+    if (color.isValid()) {
+        color_ = color;
+    }
+    webLink_ = object.value(QStringLiteral("webLink")).toString();
+    tags_.clear();
+    for (const auto& tagValue : object.value(QStringLiteral("tags")).toArray()) {
+        const QString tag = tagValue.toString().trimmed();
+        if (!tag.isEmpty()) {
+            tags_.append(tag);
+        }
+    }
+    return true;
+}
+
 // ==================== ArtifactInOutPoints::Impl ====================
 
 class ArtifactInOutPoints::Impl {

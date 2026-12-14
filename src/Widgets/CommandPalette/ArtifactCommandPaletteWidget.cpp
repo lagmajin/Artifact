@@ -428,9 +428,7 @@ void ArtifactCommandPaletteWidget::bootDummyCommandPaletteActions()
         const char* category;
     };
     static const Dummy kDummies[] = {
-        {"palette.dummy.echo", "Echo", "Print a hello to stdout (dummy)", "Palette"},
         {"palette.palette.about", "About Command Palette", "Show command palette information", "Palette"},
-        {"palette.dummy.noop", "No-Op", "Does nothing (dummy)", "Palette"},
         {"palette.layer.addMask", "Add Mask", "Add a full-source rectangular mask to the selected layer", "Layer"},
         {"palette.layer.soloSelected", "Solo Selected Layer", "Solo the selected layer and its related layers", "Layer"},
         {"palette.timeline.gotoInPoint", "Go to Composition In", "Move the playhead to the composition In point", "Timeline"},

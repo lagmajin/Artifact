@@ -67,6 +67,7 @@ import Artifact.Event.Effects.Types;
 import Event.Bus;
 import Artifact.Render.Queue.Service;
 import Artifact.Render.Queue.Presets;
+import Artifact.Service.Project;
 import Artifact.Widget.Dialog.RenderOutputSetting;
 import Artifact.Widgets.RenderQueuePresetSelector;
 import Core.FastSettingsStore;
@@ -1099,12 +1100,12 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
   presetButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   top->addWidget(title);
   top->addStretch(1);
+  top->addWidget(presetButton);
   top->addWidget(impl_->addButton);
   // Search belongs with the queue heading and the compact mock exposes only
   // the primary queue-add action in this top bar.
   impl_->runningCountLabel->setVisible(false);
   batchAllBtn->setVisible(false);
-  presetButton->setVisible(false);
   layout->addLayout(top);
 
   // Main Splitter
@@ -2352,6 +2353,30 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     dialog.setAudioChannelMode(impl_->service->jobAudioChannelModeAt(index));
     dialog.setAudioSampleRate(impl_->service->jobAudioSampleRateAt(index));
     dialog.setAudioSourcePath(impl_->service->jobAudioSourcePathAt(index));
+    // 前回このジョブ名で確定した出身形式が保存されていれば、それを初期値として表示する。
+    if (impl_->presetStore_) {
+      const QString presetKey =
+          QStringLiteral("job/%1/").arg(impl_->service->jobNameAt(index));
+      if (impl_->presetStore_->contains(presetKey + QStringLiteral("format"))) {
+        dialog.setOutputFormat(impl_->presetStore_->valueString(
+            presetKey + QStringLiteral("format"), outputFormat));
+        dialog.setCodec(impl_->presetStore_->valueString(
+            presetKey + QStringLiteral("codec"), codec));
+        dialog.setCodecProfile(impl_->presetStore_->valueString(
+            presetKey + QStringLiteral("codecProfile"), codecProfile));
+        dialog.setResolution(
+            static_cast<int>(impl_->presetStore_->valueInt64(
+                presetKey + QStringLiteral("width"), width)),
+            static_cast<int>(impl_->presetStore_->valueInt64(
+                presetKey + QStringLiteral("height"), height)));
+        dialog.setFrameRate(impl_->presetStore_->value(
+                                presetKey + QStringLiteral("fps"), fps)
+                                .toDouble());
+        dialog.setBitrateKbps(static_cast<int>(
+            impl_->presetStore_->valueInt64(
+                presetKey + QStringLiteral("bitrateKbps"), bitrateKbps)));
+      }
+    }
     const auto preflight = impl_->service->preflightRenderQueueAt(index);
     dialog.setPreflightSummary(ArtifactRenderQueueService::formatPreflightSummary(preflight));
     dialog.setPreflightDetails(ArtifactRenderQueueService::formatPreflightDetails(preflight));
@@ -2390,6 +2415,26 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
       impl_->service->setJobAudioChannelModeAt(index, dialog.audioChannelMode());
       impl_->service->setJobAudioSampleRateAt(index, dialog.audioSampleRate());
       impl_->service->setJobAudioSourcePathAt(index, dialog.audioSourcePath());
+      // 確定した出身形式をジョブ名キーで保存し、次回ダイアログ表示時の初期値にする。
+      if (impl_->presetStore_) {
+        const QString presetKey =
+            QStringLiteral("job/%1/").arg(impl_->service->jobNameAt(index));
+        impl_->presetStore_->setValue(presetKey + QStringLiteral("format"),
+                                      dialog.outputFormat());
+        impl_->presetStore_->setValue(presetKey + QStringLiteral("codec"),
+                                      dialog.codec());
+        impl_->presetStore_->setValue(presetKey + QStringLiteral("codecProfile"),
+                                      dialog.codecProfile());
+        impl_->presetStore_->setValue(presetKey + QStringLiteral("width"),
+                                      dialog.outputWidth());
+        impl_->presetStore_->setValue(presetKey + QStringLiteral("height"),
+                                      dialog.outputHeight());
+        impl_->presetStore_->setValue(presetKey + QStringLiteral("fps"),
+                                      dialog.frameRate());
+        impl_->presetStore_->setValue(presetKey + QStringLiteral("bitrateKbps"),
+                                      dialog.bitrateKbps());
+        impl_->presetStore_->sync();
+      }
       impl_->syncJobsFromService();
       impl_->syncDetailEditorsFromJob(index);
     }
@@ -2522,7 +2567,7 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
     }));
   }
 
-  connect(impl_->addButton, &QPushButton::clicked, this, [this]() {
+  auto addJobWithPresetChoice = [this, presetButton]() {
     if (!impl_->service) return;
     if (!RenderQueueManagerSupport::hasActiveComposition()) {
       QMessageBox::information(
@@ -2533,16 +2578,65 @@ W_OBJECT_IMPL(RenderQueueManagerWidget)
       return;
     }
     const int before = impl_->service->jobCount();
-    impl_->service->addRenderQueue();
+    // Preset reachability: pick a catalog preset in the selector widget
+    // (closing the dialog without choosing = plain add).
+    QString presetChoice;
+    QString chosenPresetId;
+    {
+      QDialog presetDialog(this);
+      presetDialog.setWindowTitle(QStringLiteral("Render Preset"));
+      auto *presetLayout = new QVBoxLayout(&presetDialog);
+      auto *selector = new ArtifactRenderQueuePresetSelector(&presetDialog);
+      presetLayout->addWidget(selector);
+      presetLayout->addWidget(new QLabel(
+          QStringLiteral("Double-click a preset to confirm (close = default preset)."),
+          &presetDialog));
+      QObject::connect(
+          selector, &ArtifactRenderQueuePresetSelector::presetsConfirmed,
+          &presetDialog,
+          [&presetDialog, &chosenPresetId](const QVector<QString> &ids) {
+            if (!ids.isEmpty()) {
+              chosenPresetId = ids.first();
+            }
+            presetDialog.accept();
+          });
+      if (presetDialog.exec() == QDialog::Accepted &&
+          !chosenPresetId.isEmpty()) {
+        if (const auto *preset =
+                ArtifactRenderFormatPresetManager::instance().findPresetById(
+                    chosenPresetId)) {
+          presetChoice = preset->name;
+        }
+      }
+    }
+    bool addedWithPreset = false;
+    if (!chosenPresetId.isEmpty()) {
+      if (auto *projectService = ArtifactProjectService::instance()) {
+        if (auto comp = projectService->currentComposition().lock()) {
+          impl_->service->addRenderQueueWithPreset(
+              comp->id(), comp->settings().compositionName().toQString(),
+              chosenPresetId);
+          addedWithPreset = true;
+        }
+      }
+    }
+    if (!addedWithPreset) {
+      impl_->service->addRenderQueue();
+    }
     if (impl_->service->jobCount() <= before) {
       QMessageBox::warning(this, QStringLiteral("Render"),
                            QStringLiteral("レンダーキューに追加できませんでした。"));
       impl_->logUiEvent(QStringLiteral("Add composition failed"), false);
       return;
     }
+    if (addedWithPreset) {
+      presetButton->setText(QStringLiteral("Preset:  %1").arg(presetChoice));
+    }
     impl_->logUiEvent(QStringLiteral("Composition added to render queue"));
     impl_->syncJobsFromService();
-  });
+  };
+  connect(impl_->addButton, &QPushButton::clicked, this, addJobWithPresetChoice);
+  connect(presetButton, &QToolButton::clicked, this, addJobWithPresetChoice);
 
   // Batch actions via ArtifactBatchRenderer
   connect(batchAllBtn, &QPushButton::clicked, this, [this]() {

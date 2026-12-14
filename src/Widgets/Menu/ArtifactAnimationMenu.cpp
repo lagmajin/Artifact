@@ -11,6 +11,7 @@ module;
 #include <QAction>
 #include <QActionGroup>
 #include <QHash>
+#include <QDebug>
 #include <QKeySequence>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -50,6 +51,7 @@ import Math.Interpolation.Types;
 import Transform.Hlper;
 import Animation.KeyframePatternGenerator;
 import Artifact.Service.Project;
+import Artifact.Project.Manager;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
 import Artifact.Layers.Selection.Manager;
@@ -649,12 +651,14 @@ bool bakeActiveAudioReactiveBinding(QWidget* root)
  return true;
 }
 
-bool bakeRigidBody2DSimulation(QWidget* root)
+bool bakeRigidBody2DRangeImpl(const ArtifactCompositionPtr& composition,
+                         int firstFrame, int lastFrame, QWidget* root)
 {
- auto* service = ArtifactProjectService::instance();
- const auto composition = service ? service->currentComposition().lock()
-                                  : ArtifactCompositionPtr{};
  if (!composition) return false;
+ const auto warn = [root](const QString& message) {
+  if (root) QMessageBox::warning(root, QStringLiteral("2D Physics Bake"), message);
+  else qWarning().noquote() << "2D Physics Bake:" << message;
+ };
 
  const auto bakeData = composition->exportLayerComponentSimulationBake();
  const QJsonArray cachedFrames = bakeData.value(QStringLiteral("rigidFrames"))
@@ -672,30 +676,13 @@ bool bakeRigidBody2DSimulation(QWidget* root)
   return QJsonDocument(selected).toJson(QJsonDocument::Compact);
  };
  if (cachedFrames.size() < 2) {
-  QMessageBox::information(
-      root, QStringLiteral("2D Physics Bake"),
-      QStringLiteral("No usable rigid body simulation frames are cached. Play or evaluate the simulation first."));
+  warn(QStringLiteral("No usable rigid body simulation frames are cached. Play or evaluate the simulation first."));
   return false;
  }
 
- bool accepted = false;
- const FrameRange workArea = composition->workAreaRange().normalized();
- const int defaultBakeStart = static_cast<int>(std::max<std::int64_t>(
-     workArea.start(),
-     composition->physics2DSimulationStartFrame()));
- const int firstFrame = QInputDialog::getInt(
-     root, QStringLiteral("2D Physics Bake"), QStringLiteral("Start frame"),
-     defaultBakeStart, -1000000, 1000000, 1, &accepted);
- if (!accepted) return false;
- const int lastFrame = QInputDialog::getInt(
-     root, QStringLiteral("2D Physics Bake"), QStringLiteral("End frame"),
-     static_cast<int>(workArea.end()), -1000000, 1000000, 1, &accepted);
- if (!accepted) return false;
- if (lastFrame < firstFrame || lastFrame - firstFrame > 479 ||
+ if (lastFrame < firstFrame || static_cast<qint64>(lastFrame) - firstFrame > 479 ||
      !composition->hasCompleteRigidBody2DBake(firstFrame, lastFrame)) {
-  QMessageBox::warning(
-      root, QStringLiteral("2D Physics Bake"),
-      QStringLiteral("The selected range must be contiguous, cached, and no longer than 480 frames."));
+  warn(QStringLiteral("The selected range must be contiguous, cached, and no longer than 480 frames."));
   return false;
  }
  const QByteArray simulationSnapshotBefore =
@@ -713,7 +700,7 @@ bool bakeRigidBody2DSimulation(QWidget* root)
  const auto layers = composition->allLayer();
  QSet<QString> selectedLayerIds;
  bool restrictToSelection = false;
- if (auto* selection = ArtifactLayerSelectionManager::instance()) {
+ if (auto* selection = root ? ArtifactLayerSelectionManager::instance() : nullptr) {
   const auto selectionComposition = selection->activeComposition();
   if (selectionComposition && selectionComposition->id() == composition->id()) {
    const auto selectedLayers = selection->selectedLayersInOrder();
@@ -745,9 +732,7 @@ bool bakeRigidBody2DSimulation(QWidget* root)
        !position[0].isDouble() || !position[1].isDouble() ||
        !std::isfinite(position[0].toDouble()) ||
        !std::isfinite(position[1].toDouble()) || !std::isfinite(angle)) {
-    QMessageBox::warning(
-        root, QStringLiteral("2D Physics Bake"),
-        QStringLiteral("The range contains a cloned or invalid rigid body that cannot be represented by layer transform keys."));
+    warn(QStringLiteral("The range contains a cloned or invalid rigid body that cannot be represented by layer transform keys."));
     return false;
    }
    auto layerIt = std::find_if(layers.cbegin(), layers.cend(),
@@ -842,9 +827,7 @@ bool bakeRigidBody2DSimulation(QWidget* root)
     }
    }
    if (unsupportedTransform) {
-    QMessageBox::warning(
-        root, QStringLiteral("2D Physics Bake"),
-        QStringLiteral("A body uses 3D transforms, spatial position paths, modifiers, layout, expressions, envelopes, overrides, animation layers, or a parent transform that cannot be represented safely by this bake."));
+    warn(QStringLiteral("A body uses 3D transforms, spatial position paths, modifiers, layout, expressions, envelopes, overrides, animation layers, or a parent transform that cannot be represented safely by this bake."));
     return false;
    }
    const auto parent = layer->parentLayer();
@@ -875,9 +858,7 @@ bool bakeRigidBody2DSimulation(QWidget* root)
        (knownParentScale != parentScaleByLayerId.cend() &&
         std::abs(knownParentScale.value() - parentScale) >
             1.0e-6 * std::max(1.0, knownParentScale.value()))) {
-    QMessageBox::warning(
-        root, QStringLiteral("2D Physics Bake"),
-        QStringLiteral("A parent transform has non-uniform or changing scale, shear, or perspective that Position and Rotation keys cannot preserve."));
+    warn(QStringLiteral("A parent transform has non-uniform or changing scale, shear, or perspective that Position and Rotation keys cannot preserve."));
     return false;
    }
    if (knownParentScale == parentScaleByLayerId.cend()) {
@@ -886,9 +867,7 @@ bool bakeRigidBody2DSimulation(QWidget* root)
    bool invertible = false;
    const QTransform inverseParent = parentGlobal.inverted(&invertible);
    if (!invertible) {
-    QMessageBox::warning(
-        root, QStringLiteral("2D Physics Bake"),
-        QStringLiteral("A parent transform in the selected range is not invertible."));
+    warn(QStringLiteral("A parent transform in the selected range is not invertible."));
     return false;
    }
    const QPointF bodyPosition(position[0].toDouble(), position[1].toDouble());
@@ -904,9 +883,7 @@ bool bakeRigidBody2DSimulation(QWidget* root)
 
    const ArtifactCore::RationalTime time = layer->keyframeTimeAtFrame(frame);
    if (layer->celestialOrbitMotionAt(time).enabled) {
-    QMessageBox::warning(
-        root, QStringLiteral("2D Physics Bake"),
-        QStringLiteral("Celestial Orbit motion cannot be represented by the selected transform key channels."));
+    warn(QStringLiteral("Celestial Orbit motion cannot be represented by the selected transform key channels."));
     return false;
    }
    const auto& transform = layer->transform3D();
@@ -935,13 +912,13 @@ bool bakeRigidBody2DSimulation(QWidget* root)
        authoredScaleY, authoredAnchorX, authoredAnchorY);
    const QRectF bounds = layer->localBounds();
    if (!bounds.isValid()) return false;
-   const auto offsetXProperty = layer->getProperty(
+   const auto offsetXProperty = layer->componentPropertyValue(
        QStringLiteral("component.collision.offsetX"));
-   const auto offsetYProperty = layer->getProperty(
+   const auto offsetYProperty = layer->componentPropertyValue(
        QStringLiteral("component.collision.offsetY"));
    const QPointF colliderCenter = bounds.center() + QPointF(
-       offsetXProperty ? offsetXProperty->getValue().toDouble() : 0.0,
-       offsetYProperty ? offsetYProperty->getValue().toDouble() : 0.0);
+       offsetXProperty.toDouble(),
+       offsetYProperty.toDouble());
    const QPointF currentCenter = currentLocal.map(colliderCenter);
    if (!std::isfinite(colliderCenter.x()) ||
        !std::isfinite(colliderCenter.y()) ||
@@ -1015,25 +992,19 @@ bool bakeRigidBody2DSimulation(QWidget* root)
    sampledLayers.insert(layerId);
   }
   if (sampledLayers.isEmpty()) {
-   QMessageBox::warning(
-       root, QStringLiteral("2D Physics Bake"),
-       QStringLiteral("No moving rigid bodies were found in the selected range."));
+   warn(QStringLiteral("No moving rigid bodies were found in the selected range."));
    return false;
   }
  }
 
  const int expectedSamples = lastFrame - firstFrame + 1;
  if (plans.isEmpty()) {
-  QMessageBox::warning(
-      root, QStringLiteral("2D Physics Bake"),
-      QStringLiteral("The cached range contains no bakeable moving bodies."));
+  warn(QStringLiteral("The cached range contains no bakeable moving bodies."));
   return false;
  }
  for (auto it = plans.begin(); it != plans.end(); ++it) {
   if (it->samples != expectedSamples) {
-   QMessageBox::warning(
-       root, QStringLiteral("2D Physics Bake"),
-       QStringLiteral("At least one moving body is missing a frame in the selected range."));
+   warn(QStringLiteral("At least one moving body is missing a frame in the selected range."));
    return false;
   }
  }
@@ -1066,20 +1037,20 @@ bool bakeRigidBody2DSimulation(QWidget* root)
   snapshot.y = y->getKeyFrames();
   snapshot.rotation = rotation->getKeyFrames();
   tracksBefore.insert(it.key(), std::move(snapshot));
-  const auto collision = it->layer->getProperty(
+  const auto collision = it->layer->componentPropertyValue(
       QStringLiteral("component.collision.enabled"));
-  if (collision) {
+  if (collision.isValid()) {
    componentValuesBefore.insert(
        it.key() + QStringLiteral("::component.collision.enabled"),
-       collision->getValue());
+       collision);
   }
  }
  for (const auto& layer : jointOwnersToDisable) {
-  const auto joint = layer->getProperty(QStringLiteral("component.joint.enabled"));
-  if (joint) {
+  const auto joint = layer->componentPropertyValue(QStringLiteral("component.joint.enabled"));
+  if (joint.isValid()) {
    componentValuesBefore.insert(
        layer->id().toString() + QStringLiteral("::component.joint.enabled"),
-       joint->getValue());
+       joint);
   }
  }
 
@@ -1115,7 +1086,7 @@ bool bakeRigidBody2DSimulation(QWidget* root)
            countReplaced(it->layer, QStringLiteral("transform.position.y")) +
            countReplaced(it->layer, QStringLiteral("transform.rotation")));
  }
- if (QMessageBox::question(
+ if (root && QMessageBox::question(
          root, QStringLiteral("2D Physics Bake"), preview,
          QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) !=
      QMessageBox::Yes) {
@@ -1169,15 +1140,11 @@ bool bakeRigidBody2DSimulation(QWidget* root)
       [&layerId](const ArtifactAbstractLayerPtr& candidate) {
         return candidate && candidate->id().toString() == layerId;
       });
-  const auto property = layer == layers.cend()
-      ? ArtifactCore::SharedPtr<ArtifactCore::AbstractProperty>{}
-      : (*layer)->getProperty(propertyPath);
-  stalePreview = !property || property->getValue() != it.value();
+  stalePreview = layer == layers.cend() ||
+      (*layer)->componentPropertyValue(propertyPath) != it.value();
  }
  if (stalePreview) {
-  QMessageBox::warning(
-      root, QStringLiteral("2D Physics Bake"),
-      QStringLiteral("The composition or affected properties changed after the preview. Reopen Bake and review the updated result."));
+  warn(QStringLiteral("The composition or affected properties changed after the preview. Reopen Bake and review the updated result."));
   return false;
  }
  const auto mergedTrack = [firstFrame, lastFrame](
@@ -1215,29 +1182,52 @@ bool bakeRigidBody2DSimulation(QWidget* root)
        layer, track.first, values.first, values.second,
        QStringLiteral("Bake 2D Rigid Body Transform")));
   }
-  const auto collision = layer->getProperty(
+  const auto collision = layer->componentPropertyValue(
       QStringLiteral("component.collision.enabled"));
-  if (collision && collision->getValue().toBool()) {
+  if (collision.toBool()) {
    macro->addChild(std::make_unique<SetLayerPropertyValueCommand>(
        layer, QStringLiteral("component.collision.enabled"),
-       collision->getValue(), false,
+       collision, false,
        QStringLiteral("Disable Baked 2D Rigid Body")));
   }
  }
  for (const auto& layer : jointOwnersToDisable) {
-  const auto joint = layer->getProperty(QStringLiteral("component.joint.enabled"));
-  if (!joint || !joint->getValue().toBool()) continue;
+  const auto joint = layer->componentPropertyValue(QStringLiteral("component.joint.enabled"));
+  if (!joint.toBool()) continue;
   macro->addChild(std::make_unique<SetLayerPropertyValueCommand>(
-      layer, QStringLiteral("component.joint.enabled"), joint->getValue(),
+      layer, QStringLiteral("component.joint.enabled"), joint,
       false, QStringLiteral("Disable Baked 2D Rigid Body Joint")));
  }
  auto* manager = UndoManager::instance();
  if (!manager || !manager->push(std::move(macro))) return false;
- QMessageBox::information(
+ if (root) QMessageBox::information(
      root, QStringLiteral("2D Physics Bake"),
      QStringLiteral("Baked %1 moving rigid bodies across %2 frames.")
          .arg(plans.size()).arg(expectedSamples));
  return true;
+}
+
+bool bakeRigidBody2DSimulation(QWidget* root)
+{
+ auto* service = ArtifactProjectService::instance();
+ const auto composition = service ? service->currentComposition().lock()
+                                  : ArtifactCompositionPtr{};
+ if (!composition) return false;
+
+ bool accepted = false;
+ const FrameRange workArea = composition->workAreaRange().normalized();
+ const int defaultBakeStart = static_cast<int>(std::max<std::int64_t>(
+     workArea.start(),
+     composition->physics2DSimulationStartFrame()));
+ const int firstFrame = QInputDialog::getInt(
+     root, QStringLiteral("2D Physics Bake"), QStringLiteral("Start frame"),
+     defaultBakeStart, -1000000, 1000000, 1, &accepted);
+ if (!accepted) return false;
+ const int lastFrame = QInputDialog::getInt(
+     root, QStringLiteral("2D Physics Bake"), QStringLiteral("End frame"),
+     static_cast<int>(workArea.end()), -1000000, 1000000, 1, &accepted);
+ if (!accepted) return false;
+ return bakeRigidBody2DRangeImpl(composition, firstFrame, lastFrame, root);
 }
 
 bool beginActiveAudioReactiveRecording(QWidget* root)
@@ -1486,6 +1476,14 @@ bool hasActiveExpressionTarget(QWidget* root)
  }
  return false;
 }
+}
+
+bool bakeRigidBody2DRange(const QString& compositionId, int firstFrame, int lastFrame)
+{
+ const auto found = ArtifactProjectManager::getInstance().findComposition(
+     ArtifactCore::CompositionID(compositionId));
+ return found.success && bakeRigidBody2DRangeImpl(
+     found.ptr.lock(), firstFrame, lastFrame, nullptr);
 }
 
  class ArtifactAnimationMenu::Impl {

@@ -16,6 +16,7 @@ module;
 module Artifact.Widgets.PropertyEditor;
 
 import Property.Abstract;
+import Utils.Id;
 import Artifact.Widgets.RelativeSpinBox;
 import Artifact.Widgets.ObjectPicker;
 import Artifact.Service.Project;

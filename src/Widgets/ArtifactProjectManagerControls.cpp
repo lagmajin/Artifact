@@ -4,6 +4,7 @@ module;
 #include <QDialog>
 #include <QIcon>
 #include <QLabel>
+#include <QMetaMethod>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPen>
@@ -130,7 +131,8 @@ protected:
                 color_.redF(), color_.greenF(), color_.blueF(), color_.alphaF()));
             picker.setColor(ArtifactCore::FloatColor(
                 color_.redF(), color_.greenF(), color_.blueF(), color_.alphaF()));
-            QObject::connect(&picker, &ArtifactWidgets::FloatColorPicker::colorChanged,
+            QMetaObject::connect(&picker,
+                             picker.metaObject()->method(picker.metaObject()->indexOfSignal("colorChanged(ArtifactCore::FloatColor)")),
                              this, [this](const ArtifactCore::FloatColor& picked) {
                 const QColor liveColor = QColor::fromRgbF(
                     picked.r(), picked.g(), picked.b(), picked.a());

@@ -2228,17 +2228,17 @@ bool ArtifactExpressionCopilotWidget::eventFilter(QObject* watched, QEvent* even
             // Enter advances the match instead of inserting a newline, and
             // Escape returns to the editor. Both are resolved through the
             // binding system rather than hard-coded.
-            if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFindNext)) {
+            if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFindNext, QStringLiteral("Panel.ExpressionEditor"))) {
                 impl_->findNext(false);
                 event->accept();
                 return true;
             }
-            if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFindPrevious)) {
+            if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFindPrevious, QStringLiteral("Panel.ExpressionEditor"))) {
                 impl_->findPrevious();
                 event->accept();
                 return true;
             }
-            if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFindClose)) {
+            if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFindClose, QStringLiteral("Panel.ExpressionEditor"))) {
                 impl_->applyErrorSelection(
                     -1, 0, impl_->expressionEdit->toPlainText());
                 impl_->hideFindBar();
@@ -2276,52 +2276,52 @@ bool ArtifactExpressionCopilotWidget::eventFilter(QObject* watched, QEvent* even
         // focused editor, rather than as application-wide QAction shortcuts so
         // the timeline and project panels keep their same-key commands.
         const auto& bindings = ArtifactCore::ShortcutBindings::instance();
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionComplete)) {
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionComplete, QStringLiteral("Panel.ExpressionEditor"))) {
             if (impl_->completeCurrentWord()) {
                 impl_->validateExpression();
                 event->accept();
                 return true;
             }
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFontSizeIncrease)) {
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFontSizeIncrease, QStringLiteral("Panel.ExpressionEditor"))) {
             impl_->adjustEditorFont(1);
             event->accept();
             return true;
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFontSizeDecrease)) {
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFontSizeDecrease, QStringLiteral("Panel.ExpressionEditor"))) {
             impl_->adjustEditorFont(-1);
             event->accept();
             return true;
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFontSizeReset)) {
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFontSizeReset, QStringLiteral("Panel.ExpressionEditor"))) {
             impl_->applyEditorFont(kBaseFontPointSize);
             impl_->setStatus(QStringLiteral("Font size reset"), QColor(148, 163, 184));
             event->accept();
             return true;
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFind)) {
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFind, QStringLiteral("Panel.ExpressionEditor"))) {
             impl_->showFindBar(false);
             event->accept();
             return true;
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionReplace)) {
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionReplace, QStringLiteral("Panel.ExpressionEditor"))) {
             impl_->showFindBar(true);
             event->accept();
             return true;
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFindNext) &&
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFindNext, QStringLiteral("Panel.ExpressionEditor")) &&
             impl_->findBar->isVisible()) {
             impl_->findNext(false);
             event->accept();
             return true;
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFindPrevious) &&
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFindPrevious, QStringLiteral("Panel.ExpressionEditor")) &&
             impl_->findBar->isVisible()) {
             impl_->findPrevious();
             event->accept();
             return true;
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionFindClose) &&
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionFindClose, QStringLiteral("Panel.ExpressionEditor")) &&
             impl_->findBar->isVisible()) {
             // Drop the match highlight so the editor shows no stale underline.
             impl_->applyErrorSelection(-1, 0, impl_->expressionEdit->toPlainText());
@@ -2329,12 +2329,12 @@ bool ArtifactExpressionCopilotWidget::eventFilter(QObject* watched, QEvent* even
             event->accept();
             return true;
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionToggleLineNumbers)) {
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionToggleLineNumbers, QStringLiteral("Panel.ExpressionEditor"))) {
             impl_->toggleLineNumbers();
             event->accept();
             return true;
         }
-        if (bindings.matches(keyEvent, ArtifactCore::ShortcutId::ExpressionToggleWordWrap)) {
+        if (bindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::ExpressionToggleWordWrap, QStringLiteral("Panel.ExpressionEditor"))) {
             impl_->toggleWordWrap();
             event->accept();
             return true;

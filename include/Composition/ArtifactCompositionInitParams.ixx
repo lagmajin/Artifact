@@ -23,7 +23,7 @@ export namespace Artifact {
  using Size = ArtifactCore::Size_2D;
 
  // [Vu[ݒ
- struct MotionBlurSettings {
+ struct CompositionMotionBlurSettings {
   float shutterAngle = 180.0f;      // Vb^[AOi0-720xj
   float shutterPhase = -90.0f;      // Vb^[tF[Yi-360`360xj
   int samplesPerFrame = 16;         // t[̃Tv
@@ -127,8 +127,8 @@ export namespace Artifact {
 
   // === [Vu[ݒ ===
 
-  MotionBlurSettings motionBlurSettings() const;
-  void setMotionBlurSettings(const MotionBlurSettings& settings);
+  CompositionMotionBlurSettings motionBlurSettings() const;
+  void setMotionBlurSettings(const CompositionMotionBlurSettings& settings);
   bool motionBlurEnabled() const;
   void setMotionBlurEnabled(bool enabled);
   float shutterAngle() const;

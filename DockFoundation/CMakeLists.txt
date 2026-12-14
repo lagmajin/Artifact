@@ -61,6 +61,13 @@ if(ARTIFACT_FRONTEND_MSVC AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     target_compile_options(ArtifactDockFoundation PRIVATE /WX- /wd5050 /Zc:__cplusplus /permissive- /EHsc /utf-8 $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/std:c++latest> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/experimental:module> $<$<BOOL:${ARTIFACT_COMPILER_MSVC_CL}>:/FI${CMAKE_SOURCE_DIR}/ArtifactCore/include/Compat/QtListForward.h>)
 endif()
 
+if(ARTIFACT_COMPILER_CLANG_CL OR ARTIFACT_COMPILER_CLANG_GNU)
+    target_compile_options(ArtifactDockFoundation PRIVATE -mavx2 -mbmi -mpopcnt -mlzcnt -mf16c)
+endif()
+if(ARTIFACT_COMPILER_CLANG_CL)
+    target_compile_options(ArtifactDockFoundation PRIVATE /wd4324)
+endif()
+
 if(MSVC AND _artifact_std_ifc)
     target_compile_options(ArtifactDockFoundation PRIVATE
         "/reference;std=${_artifact_std_ifc}")

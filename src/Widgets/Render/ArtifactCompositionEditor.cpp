@@ -216,6 +216,13 @@ import UI.ShortcutBindings;
 import Undo.UndoManager;
 import Configuration.LayeredConfigStore;
 import Configuration.ConfigLayer;
+import Frame.Position;
+import Utils.Id;
+import Frame.Range;
+import ImageProcessing.ProceduralTexture;
+import Artifact.Layers.FixedGeometry3D;
+import Artifact.Composition.InitParams;
+import Core.ArtifactString;
 
 namespace Artifact {
 
@@ -6470,8 +6477,7 @@ protected:
         ArtifactCore::ShortcutId::ViewBoxZoom);
     const auto bindingKey = QKeyCombination::fromCombined(binding[0]).key();
     QKeyEvent keyProbe(QEvent::KeyPress, bindingKey, modifiers);
-    if (!ArtifactCore::ShortcutBindings::instance().matches(
-            &keyProbe, ArtifactCore::ShortcutId::ViewBoxZoom)) {
+    if (!ArtifactCore::ShortcutBindings::instance().matchesInContext(&keyProbe, ArtifactCore::ShortcutId::ViewBoxZoom, QStringLiteral("Viewport.Composition"))) {
       return false;
     }
     return controller_->beginBoxZoomInteraction(
@@ -6659,7 +6665,11 @@ protected:
     }
 
     if (event->button() == Qt::LeftButton &&
-        event->modifiers().testFlag(Qt::AltModifier) &&
+        (event->modifiers().testFlag(Qt::AltModifier) ||
+         (ArtifactApplicationManager::instance() &&
+          ArtifactApplicationManager::instance()->toolManager() &&
+          ArtifactApplicationManager::instance()->toolManager()->activeTool() ==
+              ToolType::Camera)) &&
         !event->modifiers().testFlag(Qt::ControlModifier) && controller_ &&
         !controller_->isTransformGizmoHovered(
             ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
@@ -7228,7 +7238,12 @@ protected:
         setCursor(Qt::ClosedHandCursor);
         if (controller_)
           controller_->notifyViewportInteractionActivity();
-      } else if (altDown && (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
+      } else if ((altDown ||
+                  (ArtifactApplicationManager::instance() &&
+                   ArtifactApplicationManager::instance()->toolManager() &&
+                   ArtifactApplicationManager::instance()->toolManager()->activeTool() ==
+                       ToolType::Camera)) &&
+                 (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
                  controller_ &&
                  !controller_->isTransformGizmoHovered(
                      ArtifactCore::Coordinates::screenLogicalPointFromQPointF(
@@ -7549,9 +7564,7 @@ protected:
     // also wired through mousePressEvent for marquee definition; this is
     // the palette-style on/off entry.
     if (!event->isAutoRepeat() && controller_ &&
-        ArtifactCore::ShortcutBindings::instance().matches(
-            event,
-            ArtifactCore::ShortcutId::ViewInteractiveRenderRegion)) {
+        ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::ViewInteractiveRenderRegion, QStringLiteral("Viewport.Composition"))) {
       if (controller_->isInteractiveRenderRegionActive()) {
         controller_->clearInteractiveRenderRegion();
       } else {
@@ -7583,8 +7596,7 @@ protected:
     // P0-2 Tumble pivot set on Space+Z while the cursor is over the
     // viewport. ShortcutBindings is the canonical owner of the binding.
     if (!event->isAutoRepeat() && controller_ &&
-        ArtifactCore::ShortcutBindings::instance().matches(
-            event, ArtifactCore::ShortcutId::ViewTumblePivotUnderCursor)) {
+        ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::ViewTumblePivotUnderCursor, QStringLiteral("Viewport.Composition"))) {
       const QPointF pointer = mapFromGlobal(QCursor::pos());
       controller_->setTumblePivotAtViewportPos(
           ArtifactCore::Coordinates::screenLogicalPointFromQPointF(pointer));
@@ -8451,16 +8463,14 @@ protected:
       return;
     }
 
-    if (ArtifactCore::ShortcutBindings::instance().matches(
-            event, ArtifactCore::ShortcutId::CompositionViewportPieMenu)) {
+    if (ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::CompositionViewportPieMenu, QStringLiteral("Viewport.Composition"))) {
       showPieMenu();
       event->accept();
       return;
     }
 
     if (!event->isAutoRepeat() &&
-        ArtifactCore::ShortcutBindings::instance().matches(
-            event, ArtifactCore::ShortcutId::PlaybackToggle)) {
+        ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::PlaybackToggle, QStringLiteral("Viewport.Composition"))) {
       spacePressed_ = true;
       didSpacePan_ = false;
       setCursor(Qt::OpenHandCursor);
@@ -8600,12 +8610,9 @@ protected:
     // In this viewport they select the persistent gizmo; an actual pointer drag
     // owns the modal transform lifecycle and its X/Y/Z, Esc and Enter grammar.
     const auto &shortcutBindings = ArtifactCore::ShortcutBindings::instance();
-    const bool selectMoveGizmo = shortcutBindings.matches(
-        event, ArtifactCore::ShortcutId::CompositionViewportMoveGizmo);
-    const bool selectRotateGizmo = shortcutBindings.matches(
-        event, ArtifactCore::ShortcutId::CompositionViewportRotateGizmo);
-    const bool selectScaleGizmo = shortcutBindings.matches(
-        event, ArtifactCore::ShortcutId::CompositionViewportScaleGizmo);
+    const bool selectMoveGizmo = shortcutBindings.matchesInContext(event, ArtifactCore::ShortcutId::CompositionViewportMoveGizmo, QStringLiteral("Viewport.Composition"));
+    const bool selectRotateGizmo = shortcutBindings.matchesInContext(event, ArtifactCore::ShortcutId::CompositionViewportRotateGizmo, QStringLiteral("Viewport.Composition"));
+    const bool selectScaleGizmo = shortcutBindings.matchesInContext(event, ArtifactCore::ShortcutId::CompositionViewportScaleGizmo, QStringLiteral("Viewport.Composition"));
     if (selectMoveGizmo || selectRotateGizmo || selectScaleGizmo) {
       if (controller_) {
         ToolType transformTool = ToolType::Move;
@@ -8637,8 +8644,7 @@ protected:
       return;
     }
     if (!event->isAutoRepeat() &&
-        shortcutBindings.matches(event,
-                                 ArtifactCore::ShortcutId::ViewToggleMagnifier)) {
+        shortcutBindings.matchesInContext(event, ArtifactCore::ShortcutId::ViewToggleMagnifier, QStringLiteral("Viewport.Composition"))) {
       if (auto *settings = ArtifactCore::ArtifactAppSettings::instance()) {
         settings->setAccessibilityViewportMagnifierEnabled(
             !settings->accessibilityViewportMagnifierEnabled());
@@ -8647,8 +8653,7 @@ protected:
       return;
     }
     if (!event->isAutoRepeat() &&
-        shortcutBindings.matches(
-            event, ArtifactCore::ShortcutId::ViewToggleClippingWarnings)) {
+        shortcutBindings.matchesInContext(event, ArtifactCore::ShortcutId::ViewToggleClippingWarnings, QStringLiteral("Viewport.Composition"))) {
       if (controller_) {
         controller_->setViewportClippingWarningsEnabled(
             !controller_->isViewportClippingWarningsEnabled());
@@ -8690,8 +8695,7 @@ protected:
     const bool maskToolActive = activeToolManager &&
         activeToolManager->activeTool() == ToolType::Pen;
     if (!event->isAutoRepeat() && !maskToolActive &&
-        ArtifactCore::ShortcutBindings::instance().matches(
-            event, ArtifactCore::ShortcutId::LayerDeleteSelected)) {
+        ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::LayerDeleteSelected, QStringLiteral("Viewport.Composition"))) {
       auto *svc = ArtifactProjectService::instance();
       auto *active = ArtifactActiveContextService::instance();
       auto *selection = ArtifactLayerSelectionManager::instance();
@@ -8747,8 +8751,7 @@ protected:
       }
 
       if (!event->isAutoRepeat() &&
-          ArtifactCore::ShortcutBindings::instance().matches(
-              event, ArtifactCore::ShortcutId::PlaybackToggle)) {
+          ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::PlaybackToggle, QStringLiteral("Viewport.Composition"))) {
         const bool receivedPlaybackPress = spacePressed_;
         spacePressed_ = false;
         // A global shortcut may consume Space press before this widget sees it.
@@ -8812,7 +8815,7 @@ protected:
          qCDebug(compositionViewLog)
              << "[EVENT]" << event->type()
              << "obj:" << objName
-             << "visible:" << (obj && obj->isWidgetType() ? qobject_cast<QWidget*>(obj)->isVisible() : "n/a");
+             << "visible:" << (obj && obj->isWidgetType() ? (qobject_cast<QWidget*>(obj)->isVisible() ? "true" : "false") : "n/a");
          break;
        }
      }
@@ -10059,6 +10062,7 @@ public:
       emptyStateOverlays_{{nullptr, nullptr, nullptr, nullptr}};
   ViewOrientationWidget *viewOrientationWidget_ = nullptr;
   CompositionRenderController *renderController_ = nullptr;
+  TextEditCaretOverlay *textEditOverlay_ = nullptr;
   ViewportLayoutButton *viewportLayoutButton_ = nullptr;
   ViewportLayoutButton *compositionCleanupButton_ = nullptr;
   ViewportLayoutButton *workspaceModeButton_ = nullptr;
@@ -11082,7 +11086,7 @@ public:
       return false;
     }
     auto &shortcuts = ArtifactCore::ShortcutBindings::instance();
-    if (shortcuts.matches(event, ArtifactCore::ShortcutId::ImportPlacementNextSizeMode)) {
+    if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::ImportPlacementNextSizeMode, QStringLiteral("Modal.Import"))) {
       if (!importPlacementSession_.sizeAdjustSupported) {
         return false;
       }
@@ -11093,7 +11097,7 @@ public:
       event->accept();
       return true;
     }
-    if (shortcuts.matches(event, ArtifactCore::ShortcutId::ImportPlacementPreviousSizeMode)) {
+    if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::ImportPlacementPreviousSizeMode, QStringLiteral("Modal.Import"))) {
       if (!importPlacementSession_.sizeAdjustSupported) {
         return false;
       }
@@ -11104,7 +11108,7 @@ public:
       event->accept();
       return true;
     }
-    if (shortcuts.matches(event, ArtifactCore::ShortcutId::ImportPlacementReset)) {
+    if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::ImportPlacementReset, QStringLiteral("Modal.Import"))) {
       if (!importPlacementSession_.sizeAdjustSupported) {
         return false;
       }
@@ -11114,12 +11118,12 @@ public:
       event->accept();
       return true;
     }
-    if (shortcuts.matches(event, ArtifactCore::ShortcutId::ImportPlacementConfirm)) {
+    if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::ImportPlacementConfirm, QStringLiteral("Modal.Import"))) {
       finishImportPlacementSession(owner, true);
       event->accept();
       return true;
     }
-    if (shortcuts.matches(event, ArtifactCore::ShortcutId::ImportPlacementCancel)) {
+    if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::ImportPlacementCancel, QStringLiteral("Modal.Import"))) {
       finishImportPlacementSession(owner, false);
       event->accept();
       return true;
@@ -12725,6 +12729,17 @@ ArtifactCompositionEditor::ArtifactCompositionEditor(QWidget *parent)
   mainLayout->setSpacing(0);
 
   impl_->renderController_ = new CompositionRenderController(this);
+  impl_->textEditOverlay_ =
+      new TextEditCaretOverlay(impl_->renderController_, this);
+  impl_->textEditOverlay_->hide();
+  impl_->textEditOverlay_->finishRequested = [this](bool discard) {
+    if (impl_->renderController_) {
+      impl_->renderController_->finishTextEditSession(discard);
+    }
+    if (impl_->textEditOverlay_) {
+      impl_->textEditOverlay_->hide();
+    }
+  };
   impl_->panes_[0].controller = impl_->renderController_;
   for (int i = 1; i < ArtifactCompositionEditor::Impl::kViewportPaneCount; ++i) {
     impl_->panes_[i].controller = new CompositionRenderController(this);
@@ -16916,6 +16931,21 @@ void ArtifactCompositionEditor::refreshEnabledState() {
 
 CompositionRenderController* ArtifactCompositionEditor::renderController() const {
   return impl_ ? impl_->renderController_ : nullptr;
+}
+
+void ArtifactCompositionEditor::activateTextEditOverlay() {
+  if (!impl_ || !impl_->textEditOverlay_ || !impl_->renderController_ ||
+      !impl_->renderController_->isTextEditSessionActive()) {
+    return;
+  }
+  impl_->textEditOverlay_->setGeometry(rect());
+  impl_->textEditOverlay_->setPlainText(
+      impl_->renderController_->textEditSessionText());
+  impl_->textEditOverlay_->show();
+  impl_->textEditOverlay_->raise();
+  impl_->textEditOverlay_->setFocus(Qt::OtherFocusReason);
+  impl_->textEditOverlay_->placeCaretAt(
+      impl_->textEditOverlay_->toPlainText().length(), false);
 }
 
 void ArtifactCompositionEditor::setPresentationMode(bool enabled) {

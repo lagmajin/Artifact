@@ -82,10 +82,10 @@ namespace Artifact
   setMouseTracking(true);
   setMinimumHeight(26);
   setToolTip(
-      QStringLiteral("Work Area | Drag the bar to move. Ctrl+drag the bar to scale around center. Drag handles to trim."));
+      QStringLiteral("Work Area | B sets the start and N sets the end at the playhead. Drag the bar to move, Ctrl+drag to scale, or drag a handle to trim."));
   setAccessibleName(QStringLiteral("Work area"));
   setAccessibleDescription(
-      QStringLiteral("Drag the bar to move the work area, Ctrl-drag to scale it, or drag its handles to trim it"));
+      QStringLiteral("Press B to set the work area start or N to set its end at the playhead. Drag the bar to move, Ctrl-drag to scale, or drag a handle to trim."));
 }
 
  WorkAreaControl::~WorkAreaControl()

@@ -132,6 +132,7 @@ import Memory.SharedPtr;
 import Core.ArtifactArray;
 import Core.ArtifactTuple;
 import Artifact.Layer.Construction;
+import Artifact.Layer.Matte;
 import Artifact.Widgets.CompositionConstructionUndoCommand;
 
 import Artifact.Render.IRenderer;

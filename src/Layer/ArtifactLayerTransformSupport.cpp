@@ -39,15 +39,19 @@ buildTwoPointFiveDRenderPasses(const ArtifactAbstractLayer* layer,
                                int configuredMotionSamples) {
   using ArtifactCore::ContainerName;
   using ArtifactCore::NamedVector;
-  if (!layer || layer->is3D() || !enabled) {
+  if (!layer || layer->is3D()) {
     return NamedVector<TwoPointFiveDRenderPass>{
         ContainerName{"Layer.TwoPointFiveDPasses"}, {{baseTransform, 1.0f}}};
   }
+  // 2.5D perspective/depth-of-field apply only when enabled; motion-blur
+  // sampling below also applies to plain 2D layers when it is turned on.
   const float cameraDistance = std::max(1.0f, configuredCameraDistance);
-  const float depth = std::clamp(configuredDepth, -cameraDistance * 0.95f,
-                                 cameraDistance * 0.95f);
+  const float depth =
+      enabled ? std::clamp(configuredDepth, -cameraDistance * 0.95f,
+                           cameraDistance * 0.95f)
+              : 0.0f;
   const float perspectiveScale =
-      cameraDistance / std::max(1.0f, cameraDistance - depth);
+      enabled ? cameraDistance / std::max(1.0f, cameraDistance - depth) : 1.0f;
   const QPointF center = layer->localBounds().center();
   QMatrix4x4 projected = baseTransform;
   projected.translate(static_cast<float>(center.x()), static_cast<float>(center.y()), 0.0f);
@@ -63,7 +67,7 @@ buildTwoPointFiveDRenderPasses(const ArtifactAbstractLayer* layer,
                     layer->getGlobalTransformAt(timelineFrame).map(center);
     previousDelta *= std::clamp(shutterAngle / 360.0f, 0.0f, 2.0f);
   }
-  const float focusBlur = depthOfFieldEnabled
+  const float focusBlur = (enabled && depthOfFieldEnabled)
       ? std::min(maxBlur, std::abs(depth - focusDepth) /
                               std::max(1.0f, focusRange) * maxBlur)
       : 0.0f;

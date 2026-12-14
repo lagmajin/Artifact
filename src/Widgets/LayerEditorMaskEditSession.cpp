@@ -2,6 +2,7 @@ module;
 
 #include <utility>
 #include <vector>
+#include <memory>
 
 module Artifact.Widgets.LayerEditor.MaskEditSession;
 

@@ -25,6 +25,7 @@ import Artifact.Playback.AudioDiagnostics;
 import Artifact.Composition.InOutPoints;
 import Artifact.Playback.Types;
 import Utils.Optional;
+import Utils.Id;
 
 export namespace Artifact {
 
@@ -210,6 +211,20 @@ public:
   void addChapterMarkerAtCurrentFrame(const QString &name = QString());
   void deleteMarkerAtCurrentFrame();
   void clearAllMarkers();
+  void editMarkerCommentAt(const FramePosition &frame, const QString &comment);
+  void moveMarkerAt(const FramePosition &fromFrame, const FramePosition &toFrame);
+  void editMarkerAt(const FramePosition &frame, const QString &comment,
+                    const QString &webLink, const QStringList &tags,
+                    const QString &colorHex);
+  void addLayerMarkerAt(const ArtifactCore::LayerID &layerId,
+                        const FramePosition &frame, const QString &comment);
+  void editLayerMarkerAt(const ArtifactCore::LayerID &layerId,
+                         const FramePosition &frame, const QString &comment,
+                         const QString &webLink, const QStringList &tags,
+                         const QString &colorHex);
+  void moveLayerMarkerAt(const ArtifactCore::LayerID &layerId,
+                         const FramePosition &fromFrame,
+                         const FramePosition &toFrame);
 
   // RAM preview cache
   void setRamPreviewEnabled(bool enabled);

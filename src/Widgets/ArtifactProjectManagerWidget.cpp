@@ -190,6 +190,13 @@ import Utils.Path;
 import Undo.UndoManager;
 import UI.ShortcutBindings;
 import Settings.Accessibility;
+import Frame.Position;
+import Color.Float;
+import Frame.Range;
+import ImageProcessing.ProceduralTexture;
+import Container.Debug;
+import Artifact.Composition.InitParams;
+import Artifact.Composition.Result;
 
 namespace Artifact {
 
@@ -265,6 +272,53 @@ QVector<FootageImpactRow> assessFootageFrameRateChange(
 
 namespace {
 constexpr auto kProjectContext = "Workspace.Project";
+
+// Projectパネルからの再リンクをUndoへ記録するコマンド
+// （Asset Browser側 RelinkAssetCommand と同型。呼び出し側が先に適用してから push する）。
+class ProjectRelinkFootageCommand final : public UndoCommand {
+public:
+  ProjectRelinkFootageCommand(QString oldPath, QString newPath)
+      : oldPath_(std::move(oldPath)), newPath_(std::move(newPath)) {}
+
+  void undo() override {
+    lastOperationSucceeded_ = false;
+    if (auto* service = ArtifactProjectService::instance()) {
+      lastOperationSucceeded_ =
+          service->relinkFootageByPath(newPath_, oldPath_, true);
+    }
+  }
+
+  void redo() override {
+    if (firstRedo_) {
+      firstRedo_ = false;
+      lastOperationSucceeded_ = true;
+      return;
+    }
+    lastOperationSucceeded_ = false;
+    if (auto* service = ArtifactProjectService::instance()) {
+      lastOperationSucceeded_ = service->relinkFootageByPath(oldPath_, newPath_);
+    }
+  }
+
+  bool lastOperationSucceeded() const override {
+    return lastOperationSucceeded_;
+  }
+
+  size_t estimatedMemoryBytes() const override {
+    return sizeof(*this) +
+           static_cast<size_t>(oldPath_.size() + newPath_.size()) * sizeof(QChar);
+  }
+
+  QString label() const override {
+    return QStringLiteral("Relink Footage");
+  }
+
+private:
+  QString oldPath_;
+  QString newPath_;
+  bool firstRedo_ = true;
+  bool lastOperationSucceeded_ = true;
+};
 
 void collectProjectItemAssetPaths(const QJsonArray& items,
                                   QSet<QString>& assetPaths)
@@ -3157,17 +3211,50 @@ void ArtifactProjectView::contextMenuEvent(QContextMenuEvent* event) {
             }, loadProjectViewIcon(QStringLiteral("Studio/content_copy.svg")));
             addTrackedAction(QStringLiteral("relink_selected_footage"), QStringLiteral("Relink Selected Footage..."), [this, contextItem, svc]() {
                 if (!svc || !contextItem || contextItem->type() != eProjectItemType::Footage) return;
+                const QString oldPath = static_cast<FootageItem*>(contextItem)->filePath;
                 const QString root = QFileDialog::getExistingDirectory(this, "Relink Selected Footage - Search Root");
                 if (root.isEmpty()) return;
-                QVector<FootageItem*> targets;
-                targets.append(static_cast<FootageItem*>(contextItem));
-                const int relinked = Impl::relinkMissingFootage(root, targets);
-                if (relinked > 0) {
-                    ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
-                        ProjectChangedEvent{QString(), QString()});
+                // ファイル名先頭一致のサイレント書換えを廃止し、候補提示＋確認方式へ統一する。
+                const auto candidates = svc->findRelinkCandidates(oldPath, root, 32);
+                if (candidates.isEmpty()) {
+                    QMessageBox::information(this, "No Relink Candidates",
+                                             QString("No matching candidates were found below:\n%1").arg(root));
+                    return;
                 }
+                QStringList labels;
+                labels.reserve(candidates.size());
+                for (const auto& candidate : candidates) {
+                    labels.push_back(QStringLiteral("[%1] %2")
+                                         .arg(candidate.score)
+                                         .arg(QDir::toNativeSeparators(candidate.path)));
+                }
+                bool ok = false;
+                const QString selected = QInputDialog::getItem(
+                    this, QStringLiteral("Relink Candidates"), QStringLiteral("Candidate:"),
+                    labels, 0, false, &ok);
+                if (!ok) return;
+                const int selectedIndex = labels.indexOf(selected);
+                if (selectedIndex < 0 || selectedIndex >= candidates.size()) return;
+                const QString newPath = candidates.at(selectedIndex).path;
+                if (!svc->relinkFootageByPath(oldPath, newPath)) {
+                    QMessageBox::warning(this, "Relink Failed",
+                                         QStringLiteral("The selected candidate could not be relinked."));
+                    return;
+                }
+                if (auto* undo = UndoManager::instance()) {
+                    if (!undo->push(std::make_unique<ProjectRelinkFootageCommand>(
+                            oldPath, newPath))) {
+                        svc->relinkFootageByPath(newPath, oldPath, true);
+                        QMessageBox::warning(
+                            this, QStringLiteral("Relink Not Recorded"),
+                            QStringLiteral("The relink could not be recorded in Undo history and was reverted."));
+                        return;
+                    }
+                }
+                ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
+                    ProjectChangedEvent{QString(), QString()});
                 QMessageBox::information(this, "Relink Result",
-                                         QString("Relinked %1 file(s).").arg(relinked));
+                                         QString("Relinked %1 file(s).").arg(1));
             }, loadProjectViewIcon(QStringLiteral("Studio/link.svg")));
         }
 
@@ -4010,8 +4097,7 @@ void ArtifactProjectView::focusOutEvent(QFocusEvent* event)
 
  void ArtifactProjectView::keyPressEvent(QKeyEvent* event)
  {
-     if (event && ArtifactCore::ShortcutBindings::instance().matches(
-                      event, ArtifactCore::ShortcutId::ProjectRefresh)) {
+     if (event && ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::ProjectRefresh, QStringLiteral("Workspace.Project"))) {
          ArtifactCore::globalEventBus().publish<ProjectChangedEvent>(
              ProjectChangedEvent{QString(), QString()});
          event->accept();
@@ -4064,8 +4150,7 @@ void ArtifactProjectView::focusOutEvent(QFocusEvent* event)
      }
      
      // R キーで選択フッテージをエクスプローラーで表示
-     if (event && shortcutBindings.matches(
-                      event, ArtifactCore::ShortcutId::ProjectRevealInExplorer)) {
+     if (event && shortcutBindings.matchesInContext(event, ArtifactCore::ShortcutId::ProjectRevealInExplorer, QStringLiteral("Workspace.Project"))) {
          QModelIndex idx = currentIndex();
          if (idx.isValid()) {
              QModelIndex sourceIdx = idx;

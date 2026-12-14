@@ -15,6 +15,7 @@ module;
 module Artifact.Widgets.TemplateLibrary;
 
 import Artifact.Service.Project;
+import Artifact.Composition.Abstract;
 import Undo.UndoManager;
 
 namespace {

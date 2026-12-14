@@ -87,7 +87,7 @@ constexpr int kPropertyRowLabelWidth = 132;
 constexpr int kPropertyRowMarginH = 8;
 constexpr int kPropertyRowMarginV = 3;
 constexpr int kPropertyRowSpacing = 6;
-constexpr int kPropertyActionSpacing = 4;
+constexpr int kPropertyActionSpacing = 2;
 constexpr int kPropertyNavButtonWidth = 14;
 constexpr int kPropertyNavButtonHeight = 22;
 constexpr int kPropertyKeyButtonSize = 22;
@@ -107,23 +107,32 @@ struct PropertyRowActionGeometry {
   std::array<int, 6> slotIndices{};
   int start = 0;
   int width = 0;
+
+  int editorRight() const {
+    return start - (width > 0 ? kPropertyActionSpacing : 0);
+  }
+
+  int labelWidth(int preferred) const {
+    constexpr int minEditorWidth = 40;
+    const int available = editorRight() - kPropertyRowMarginH -
+                          kPropertyRowSpacing - minEditorWidth;
+    return std::min(std::clamp(preferred, 96, 240), std::max(0, available));
+  }
 };
 
 PropertyRowActionGeometry propertyRowActionGeometry(
-    const int rowWidth, const bool hovered, const bool keyVisible,
+    const int rowWidth, const bool keyVisible,
     const bool navigationVisible, const bool resetVisible,
     const bool expressionVisible, const bool favoriteVisible) {
-  // An AE-style property row keeps its animation state visible, but reserves
-  // no empty toolbar for secondary actions. The full action cluster expands
-  // only while the row is being targeted.
+  // Painting, hit testing and editor layout share stable slots across hover changes.
   PropertyRowActionGeometry geometry;
   geometry.visible = {
-      hovered && keyVisible && navigationVisible,
+      keyVisible && navigationVisible,
       keyVisible,
-      hovered && keyVisible && navigationVisible,
-      hovered && resetVisible,
-      hovered && expressionVisible,
-      hovered && favoriteVisible};
+      keyVisible && navigationVisible,
+      resetVisible,
+      expressionVisible,
+      favoriteVisible};
   geometry.slotIndices.fill(-1);
   int count = 0;
   for (int index = 0; index < static_cast<int>(geometry.visible.size());
@@ -919,8 +928,6 @@ void ArtifactPropertyEditorRowWidget::updateAuxControlVisibility() {
       !prevKeyBtn_ || !nextKeyBtn_) {
     return;
   }
-  const bool hover = underMouse();
-  const bool keyVisible = keyframeButton_->property("baseVisible").toBool();
   const bool resetVisible = resetButton_->property("baseVisible").toBool();
   const bool exprVisible = expressionButton_->property("baseVisible").toBool();
   const bool navVisible = prevKeyBtn_->property("baseVisible").toBool() &&
@@ -928,14 +935,14 @@ void ArtifactPropertyEditorRowWidget::updateAuxControlVisibility() {
   const bool favVisible =
       favoriteButton_ && favoriteButton_->property("baseVisible").toBool();
 
-  resetButton_->setEnabled(resetVisible && hover);
-  const bool expressionActive = property("expressionActive").toBool();
-  expressionButton_->setEnabled(exprVisible && (hover || expressionActive));
+  resetButton_->setEnabled(resetVisible);
+  expressionButton_->setEnabled(exprVisible);
   if (favoriteButton_) {
-    favoriteButton_->setEnabled(favVisible && hover);
+    favoriteButton_->setEnabled(favVisible);
   }
   prevKeyBtn_->setEnabled(navVisible);
   nextKeyBtn_->setEnabled(navVisible);
+  updateOwnedGeometry();
 }
 
 void ArtifactPropertyEditorRowWidget::updateOwnedGeometry() {
@@ -943,17 +950,16 @@ void ArtifactPropertyEditorRowWidget::updateOwnedGeometry() {
     return;
   }
   const int margin = kPropertyRowMarginH;
-  const int labelWidth = std::clamp(label_->minimumWidth(), 96, 240);
   const auto actions = propertyRowActionGeometry(
-      width(), underMouse(), keyframeButton_->property("baseVisible").toBool(),
+      width(), keyframeButton_->property("baseVisible").toBool(),
       prevKeyBtn_->property("baseVisible").toBool() &&
           nextKeyBtn_->property("baseVisible").toBool(),
       resetButton_->property("baseVisible").toBool(),
       expressionButton_->property("baseVisible").toBool(),
       favoriteButton_->property("baseVisible").toBool());
-  const int editorLeft = margin + labelWidth + kPropertyRowSpacing;
-  const int editorWidth = std::max(
-      40, width() - editorLeft - actions.width - margin);
+  const int editorLeft = margin + actions.labelWidth(label_->minimumWidth()) +
+                         kPropertyRowSpacing;
+  const int editorWidth = std::max(0, actions.editorRight() - editorLeft);
   editor_->setGeometry(editorLeft, kPropertyRowMarginV, editorWidth,
                        std::max(1, height() - 2 * kPropertyRowMarginV));
   if (inlineEditorWidget_) {
@@ -975,9 +981,8 @@ void ArtifactPropertyEditorRowWidget::mousePressEvent(QMouseEvent *event) {
     QWidget::mousePressEvent(event);
     return;
   }
-  const bool hover = underMouse();
   const auto actions = propertyRowActionGeometry(
-      width(), hover, keyframeButton_->property("baseVisible").toBool(),
+      width(), keyframeButton_->property("baseVisible").toBool(),
       prevKeyBtn_->property("baseVisible").toBool() &&
           nextKeyBtn_->property("baseVisible").toBool(),
       resetButton_->property("baseVisible").toBool(),
@@ -1021,21 +1026,16 @@ void ArtifactPropertyEditorRowWidget::updateRowVisualState() {
   }
   hoverActive_ = nextHoverActive;
   editorFocusActive_ = nextEditorFocusActive;
-  // Hover changes the visible action cluster, so the native value editor
-  // must reclaim or release that space at the same time as the owner-draw.
-  updateOwnedGeometry();
   update();
 }
 
 void ArtifactPropertyEditorRowWidget::enterEvent(QEnterEvent *event) {
   QWidget::enterEvent(event);
-  updateAuxControlVisibility();
   updateRowVisualState();
 }
 
 void ArtifactPropertyEditorRowWidget::leaveEvent(QEvent *event) {
   QWidget::leaveEvent(event);
-  updateAuxControlVisibility();
   updateRowVisualState();
 }
 
@@ -1292,7 +1292,15 @@ void ArtifactPropertyEditorRowWidget::paintEvent(QPaintEvent *event) {
   }
 
   const int margin = kPropertyRowMarginH;
-  const int labelWidth = std::clamp(label_->minimumWidth(), 96, 240);
+  const bool keyVisible = keyframeButton_->property("baseVisible").toBool();
+  const bool navVisible = prevKeyBtn_->property("baseVisible").toBool() &&
+                          nextKeyBtn_->property("baseVisible").toBool();
+  const auto actions = propertyRowActionGeometry(
+      width(), keyVisible, navVisible,
+      resetButton_->property("baseVisible").toBool(),
+      expressionButton_->property("baseVisible").toBool(),
+      favoriteButton_->property("baseVisible").toBool());
+  const int labelWidth = actions.labelWidth(label_->minimumWidth());
   QRect labelRect(margin, kPropertyRowMarginV, labelWidth,
                   height() - 2 * kPropertyRowMarginV);
   painter.setPen(isEnabled() ? blendColor(text, background, 0.10)
@@ -1303,14 +1311,6 @@ void ArtifactPropertyEditorRowWidget::paintEvent(QPaintEvent *event) {
   }
   painter.drawText(labelRect, Qt::AlignVCenter | Qt::AlignLeft, labelText);
 
-  const bool keyVisible = keyframeButton_->property("baseVisible").toBool();
-  const bool navVisible = prevKeyBtn_->property("baseVisible").toBool() &&
-                          nextKeyBtn_->property("baseVisible").toBool();
-  const auto actions = propertyRowActionGeometry(
-      width(), hovered, keyVisible, navVisible,
-      resetButton_->property("baseVisible").toBool(),
-      expressionButton_->property("baseVisible").toBool(),
-      favoriteButton_->property("baseVisible").toBool());
   const QString glyphs[6] = {QStringLiteral("‹"), QStringLiteral("◆"),
                              QStringLiteral("›"), QStringLiteral("↶"),
                              QStringLiteral("ƒx"), QStringLiteral("★")};

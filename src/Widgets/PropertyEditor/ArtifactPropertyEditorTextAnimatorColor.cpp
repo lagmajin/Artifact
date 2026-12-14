@@ -40,6 +40,7 @@ module;
 module Artifact.Widgets.PropertyEditor;
 
 import Property.Abstract;
+import FloatRGBA;
 import Color.Float;
 import Artifact.Widgets.RelativeSpinBox;
 import FloatColorPickerDialog;

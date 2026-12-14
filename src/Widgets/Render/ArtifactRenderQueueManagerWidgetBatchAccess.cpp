@@ -1,3 +1,6 @@
+module;
+#include <QString>
+
 module Artifact.Widgets.Render.QueueManager;
 
 import Artifact.Render.Batch;

@@ -21,6 +21,7 @@ module;
 #include <QFrame>
 #include <QFontMetrics>
 #include <QComboBox>
+#include <QStandardItemModel>
 #include <QAbstractItemView>
 #include <QAbstractScrollArea>
 #include <QDoubleSpinBox>
@@ -1190,7 +1191,16 @@ public:
         playbackRangeCombo_->setFixedSize(140, 24);
         playbackRangeCombo_->addItem(QStringLiteral("コンポジション全体"), QVariant::fromValue(PlaybackRangeMode::All));
         playbackRangeCombo_->addItem(QStringLiteral("ワークエリア"), QVariant::fromValue(PlaybackRangeMode::WorkArea));
-        playbackRangeCombo_->addItem(QStringLiteral("選択範囲"), QVariant::fromValue(PlaybackRangeMode::Selection));
+        playbackRangeCombo_->addItem(QStringLiteral("選択範囲（未実装）"), QVariant::fromValue(PlaybackRangeMode::Selection));
+        // Selection range is not implemented in the playback service yet;
+        // disable the choice with the reason visible instead of leaving a
+        // dead option that silently behaves like the full composition.
+        if (auto *rangeModel = qobject_cast<QStandardItemModel *>(
+                playbackRangeCombo_->model())) {
+            if (auto *selectionItem = rangeModel->item(playbackRangeCombo_->count() - 1)) {
+                selectionItem->setEnabled(false);
+            }
+        }
         {
             QPalette pal = playbackRangeCombo_->palette();
             pal.setColor(QPalette::Window, QColor(ArtifactCore::currentDCCTheme().secondaryBackgroundColor));
@@ -1642,6 +1652,7 @@ public:
                 } else {
                     service->prewarmRamPreviewAroundCurrentFrame();
                 }
+                service->play();
             }
         });
 

@@ -1193,7 +1193,10 @@ void AudioMixerWidget::refreshBuses() {
         hasMaster = hasMaster || isMaster;
 
         auto* strip = new AudioChannelStripWidget(
-            bus, mixer_, [this]() { refreshBuses(); }, this, onRoutingChanged_);
+            bus, mixer_, [this]() { refreshBuses(); }, this,
+            [this](const QJsonObject& before, const QJsonObject& after) {
+                if (onRoutingChanged_) onRoutingChanged_(before, after);
+            });
         strip->setFixedWidth(isMaster ? 120 : 80);
         layout()->addWidget(strip);
         strips_.push_back(strip);

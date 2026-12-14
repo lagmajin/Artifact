@@ -122,6 +122,7 @@ import Artifact.Tool.Manager;
 import Application.AppSettings;
 import Artifact.Composition.Abstract;
 import Artifact.Composition.InOutPoints;
+import Artifact.Composition.Result;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Audio;
 import Artifact.Audio.Waveform;
@@ -143,6 +144,9 @@ import Property.Abstract;
 import Animation.Value;
 import Artifact.Effect.Abstract;
 import Frame.Position;
+import Audio.Segment;
+import Memory.SharedPtr;
+import Frame.Range;
 import Undo.UndoManager;
 import Time.Rational;
 import Translation.Manager;
@@ -6149,7 +6153,10 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
     }
   });
   impl_->clearSearchShortcut_ = clearSearchShortcut;
-  auto *findNextShortcut = new QShortcut(QKeySequence(Qt::Key_F3), this);
+  auto *findNextShortcut = new QShortcut(
+      ArtifactCore::ShortcutBindings::instance().shortcut(
+          ArtifactCore::ShortcutId::TimelineFindNext),
+      this);
   findNextShortcut->setContext(Qt::WidgetWithChildrenShortcut);
   QObject::connect(findNextShortcut, &QShortcut::activated, this, [this, searchBar]() {
     if (!impl_) {
@@ -6161,7 +6168,10 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
     }
     jumpToKeyframeHit(+1);
   });
-  auto *findPrevShortcut = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F3), this);
+  auto *findPrevShortcut = new QShortcut(
+      ArtifactCore::ShortcutBindings::instance().shortcut(
+          ArtifactCore::ShortcutId::TimelineFindPrevious),
+      this);
   findPrevShortcut->setContext(Qt::WidgetWithChildrenShortcut);
   QObject::connect(findPrevShortcut, &QShortcut::activated, this, [this, searchBar]() {
     if (!impl_) {
@@ -6173,7 +6183,10 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
     }
     jumpToKeyframeHit(-1);
   });
-  auto *findNextEnterShortcut = new QShortcut(QKeySequence(Qt::Key_Return), this);
+  auto *findNextEnterShortcut = new QShortcut(
+      ArtifactCore::ShortcutBindings::instance().shortcut(
+          ArtifactCore::ShortcutId::TimelineFindNextEnter),
+      this);
   findNextEnterShortcut->setContext(Qt::WidgetWithChildrenShortcut);
   QObject::connect(findNextEnterShortcut, &QShortcut::activated, this,
                    [this, searchBar]() {
@@ -6186,7 +6199,10 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
                      }
                      jumpToKeyframeHit(+1);
                    });
-  auto *findNextEnterPadShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), this);
+  auto *findNextEnterPadShortcut = new QShortcut(
+      ArtifactCore::ShortcutBindings::instance().shortcut(
+          ArtifactCore::ShortcutId::TimelineFindNextEnterPad),
+      this);
   findNextEnterPadShortcut->setContext(Qt::WidgetWithChildrenShortcut);
   QObject::connect(findNextEnterPadShortcut, &QShortcut::activated, this,
                    [this, searchBar]() {
@@ -6199,7 +6215,10 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
                      }
                      jumpToKeyframeHit(+1);
                    });
-  auto *findPrevEnterShortcut = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Return), this);
+  auto *findPrevEnterShortcut = new QShortcut(
+      ArtifactCore::ShortcutBindings::instance().shortcut(
+          ArtifactCore::ShortcutId::TimelineFindPreviousEnter),
+      this);
   findPrevEnterShortcut->setContext(Qt::WidgetWithChildrenShortcut);
   QObject::connect(findPrevEnterShortcut, &QShortcut::activated, this,
                    [this, searchBar]() {
@@ -6212,7 +6231,10 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
                      }
                      jumpToKeyframeHit(-1);
                    });
-  auto *findPrevEnterPadShortcut = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Enter), this);
+  auto *findPrevEnterPadShortcut = new QShortcut(
+      ArtifactCore::ShortcutBindings::instance().shortcut(
+          ArtifactCore::ShortcutId::TimelineFindPreviousEnterPad),
+      this);
   findPrevEnterPadShortcut->setContext(Qt::WidgetWithChildrenShortcut);
   QObject::connect(findPrevEnterPadShortcut, &QShortcut::activated, this,
                    [this, searchBar]() {
@@ -6225,7 +6247,12 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
                      }
                      jumpToKeyframeHit(-1);
                    });
-  auto *tabCurveEditorShortcut = new QShortcut(QKeySequence(Qt::Key_Tab), this);
+  // Graph toggle is driven by ShortcutBindings (default: Tab) instead of a
+  // hardcoded sequence; the keyPress matches() path covers rebinding.
+  auto *tabCurveEditorShortcut = new QShortcut(
+      ArtifactCore::ShortcutBindings::instance().shortcut(
+          ArtifactCore::ShortcutId::TimelineToggleGraphMode),
+      this);
   tabCurveEditorShortcut->setContext(Qt::WidgetWithChildrenShortcut);
   QObject::connect(tabCurveEditorShortcut, &QShortcut::activated, this, [this]() {
     if (!impl_) {
@@ -7257,6 +7284,8 @@ ArtifactTimelineWidget::ArtifactTimelineWidget(QWidget *parent /*=nullptr*/)
   painterTrackView->setProperty("timelineDrawPlayhead", false);
   auto curveEditor = impl_->curveEditor_ = new ArtifactCurveEditorWidget();
   painterTrackView->setDurationFrames(kDefaultTimelineFrames);
+  painterTrackView->setGraphEditorToggleCallback(
+      [this]() { toggleGraphEditorMode(true, Qt::MouseFocusReason); });
   painterTrackView->setTrackCount(1);
   painterTrackView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   curveEditor->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -9044,6 +9073,7 @@ void ArtifactTimelineWidget::setComposition(const CompositionID &id) {
 
   if (impl_->painterTrackView_) {
     impl_->painterTrackView_->setCompositionMarkers({});
+    impl_->painterTrackView_->setLayerMarkers({});
     impl_->compositionChangedSubscription_.disconnect();
     impl_->markerChangedSubscription_.disconnect();
     struct UpdateRestoreGuard {
@@ -9371,6 +9401,7 @@ void ArtifactTimelineWidget::refreshTracks() {
   }
   QVector<ArtifactTimelineTrackPainterView::TrackClipVisual> painterClips;
   painterClips.reserve(visibleRows.size());
+  QVector<ArtifactTimelineTrackPainterView::LayerMarkerVisual> painterLayerMarkers;
   int audioTrackCount = 0;
   int waveformReadyCount = 0;
   QString firstWaveformPreview;
@@ -9439,6 +9470,23 @@ void ArtifactTimelineWidget::refreshTracks() {
         composition ? composition->layerById(row.layerId) : nullptr;
     if (!layer) {
       continue;
+    }
+
+    for (const auto* marker : layer->markers()) {
+      if (!marker) {
+        continue;
+      }
+      ArtifactTimelineTrackPainterView::LayerMarkerVisual markerVisual;
+      markerVisual.layerId = layer->id();
+      markerVisual.trackIndex = trackIndex;
+      markerVisual.frame = marker->position().framePosition();
+      if (!std::isfinite(markerVisual.frame)) {
+        continue;
+      }
+      markerVisual.comment = marker->comment();
+      markerVisual.color = marker->color();
+      markerVisual.chapter = marker->type() == MarkerType::Chapter;
+      painterLayerMarkers.push_back(std::move(markerVisual));
     }
 
     const double clipStart =
@@ -10056,6 +10104,7 @@ void ArtifactTimelineWidget::refreshTracks() {
         std::max(1.0, durationFrames));
     syncPlayheadOverlay();
     impl_->painterTrackView_->setClips(painterClips);
+    impl_->painterTrackView_->setLayerMarkers(painterLayerMarkers);
     const double syncedOffset = impl_->layerTimelinePanel_
         ? impl_->layerTimelinePanel_->verticalOffset()
         : impl_->painterTrackView_->verticalOffset();
@@ -10247,103 +10296,103 @@ void ArtifactTimelineWidget::keyPressEvent(QKeyEvent *event) {
     applyInterpolationToSelectedKeyframes(interpolation);
     return true;
   };
-  if (shortcuts.matches(event, ArtifactCore::ShortcutId::Undo)) {
+  if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::Undo, QStringLiteral("Workspace.Timeline"))) {
     if (auto *mgr = UndoManager::instance()) {
       mgr->undo();
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::Redo)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::Redo, QStringLiteral("Workspace.Timeline"))) {
     if (auto *mgr = UndoManager::instance()) {
       mgr->redo();
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineToggleCurveEditor)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineToggleCurveEditor, QStringLiteral("Workspace.Timeline"))) {
     if (toggleCurveEditor()) {
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineToggleGraphMode)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineToggleGraphMode, QStringLiteral("Workspace.Timeline"))) {
     if (toggleGraphMode()) {
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineEaseIn)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineEaseIn, QStringLiteral("Workspace.Timeline"))) {
     if (applyInterpolation(ArtifactCore::InterpolationType::EaseIn)) {
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineEaseOut)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineEaseOut, QStringLiteral("Workspace.Timeline"))) {
     if (applyInterpolation(ArtifactCore::InterpolationType::EaseOut)) {
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineEaseInOut)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineEaseInOut, QStringLiteral("Workspace.Timeline"))) {
     if (applyInterpolation(ArtifactCore::InterpolationType::EaseInOut)) {
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineSelectionTool)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineSelectionTool, QStringLiteral("Workspace.Timeline"))) {
     if (auto *app = ArtifactApplicationManager::instance()) {
       app->toolManager()->setActiveTool(ToolType::Selection);
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineHandTool)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineHandTool, QStringLiteral("Workspace.Timeline"))) {
     if (auto *app = ArtifactApplicationManager::instance()) {
       app->toolManager()->setActiveTool(ToolType::Hand);
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineZoomTool)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineZoomTool, QStringLiteral("Workspace.Timeline"))) {
     if (auto *app = ArtifactApplicationManager::instance()) {
       app->toolManager()->setActiveTool(ToolType::Zoom);
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineRotateTool)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineRotateTool, QStringLiteral("Workspace.Timeline"))) {
     if (auto *app = ArtifactApplicationManager::instance()) {
       app->toolManager()->setActiveTool(ToolType::Rotation);
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineSlideTool)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineSlideTool, QStringLiteral("Workspace.Timeline"))) {
     if (auto *app = ArtifactApplicationManager::instance()) {
       app->toolManager()->setActiveTool(ToolType::Slide);
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineAddMarker)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineAddMarker, QStringLiteral("Workspace.Timeline"))) {
     if (auto *svc = ArtifactPlaybackService::instance()) {
       svc->addMarkerAtCurrentFrame();
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineNextMarker)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineNextMarker, QStringLiteral("Workspace.Timeline"))) {
     if (auto *svc = ArtifactPlaybackService::instance()) {
       svc->goToNextMarker();
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelinePreviousMarker)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelinePreviousMarker, QStringLiteral("Workspace.Timeline"))) {
     if (auto *svc = ArtifactPlaybackService::instance()) {
       svc->goToPreviousMarker();
       event->accept();
       return;
     }
   }
-  if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineZoomIn)) {
+  if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineZoomIn, QStringLiteral("Workspace.Timeline"))) {
     if (zoomTimelineBy(1.12)) {
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineZoomOut)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineZoomOut, QStringLiteral("Workspace.Timeline"))) {
     if (zoomTimelineBy(1.0 / 1.12)) {
       event->accept();
       return;
     }
-  } else if (shortcuts.matches(event, ArtifactCore::ShortcutId::TimelineZoomReset)) {
+  } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::TimelineZoomReset, QStringLiteral("Workspace.Timeline"))) {
     if (resetTimelineZoom()) {
       event->accept();
       return;
@@ -10424,10 +10473,10 @@ void ArtifactTimelineWidget::keyPressEvent(QKeyEvent *event) {
     }
   }
 
-  if (shortcuts.matches(event, ArtifactCore::ShortcutId::LayerDeleteSelected) ||
-      ((event->key() == Qt::Key_Delete ||
-        event->key() == Qt::Key_Backspace) &&
-       event->modifiers() == Qt::NoModifier)) {
+  if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::LayerDeleteSelected, QStringLiteral("Workspace.Timeline")) ||
+      shortcuts.matchesInContext(
+          event, ArtifactCore::ShortcutId::LayerDeleteSelectedBackspace,
+          QStringLiteral("Workspace.Timeline"))) {
     if (impl_ && impl_->layerTimelinePanel_ &&
         impl_->layerTimelinePanel_->deleteSelectedMask()) {
       event->accept();
@@ -10519,12 +10568,18 @@ void ArtifactTimelineWidget::keyPressEvent(QKeyEvent *event) {
     return;
   }
 
-  // I / O キーでワークエリアの IN / OUT を設定
-  if (event->key() == Qt::Key_I || event->key() == Qt::Key_O) {
+  // I / O キーでワークエリアの IN / OUT を設定（バインド駆動）
+  const bool workAreaStartPressed = shortcuts.matchesInContext(
+      event, ArtifactCore::ShortcutId::TimelineSetWorkAreaStart,
+      QStringLiteral("Workspace.Timeline"));
+  const bool workAreaEndPressed = shortcuts.matchesInContext(
+      event, ArtifactCore::ShortcutId::TimelineSetWorkAreaEnd,
+      QStringLiteral("Workspace.Timeline"));
+  if (workAreaStartPressed || workAreaEndPressed) {
     if (auto *svc = ArtifactPlaybackService::instance()) {
-      if (event->key() == Qt::Key_I) {
+      if (workAreaStartPressed) {
         svc->setWorkAreaStartAtCurrentFrame();
-      } else if (event->key() == Qt::Key_O) {
+      } else {
         svc->setWorkAreaEndAtCurrentFrame();
       }
       event->accept();
@@ -10533,7 +10588,7 @@ void ArtifactTimelineWidget::keyPressEvent(QKeyEvent *event) {
   }
 
   // 再生/一時停止
-  if (shortcuts.matches(event, ArtifactCore::ShortcutId::PlaybackToggle)) {
+  if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::PlaybackToggle, QStringLiteral("Workspace.Timeline"))) {
     auto *actions = ArtifactCore::ActionManager::instance();
     if (actions &&
         actions->getAction(QStringLiteral("playback.play_pause"))) {
@@ -10547,15 +10602,13 @@ void ArtifactTimelineWidget::keyPressEvent(QKeyEvent *event) {
     return;
   }
 
-  // Home / End キーで最初/最後のフレームへ
+  // Home / End キーで最初/最後のフレームへ（Transport はサービス経由に統一）
   if (event->key() == Qt::Key_Home || event->key() == Qt::Key_End) {
-    auto *svc = ArtifactProjectService::instance();
-    auto comp = svc ? svc->currentComposition().lock() : nullptr;
-    if (comp) {
+    if (auto *playback = ArtifactPlaybackService::instance()) {
       if (event->key() == Qt::Key_Home) {
-        comp->goToStartFrame();
-      } else if (event->key() == Qt::Key_End) {
-        comp->goToEndFrame();
+        playback->goToStartFrame();
+      } else {
+        playback->goToEndFrame();
       }
       event->accept();
       return;

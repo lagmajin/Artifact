@@ -62,7 +62,7 @@ namespace Artifact {
   QPointF compositionAnchorPoint_;
   PreviewQuality previewQuality_;
   ResolutionFactor resolutionFactor_;
-  MotionBlurSettings motionBlurSettings_;
+  CompositionMotionBlurSettings motionBlurSettings_;
   Renderer3DType renderer3D_;
 
   Impl()
@@ -329,12 +329,12 @@ void ArtifactCompositionInitParams::setCompositionAnchorPoint(const QPointF& anc
   impl_->resolutionFactor_ = factor;
  }
 
- MotionBlurSettings ArtifactCompositionInitParams::motionBlurSettings() const
+ CompositionMotionBlurSettings ArtifactCompositionInitParams::motionBlurSettings() const
  {
   return impl_->motionBlurSettings_;
  }
 
- void ArtifactCompositionInitParams::setMotionBlurSettings(const MotionBlurSettings& settings)
+ void ArtifactCompositionInitParams::setMotionBlurSettings(const CompositionMotionBlurSettings& settings)
  {
   impl_->motionBlurSettings_ = settings;
  }

@@ -1,4 +1,5 @@
 module;
+#include "Render/MpmSurfaceVertex.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -59,6 +60,153 @@ float densityAlpha(float density) noexcept {
             (kHigh - kMpmDensityThreshold),
         0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
+}
+
+// ---- Sand surface shading (stylized, derived from the density field) ----
+// Base normal from the density gradient (macro silhouette), detail normals
+// from two noise octaves (grain scale, reinforced on ridges), wrapped
+// diffuse with a grazing retro-reflection boost (Oren-Nayar-inspired rough
+// diffuse), laplacian cavity AO, slope darkening, weak albedo variation in
+// warm lit / cool shadow tints, and a sparse specular glint. The light is
+// fixed in layer space (upper-left-front, y down) because this is a 2D
+// layer with no scene light rig. Returned multipliers are linear-space
+// factors around 1.0 applied to the base sand color.
+struct SandShadeRgb {
+    float r = 1.0f;
+    float g = 1.0f;
+    float b = 1.0f;
+};
+
+float sandHash2(int x, int y, int seed) noexcept {
+    std::uint32_t h = static_cast<std::uint32_t>(x) * 374761393u +
+                      static_cast<std::uint32_t>(y) * 668265263u +
+                      static_cast<std::uint32_t>(seed) * 1442695041u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return static_cast<float>((h ^ (h >> 16)) & 0xFFFFFFu) / 16777216.0f;
+}
+
+float sandValueNoise(float x, float y, int seed) noexcept {
+    const int ix = static_cast<int>(std::floor(x));
+    const int iy = static_cast<int>(std::floor(y));
+    const float fx = x - static_cast<float>(ix);
+    const float fy = y - static_cast<float>(iy);
+    const float sx = fx * fx * (3.0f - 2.0f * fx);
+    const float sy = fy * fy * (3.0f - 2.0f * fy);
+    const float a = sandHash2(ix, iy, seed);
+    const float b = sandHash2(ix + 1, iy, seed);
+    const float c = sandHash2(ix, iy + 1, seed);
+    const float d = sandHash2(ix + 1, iy + 1, seed);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+SandShadeRgb shadeSandSample(const float* alphaField, float fx, float fy) noexcept {
+    const auto alphaAt = [&](float x, float y) noexcept {
+        const int cx = std::clamp(
+            static_cast<int>(std::floor(x + 0.5f)), 0, kMpmDensityFieldWidth - 1);
+        const int cy = std::clamp(
+            static_cast<int>(std::floor(y + 0.5f)), 0, kMpmDensityFieldHeight - 1);
+        return alphaField[static_cast<std::size_t>(cy) *
+                              kMpmDensityFieldWidth +
+                          static_cast<std::size_t>(cx)];
+    };
+    const float center = alphaAt(fx, fy);
+    const float gx = alphaAt(fx + 1.0f, fy) - alphaAt(fx - 1.0f, fy);
+    const float gy = alphaAt(fx, fy + 1.0f) - alphaAt(fx, fy - 1.0f);
+    const float lap = alphaAt(fx + 1.0f, fy) + alphaAt(fx - 1.0f, fy) +
+                      alphaAt(fx, fy + 1.0f) + alphaAt(fx, fy - 1.0f) -
+                      4.0f * center;
+
+    // Base normal from the density gradient.
+    constexpr float kNormalStrength = 2.4f;
+    float nx = -gx * kNormalStrength;
+    float ny = -gy * kNormalStrength;
+    float nz = 1.0f;
+
+    // Detail normals from two noise octaves (grain + patch), reinforced
+    // where the laplacian marks ridges and crevices.
+    const float ridgeBoost =
+        1.0f + std::clamp(std::abs(lap) * 2.5f, 0.0f, 1.0f) * 0.8f;
+    const auto noiseHeight = [](float x, float y) noexcept {
+        return sandValueNoise(x / 2.2f, y / 2.2f, 11) * 0.65f +
+               sandValueNoise(x / 6.0f, y / 6.0f, 23) * 0.35f;
+    };
+    constexpr float kDetailEps = 1.25f;
+    const float dhx = noiseHeight(fx + kDetailEps, fy) -
+                      noiseHeight(fx - kDetailEps, fy);
+    const float dhy = noiseHeight(fx, fy + kDetailEps) -
+                      noiseHeight(fx, fy - kDetailEps);
+    nx -= dhx * 0.55f * ridgeBoost;
+    ny -= dhy * 0.55f * ridgeBoost;
+    const float nLen = std::sqrt(nx * nx + ny * ny + nz * nz);
+    if (nLen > 1e-6f) {
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+    }
+
+    // Fixed light direction in layer space (upper-left-front, y down).
+    constexpr float kLx = -0.42f;
+    constexpr float kLy = -0.62f;
+    constexpr float kLz = 0.66f;
+    constexpr float kLLen = 0.998f;
+    const float lx = kLx / kLLen;
+    const float ly = kLy / kLLen;
+    const float lz = kLz / kLLen;
+    const float dotNL = nx * lx + ny * ly + nz * lz;
+    // Wrapped diffuse (soft terminator) + grazing retro-reflection boost.
+    constexpr float kWrap = 0.5f;
+    const float diffuse =
+        std::clamp((dotNL + kWrap) / (1.0f + kWrap), 0.0f, 1.0f);
+    const float retro = std::pow(std::max(0.0f, 1.0f - nz), 2.0f) *
+                        std::pow(std::max(dotNL, 0.0f), 1.5f) * 0.30f;
+    const float direct = std::clamp(diffuse * 0.92f + retro, 0.0f, 1.15f);
+
+    // AO: concavity (laplacian) plus slope darkening.
+    const float slope = std::sqrt(gx * gx + gy * gy);
+    const float ao = std::clamp(1.0f - std::max(lap, 0.0f) * 1.6f, 0.55f, 1.0f) *
+                     std::clamp(1.0f - slope * 0.10f, 0.84f, 1.0f);
+
+    // Weak albedo variation: low-frequency warm/grey patches plus fine grain.
+    const float varLow = sandValueNoise(fx / 16.0f, fy / 16.0f, 37);
+    const float grain = noiseHeight(fx, fy);
+    const float varR = (0.96f + 0.08f * varLow) * (0.97f + 0.06f * grain);
+    const float varG = (0.98f + 0.04f * varLow) * (0.98f + 0.04f * grain);
+    const float varB = (1.02f - 0.05f * varLow) * (0.99f + 0.02f * grain);
+
+    // Warm lit tint versus cool shadow tint, mixed by the direct term.
+    const float litMix = std::clamp(direct, 0.0f, 1.0f);
+    const float tintR = 0.92f + (1.05f - 0.92f) * litMix;
+    const float tintG = 0.97f + (1.00f - 0.97f) * litMix;
+    const float tintB = 1.09f + (0.93f - 1.09f) * litMix;
+
+    // Sparse specular glint (broad, weak, hash-sparkled).
+    float spec = 0.0f;
+    {
+        const float hx = lx;
+        const float hy = ly;
+        const float hz = lz + 1.0f;
+        const float hLen = std::sqrt(hx * hx + hy * hy + hz * hz);
+        if (hLen > 1e-6f) {
+            const float dotNH = (nx * hx + ny * hy + nz * hz) / hLen;
+            spec = std::pow(std::max(dotNH, 0.0f), 28.0f) * 0.10f;
+            const float sparkle = sandHash2(
+                static_cast<int>(std::floor(fx / 2.0f)),
+                static_cast<int>(std::floor(fy / 2.0f)), 91);
+            if (sparkle > 0.93f) {
+                spec *= 3.0f;
+            }
+        }
+    }
+
+    constexpr float kAmbient = 0.34f;
+    SandShadeRgb out;
+    out.r = (kAmbient * 0.88f + direct * tintR) * ao * varR + spec;
+    out.g = (kAmbient * 0.95f + direct * tintG) * ao * varG + spec * 0.97f;
+    out.b = (kAmbient * 1.08f + direct * tintB) * ao * varB + spec * 0.90f;
+    out.r = std::clamp(out.r, 0.0f, 1.6f);
+    out.g = std::clamp(out.g, 0.0f, 1.6f);
+    out.b = std::clamp(out.b, 0.0f, 1.6f);
+    return out;
 }
 
 float mpmSupportRadius(float layerWidth, float layerHeight, int columns,
@@ -250,22 +398,10 @@ QImage ArtifactMpmSand2DLayer::getSoftwareRenderSurface(
     }
     if (output->isNull()) return {};
 
-    static const float kSandRedSrgb =
-        ColorTransferFunction::linearToSRGB(kMpmSandRed);
-    static const float kSandGreenSrgb =
-        ColorTransferFunction::linearToSRGB(kMpmSandGreen);
-    static const float kSandBlueSrgb =
-        ColorTransferFunction::linearToSRGB(kMpmSandBlue);
     const auto toByte = [](float value) noexcept {
         return static_cast<int>(std::clamp(value, 0.0f, 1.0f) * 255.0f +
                                 0.5f);
     };
-    static const float kSandRedSrgb8 =
-        static_cast<float>(toByte(kSandRedSrgb)) / 255.0f;
-    static const float kSandGreenSrgb8 =
-        static_cast<float>(toByte(kSandGreenSrgb)) / 255.0f;
-    static const float kSandBlueSrgb8 =
-        static_cast<float>(toByte(kSandBlueSrgb)) / 255.0f;
     const float scaleX = static_cast<float>(kMpmDensityFieldWidth) /
                          static_cast<float>(outputSize.width());
     const float scaleY = static_cast<float>(kMpmDensityFieldHeight) /
@@ -307,9 +443,19 @@ QImage ArtifactMpmSand2DLayer::getSoftwareRenderSurface(
             const int alphaByte = toByte(alpha);
             const float quantizedAlpha =
                 static_cast<float>(alphaByte) / 255.0f;
-            row[x] = qRgba(toByte(kSandRedSrgb8 * quantizedAlpha),
-                           toByte(kSandGreenSrgb8 * quantizedAlpha),
-                           toByte(kSandBlueSrgb8 * quantizedAlpha), alphaByte);
+            const SandShadeRgb shade = shadeSandSample(
+                densityAlphaField_.data(), sourceX, sourceY);
+            row[x] = qRgba(
+                toByte(ColorTransferFunction::linearToSRGB(
+                           std::clamp(kMpmSandRed * shade.r, 0.0f, 4.0f)) *
+                       quantizedAlpha),
+                toByte(ColorTransferFunction::linearToSRGB(
+                           std::clamp(kMpmSandGreen * shade.g, 0.0f, 4.0f)) *
+                       quantizedAlpha),
+                toByte(ColorTransferFunction::linearToSRGB(
+                           std::clamp(kMpmSandBlue * shade.b, 0.0f, 4.0f)) *
+                       quantizedAlpha),
+                alphaByte);
         }
     }
     return *output;
@@ -417,12 +563,15 @@ QRectF ArtifactMpmSand2DLayer::particleRenderBounds() const {
             }
         }
     }
-    if (left < 0.0f || right > layerWidth) {
+    // Always pad the union so the render field extent grows continuously as
+    // particles approach/cross the authored rectangle. Padding only after a
+    // crossing made the field jump by span/12 on each side in a single frame.
+    {
         const float padding = (right - left) / 12.0f;
         left -= padding;
         right += padding;
     }
-    if (top < 0.0f || bottom > layerHeight) {
+    {
         const float padding = (bottom - top) / 12.0f;
         top -= padding;
         bottom += padding;
@@ -494,6 +643,9 @@ void ArtifactMpmSand2DLayer::draw(ArtifactIRenderer* renderer,
             renderLeft, renderTop, renderWidth, renderHeight, supportRadius)) {
         return;
     }
+    for (std::size_t index = 0; index < densityField_.size(); ++index) {
+        densityAlphaField_[index] = densityAlpha(densityField_[index]);
+    }
 
     const QMatrix4x4 transform = getGlobalTransform4x4();
     struct SurfaceSample {
@@ -509,7 +661,10 @@ void ArtifactMpmSand2DLayer::draw(ArtifactIRenderer* renderer,
             (sample.y - 0.5f) * renderHeight /
                 static_cast<float>(kMpmDensityFieldHeight);
         const QVector3D mapped = transform.map(QVector3D(localX, localY, 0.0f));
-        return MpmSurfaceVertex{mapped.x(), mapped.y(), sample.alpha};
+        const SandShadeRgb shade = shadeSandSample(
+            densityAlphaField_.data(), sample.x - 1.0f, sample.y - 1.0f);
+        return MpmSurfaceVertex{mapped.x(), mapped.y(), sample.alpha,
+                                shade.r, shade.g, shade.b};
     };
     const auto emitAlphaTriangle = [&](const SurfaceSample& a,
                                        const SurfaceSample& b,

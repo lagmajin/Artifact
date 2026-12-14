@@ -1,4 +1,6 @@
 module;
+#include <QDoubleSpinBox>
+#include <QAbstractSpinBox>
 #include <QDialog>
 #include <QFileDialog>
 #include <QHBoxLayout>

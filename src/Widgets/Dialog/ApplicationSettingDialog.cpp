@@ -70,25 +70,26 @@ module;
 
 module ApplicationSettingDialog;
 
-import Artifact.Service.Application;
 import Artifact.Widgets.AppDialogs;
-import Artifact.Widgets.AI.ArtifactAICloudSettingsWidget;
-import Artifact.Widgets.PropertyEditor;
+import Settings.Accessibility;
+import Color.Float;
+import EnvironmentVariable;
+import EnvironmentVariable.Expansion;
 import Application.AppSettings;
+import Artifact.Widgets.PropertyEditor;
+import Artifact.Workspace.Modes;
+import Artifact.Widgets.AI.ArtifactAICloudSettingsWidget;
 import Core.Localization;
 import Localization.LocaleFormatting;
 import Configuration.ConfigLayer;
 import Configuration.ConfigSchema;
 import Configuration.LayeredConfigStore;
-import Artifact.Workspace.Modes;
 import Artifact.Audio.ScrubController;
 import FloatColorPickerDialog;
 import Artifact.Widgets.Dialog.FloatColorPickerHooks;
 import Widgets.Utils.CSS;
 import UI.ShortcutBindings;
-import Settings.Accessibility;
-import EnvironmentVariable;
-import EnvironmentVariable.Expansion;
+import Undo.UndoManager;
 
 namespace ArtifactCore {
 
@@ -556,13 +557,14 @@ void GeneralSettingPage::loadSettings() {
   impl_->singleHandModeCheckBox_->setChecked(settings->accessibilitySingleHandModeEnabled());
   impl_->viewportMagnifierCheckBox_->setChecked(settings->accessibilityViewportMagnifierEnabled());
   impl_->viewportMagnifierScaleSpinBox_->setValue(settings->accessibilityViewportMagnifierScale());
-  // autoSaveEnabled の項目が AppSettings にまだないので、将来的に追加が必要
+  impl_->autoSaveCheckBox_->setChecked(settings->autoSaveEnabled());
 }
 
 void GeneralSettingPage::saveSettings() {
   auto *settings = ArtifactAppSettings::instance();
   settings->setAutoSaveIntervalMinutes(
       impl_->autoSaveIntervalSpinBox_->value());
+  settings->setAutoSaveEnabled(impl_->autoSaveCheckBox_->isChecked());
   settings->setLoadLastProjectOnStartup(
       impl_->showStartupDialogCheckBox_->isChecked());
   Artifact::artifactSetShowPropertyResetButtons(
@@ -652,6 +654,18 @@ QList<SettingItemInfo> GeneralSettingPage::searchableItems() const {
                      "Choose OS-standard, left, or right dialog button placement",
                      "Accessibility", impl_->dialogButtonAlignmentCombo_,
                      "Accessibility/DialogButtonAlignment"});
+  }
+  if (impl_ && impl_->autoSaveCheckBox_) {
+    items.push_back({"Enable Auto-Save",
+                     "Automatically save the current project",
+                     "General", impl_->autoSaveCheckBox_,
+                     "General/AutoSaveEnabled"});
+  }
+  if (impl_ && impl_->autoSaveIntervalSpinBox_) {
+    items.push_back({"Auto-save interval",
+                     "Minutes between automatic saves",
+                     "General", impl_->autoSaveIntervalSpinBox_,
+                     "General/AutoSaveInterval"});
   }
   return items;
 }
@@ -1129,6 +1143,7 @@ public:
   QSpinBox *heightSpinBox_;
   QComboBox *frameRateCombo_;
   QComboBox *workspaceModeCombo_;
+  QComboBox *projectWorkingSpaceCombo_;
   QPushButton *backgroundColorButton_;
   QColor backgroundColor_;
 };
@@ -1204,6 +1219,24 @@ ProjectDefaultsSettingPage::ProjectDefaultsSettingPage(QWidget *parent)
   bgLayout->addStretch();
   groupLayout->addLayout(bgLayout);
 
+  // Project Color: default working color space for new compositions.
+  // Items are index-aligned with ArtifactCore::ColorSpace enum order.
+  auto *workingSpaceLayout = new QHBoxLayout();
+  workingSpaceLayout->addWidget(new QLabel("Default Working Color Space:", this));
+  impl_->projectWorkingSpaceCombo_ = new QComboBox(this);
+  impl_->projectWorkingSpaceCombo_->setAccessibleName(
+      QStringLiteral("Project working color space"));
+  impl_->projectWorkingSpaceCombo_->setAccessibleDescription(
+      QStringLiteral("Default working color space for new compositions"));
+  impl_->projectWorkingSpaceCombo_->addItems(
+      {QStringLiteral("Linear"), QStringLiteral("sRGB"),
+       QStringLiteral("Rec.709"), QStringLiteral("Rec.2020"),
+       QStringLiteral("DCI-P3"), QStringLiteral("ACEScg"),
+       QStringLiteral("ACEScct")});
+  workingSpaceLayout->addWidget(impl_->projectWorkingSpaceCombo_);
+  workingSpaceLayout->addStretch();
+  groupLayout->addLayout(workingSpaceLayout);
+
   mainLayout->addWidget(group);
   mainLayout->addStretch();
 
@@ -1252,6 +1285,8 @@ void ProjectDefaultsSettingPage::loadSettings() {
     impl_->backgroundColor_ = QColor(0, 0, 0);
   }
   setButtonColor(impl_->backgroundColorButton_, impl_->backgroundColor_);
+  impl_->projectWorkingSpaceCombo_->setCurrentIndex(
+      qBound(0, settings->projectWorkingColorSpaceIndex(), 6));
 }
 
 void ProjectDefaultsSettingPage::saveSettings() {
@@ -1269,6 +1304,8 @@ void ProjectDefaultsSettingPage::saveSettings() {
       settings->projectDefaultWorkspaceModeText()));
   settings->setProjectDefaultCompositionBackgroundColor(
       impl_->backgroundColor_.name(QColor::HexArgb));
+  settings->setProjectWorkingColorSpaceIndex(
+      impl_->projectWorkingSpaceCombo_->currentIndex());
 }
 
 QList<SettingItemInfo> ProjectDefaultsSettingPage::searchableItems() const {
@@ -1289,6 +1326,9 @@ QList<SettingItemInfo> ProjectDefaultsSettingPage::searchableItems() const {
   items.push_back({"Default Background Color",
                    "Default background color for new compositions only",
                    "Project Defaults", impl_->backgroundColorButton_, "ProjectDefaults/CompositionBackgroundColor"});
+  items.push_back({"Project Working Color Space",
+                   "Default working color space for new compositions",
+                   "Project Defaults", impl_->projectWorkingSpaceCombo_, "Project/WorkingColorSpaceIndex"});
   return items;
 }
 
@@ -1303,7 +1343,8 @@ public:
   QCheckBox *showGizmoDuringDragCheckBox_;
 };
 
-CompositionSettingPage::Impl::Impl() : showGizmoDuringDragCheckBox_(nullptr) {}
+CompositionSettingPage::Impl::Impl()
+    : showGizmoDuringDragCheckBox_(nullptr) {}
 
 CompositionSettingPage::Impl::~Impl() {}
 
@@ -1371,6 +1412,7 @@ public:
   Impl()
       : memoryUsageBar_(nullptr), memoryLabel_(nullptr), cpuUsageBar_(nullptr),
         cpuLabel_(nullptr), workerThreadsSpinBox_(nullptr),
+        undoHistorySpinBox_(nullptr), undoMemorySpinBox_(nullptr),
         autoTuneButton_(nullptr), clearCacheButton_(nullptr),
         updateTimer_(nullptr), prevProcessTimeMs_(0), prevTickMs_(0),
         processorCount_(1) {}
@@ -1381,6 +1423,8 @@ public:
   QProgressBar *cpuUsageBar_;
   QLabel *cpuLabel_;
   QSpinBox *workerThreadsSpinBox_;
+  QSpinBox *undoHistorySpinBox_;
+  QSpinBox *undoMemorySpinBox_;
   QPushButton *autoTuneButton_;
   QPushButton *clearCacheButton_;
   QTimer *updateTimer_;
@@ -1605,6 +1649,28 @@ MemoryAndCpuSettingPage::MemoryAndCpuSettingPage(QWidget *parent /*= nullptr*/)
   threadLayout->addStretch();
   perfLayout->addLayout(threadLayout);
 
+  auto *undoHistoryLayout = new QHBoxLayout();
+  undoHistoryLayout->addWidget(new QLabel("Undo History Entries:", this));
+  impl_->undoHistorySpinBox_ = new QSpinBox(this);
+  impl_->undoHistorySpinBox_->setAccessibleName(QStringLiteral("Undo history entries"));
+  impl_->undoHistorySpinBox_->setAccessibleDescription(QStringLiteral("Maximum number of undo entries retained"));
+  impl_->undoHistorySpinBox_->setRange(1, 10000);
+  impl_->undoHistorySpinBox_->setValue(100);
+  undoHistoryLayout->addWidget(impl_->undoHistorySpinBox_);
+  undoHistoryLayout->addStretch();
+  perfLayout->addLayout(undoHistoryLayout);
+
+  auto *undoMemoryLayout = new QHBoxLayout();
+  undoMemoryLayout->addWidget(new QLabel("Undo Memory (MB):", this));
+  impl_->undoMemorySpinBox_ = new QSpinBox(this);
+  impl_->undoMemorySpinBox_->setAccessibleName(QStringLiteral("Undo memory limit"));
+  impl_->undoMemorySpinBox_->setAccessibleDescription(QStringLiteral("Maximum memory used by undo history in megabytes"));
+  impl_->undoMemorySpinBox_->setRange(16, 8192);
+  impl_->undoMemorySpinBox_->setValue(256);
+  undoMemoryLayout->addWidget(impl_->undoMemorySpinBox_);
+  undoMemoryLayout->addStretch();
+  perfLayout->addLayout(undoMemoryLayout);
+
   impl_->clearCacheButton_ = new QPushButton("Clear Cache", this);
   impl_->clearCacheButton_->setAccessibleName(QStringLiteral("Clear application cache"));
   impl_->clearCacheButton_->setAccessibleDescription(QStringLiteral("Remove generated proxy and recovery cache files"));
@@ -1658,18 +1724,48 @@ void MemoryAndCpuSettingPage::loadSettings() {
   } else {
     impl_->workerThreadsSpinBox_->setValue(count);
   }
+  impl_->undoHistorySpinBox_->setValue(
+      qBound(1, settings->undoHistoryLimit(), 10000));
+  impl_->undoMemorySpinBox_->setValue(
+      qBound(16, settings->undoMemoryLimitMB(), 8192));
 }
 
 void MemoryAndCpuSettingPage::saveSettings() {
   auto *settings = ArtifactAppSettings::instance();
   settings->setRenderThreadCount(impl_->workerThreadsSpinBox_->value());
+  settings->setUndoHistoryLimit(impl_->undoHistorySpinBox_->value());
+  settings->setUndoMemoryLimitMB(impl_->undoMemorySpinBox_->value());
+  if (auto *undoManager = Artifact::UndoManager::instance()) {
+    Artifact::UndoManager::UndoBudget budget = undoManager->budget();
+    budget.maxEntryCount =
+        static_cast<size_t>(qMax(1, impl_->undoHistorySpinBox_->value()));
+    budget.maxMemoryBytes =
+        static_cast<size_t>(qMax(1, impl_->undoMemorySpinBox_->value())) *
+        1024u * 1024u;
+    undoManager->setBudget(budget);
+  }
 }
 
 QList<SettingItemInfo> MemoryAndCpuSettingPage::searchableItems() const {
   if (!impl_) return {};
-  return {{QStringLiteral("Render worker threads"),
-           QStringLiteral("Number of worker threads used for rendering"),
-           QStringLiteral("Memory & Performance"), impl_->workerThreadsSpinBox_}};
+  QList<SettingItemInfo> items;
+  items.push_back({QStringLiteral("Render worker threads"),
+                   QStringLiteral("Number of worker threads used for rendering"),
+                   QStringLiteral("Memory & Performance"),
+                   impl_->workerThreadsSpinBox_, "Render/ThreadCount"});
+  if (impl_->undoHistorySpinBox_) {
+    items.push_back({QStringLiteral("Undo history entries"),
+                     QStringLiteral("Maximum number of undo entries retained"),
+                     QStringLiteral("Memory & Performance"),
+                     impl_->undoHistorySpinBox_, "Undo/HistoryLimit"});
+  }
+  if (impl_->undoMemorySpinBox_) {
+    items.push_back({QStringLiteral("Undo memory limit"),
+                     QStringLiteral("Maximum memory used by undo history in megabytes"),
+                     QStringLiteral("Memory & Performance"),
+                     impl_->undoMemorySpinBox_, "Undo/MemoryLimitMB"});
+  }
+  return items;
 }
 
 MemoryAndCpuSettingPage::~MemoryAndCpuSettingPage() {
@@ -1821,66 +1917,8 @@ public:
 
 namespace {
 QString shortcutContext(ArtifactCore::ShortcutId id) {
-  using ArtifactCore::ShortcutId;
-  const int value = static_cast<int>(id);
-  if (id == ShortcutId::Undo || id == ShortcutId::Redo) return QStringLiteral("Global");
-  if (id == ShortcutId::ProjectClearSearch || id == ShortcutId::ProjectRefresh)
-    return QStringLiteral("Workspace.Project");
-  if (id == ShortcutId::TimelineFocusSearch || id == ShortcutId::TimelineClearSearch)
-    return QStringLiteral("Workspace.Timeline");
-  if (id == ShortcutId::CompositionImmersiveExit) return QStringLiteral("Viewport.Composition");
-  if (value >= static_cast<int>(ShortcutId::SelectionTool) &&
-      value <= static_cast<int>(ShortcutId::AnchorPointTool))
-    return QStringLiteral("Viewport.Composition");
-  if (id == ShortcutId::PlaybackToggle) return QStringLiteral("Workspace.Composition");
-  if (value >= static_cast<int>(ShortcutId::TimelineCopySelectedKeyframes) &&
-      value <= static_cast<int>(ShortcutId::TimelinePreviousMarker))
-    return QStringLiteral("Workspace.Timeline");
-  if (value >= static_cast<int>(ShortcutId::ContentsViewerFit) &&
-      value <= static_cast<int>(ShortcutId::ContentsViewerViewer4))
-    return QStringLiteral("Panel.ContentsViewer");
-  if (value >= static_cast<int>(ShortcutId::ProjectExpandAll) &&
-      value <= static_cast<int>(ShortcutId::ProjectDeleteSelected))
-    return QStringLiteral("Workspace.Project");
-  if (value >= static_cast<int>(ShortcutId::AnimationAddKeyframe) &&
-      value <= static_cast<int>(ShortcutId::AnimationGoToLastKeyframe))
-    return QStringLiteral("Workspace.Timeline");
-  if (id == ShortcutId::EffectShowInspector) return QStringLiteral("Panel.Inspector");
-  if (id == ShortcutId::CompositionCreate || id == ShortcutId::CompositionColor)
-    return QStringLiteral("Workspace.Composition");
-  if (value >= static_cast<int>(ShortcutId::ViewZoomIn) &&
-      value <= static_cast<int>(ShortcutId::ViewToggleIsolation))
-    return QStringLiteral("Viewport.Composition");
-  if (value >= static_cast<int>(ShortcutId::RenderAddCurrentToQueue) &&
-      value <= static_cast<int>(ShortcutId::RenderStart))
-    return QStringLiteral("Workspace.Render");
-  if (value >= static_cast<int>(ShortcutId::LayerCreateSolid) &&
-      value <= static_cast<int>(ShortcutId::LayerDistributeSpacing))
-    return QStringLiteral("Panel.LayerTree");
-  if (value >= static_cast<int>(ShortcutId::ImportPlacementNextSizeMode) &&
-      value <= static_cast<int>(ShortcutId::ImportPlacementReset))
-    return QStringLiteral("Modal.Import");
-  if (value >= static_cast<int>(ShortcutId::ViewUndo) &&
-      value <= static_cast<int>(ShortcutId::ViewToggleCameraFrustum))
-    return QStringLiteral("Viewport.Composition");
-  if (id == ShortcutId::CompositionViewportMoveGizmo ||
-      id == ShortcutId::CompositionViewportRotateGizmo ||
-      id == ShortcutId::CompositionViewportScaleGizmo)
-    return QStringLiteral("Viewport.Composition");
-  if (id == ShortcutId::ViewDetachedTasks)
-    return QStringLiteral("Panel.DetachedTasks");
-  if (id >= ShortcutId::ViewToggleMagnifier &&
-      id <= ShortcutId::ViewToggleClippingWarnings)
-    return QStringLiteral("Viewport.Composition");
-  if (id >= ShortcutId::ExpressionComplete &&
-      id <= ShortcutId::ExpressionToggleWordWrap)
-    return QStringLiteral("Panel.ExpressionEditor");
-  // Layer Solo View owns these; they are registered as IDs because they were
-  // previously fixed keys inside the LayerEditor input controllers.
-  if (id >= ShortcutId::LayerEditorFitToViewport &&
-      id <= ShortcutId::LayerEditorShapeSelectAll)
-    return QStringLiteral("Panel.LayerEditor");
-  return QStringLiteral("Workspace.Timeline");
+  // Context assignment lives in ShortcutBindings (single source of truth).
+  return ArtifactCore::ShortcutBindings::instance().shortcutContext(id);
 }
 
 QString shortcutCategory(ArtifactCore::ShortcutId id) {
@@ -2712,6 +2750,7 @@ public:
   MemoryAndCpuSettingPage *memoryPage_;
   ShortcutSettingPage *shortcutPage_;
   PluginSettingPage *pluginPage_;
+  AISettingPage *aiPage_;
   AudioScrubSettingPage *audioScrubPage_;
   EnvironmentVariableSettingPage *environmentVariablePage_;
   QVector<ISettingPage *> pages_;
@@ -2825,6 +2864,7 @@ void ApplicationSettingDialog::Impl::setupUI(ApplicationSettingDialog *dialog) {
   categoryList_->addItem("Audio Scrubbing");
   categoryList_->addItem("Plugins");
   categoryList_->addItem("Environment Variables");
+  categoryList_->addItem("AI");
   categoryList_->setCurrentRow(0);
   navigationLayout->addWidget(categoryList_, 1);
   contentLayout->addLayout(navigationLayout);
@@ -2893,9 +2933,10 @@ void ApplicationSettingDialog::Impl::setupUI(ApplicationSettingDialog *dialog) {
   settingPages_->addWidget(audioScrubPage_ = new AudioScrubSettingPage(dialog));
   settingPages_->addWidget(pluginPage_ = new PluginSettingPage(dialog));
   settingPages_->addWidget(environmentVariablePage_ = new EnvironmentVariableSettingPage(dialog));
+  settingPages_->addWidget(aiPage_ = new AISettingPage(dialog));
 
   pages_ = {generalPage_, importPage_, previewPage_, projectPage_, compositionPage_,
-            memoryPage_, shortcutPage_, audioScrubPage_, pluginPage_, environmentVariablePage_};
+            memoryPage_, shortcutPage_, audioScrubPage_, pluginPage_, environmentVariablePage_, aiPage_};
 
   pageLayout->addWidget(settingPages_, 1);
   contentLayout->addLayout(pageLayout, 1);
@@ -3030,6 +3071,8 @@ void ApplicationSettingDialog::Impl::resetProjectOverrides() {
   if (shortcutPage_) shortcutPage_->loadSettings();
   if (audioScrubPage_) audioScrubPage_->loadSettings();
   if (environmentVariablePage_) environmentVariablePage_->loadSettings();
+  if (pluginPage_) pluginPage_->loadSettings();
+  if (aiPage_) aiPage_->loadSettings();
 }
 
 ApplicationSettingDialog::ApplicationSettingDialog(
@@ -3061,6 +3104,9 @@ void ApplicationSettingDialog::loadSettings() {
   if (impl_->environmentVariablePage_) {
     impl_->environmentVariablePage_->loadSettings();
   }
+  if (impl_->aiPage_) {
+    impl_->aiPage_->loadSettings();
+  }
   impl_->updateOverrideSummary();
 }
 
@@ -3079,6 +3125,9 @@ void ApplicationSettingDialog::saveSettings() {
   }
   if (impl_->environmentVariablePage_) {
     impl_->environmentVariablePage_->saveSettings();
+  }
+  if (impl_->aiPage_) {
+    impl_->aiPage_->saveSettings();
   }
 
   ArtifactAppSettings::instance()->sync();
@@ -3264,7 +3313,25 @@ void PluginSettingPage::loadSettings() {
     impl_->loadPlugins(this);
 }
 void PluginSettingPage::saveSettings() {}
-QList<SettingItemInfo> PluginSettingPage::searchableItems() const { return {}; }
+QList<SettingItemInfo> PluginSettingPage::searchableItems() const {
+  QList<SettingItemInfo> items;
+  if (impl_ && impl_->pluginTable_) {
+    items.push_back({"Installed plugins",
+                     "List of installed plugins with name, version, vendor, description, and status",
+                     "Plugins", impl_->pluginTable_, ""});
+  }
+  if (impl_ && impl_->refreshButton_) {
+    items.push_back({"Refresh plugin list",
+                     "Rescan the plugin folder",
+                     "Plugins", impl_->refreshButton_, ""});
+  }
+  if (impl_ && impl_->openFolderButton_) {
+    items.push_back({"Open plugin folder",
+                     "Open the folder containing installed plugins",
+                     "Plugins", impl_->openFolderButton_, ""});
+  }
+  return items;
+}
 
 // AISettingPage Implementation
 class AISettingPage::Impl {
@@ -3308,7 +3375,15 @@ void AISettingPage::saveSettings() {
     impl_->cloudSettings_->saveSettings();
   }
 }
-QList<SettingItemInfo> AISettingPage::searchableItems() const { return {}; }
+QList<SettingItemInfo> AISettingPage::searchableItems() const {
+  QList<SettingItemInfo> items;
+  if (impl_ && impl_->cloudSettings_) {
+    items.push_back({"Cloud AI connection settings",
+                     "Configure the isolated cloud AI connection settings",
+                     "AI", impl_->cloudSettings_, ""});
+  }
+  return items;
+}
 
 // ── AudioScrubSettingPage ──────────────────────────
 class AudioScrubSettingPage::Impl {

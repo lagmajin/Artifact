@@ -26,7 +26,8 @@ LayerEditorViewKeyInputResult LayerEditorViewKeyInputController::handle(
  // are LayerEditor.* IDs, so rebinding them in the settings dialog immediately
  // changes this panel; nothing here inspects a raw Qt::Key.
  const auto matches = [&state](ArtifactCore::ShortcutId id) {
-  return ArtifactCore::ShortcutBindings::instance().matches(state.event, id);
+  return ArtifactCore::ShortcutBindings::instance().matchesInContext(
+      state.event, id, QStringLiteral("Panel.LayerEditor"));
  };
  const auto recordHistory = [&]() {
   if (!state.autoRepeat && callbacks.recordViewStateBeforeNavigation)

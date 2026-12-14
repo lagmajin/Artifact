@@ -177,6 +177,7 @@ QString toolLabelForType(Artifact::ToolType type)
     case Artifact::ToolType::RigSelect:   return QStringLiteral("リグ選択");
     case Artifact::ToolType::RigWeight:   return QStringLiteral("ウェイト");
     case Artifact::ToolType::TrackPoint:  return QStringLiteral("トラックポイント");
+    case Artifact::ToolType::Camera:      return QStringLiteral("カメラ");
     default:                              return {};
   }
 }
@@ -688,6 +689,7 @@ ArtifactToolBar::ArtifactToolBar(QWidget *parent)
                      } else if (action == impl_->scaleTool_) {
                        setTool(ToolType::Scale);
                      } else if (action == impl_->cameraTool_) {
+                       setTool(ToolType::Camera);
                        cameraToolRequested();
                      } else if (action == impl_->panBehindTool_) {
                        setTool(ToolType::AnchorPoint);

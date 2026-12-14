@@ -10,10 +10,9 @@ class ITextureView;
 export module Artifact.Render.CompositionRenderPassContext;
 
 import Artifact.Render.IRenderer;
+import Artifact.Render.Pipeline;
 
 export namespace Artifact {
-
-class RenderPipeline;
 
 struct RenderPassResources {
   RenderPipeline* pipeline = nullptr;

@@ -19,14 +19,11 @@ module;
 #include <QStringList>
 #include <QJsonObject>
 
-namespace Artifact {
-class LODManager;
-enum class PreviewQualityPreset;
-struct RenderContext;
-} // namespace Artifact
-
 export module Artifact.Widgets.CompositionRenderController;
 
+import Artifact.LOD.Manager;
+import Artifact.Render.Context;
+import Artifact.Service.Project;
 import Color.Float;
 import Memory.SharedPtr;
 import Artifact.Composition.Abstract;

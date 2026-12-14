@@ -83,7 +83,11 @@ public:
     // Operators
     bool operator<(const ArtifactMarker& other) const;
     bool operator==(const ArtifactMarker& other) const;
-    
+
+    // Project persistence (schema shared with ArtifactInOutPoints markers).
+    QJsonObject toJson() const;
+    bool fromJson(const QJsonObject& object);
+
 };
 
 /**

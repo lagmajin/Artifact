@@ -3449,7 +3449,12 @@ bool applyLayerPropertyValue(const ArtifactAbstractLayerPtr& layer,
     }
     const auto property = layer->getProperty(propertyPath);
     if (!property) {
-        return false;
+        const QVariant componentValue = layer->componentPropertyValue(propertyPath);
+        if (!componentValue.isValid()) return false;
+        const auto current = QJsonValue::fromVariant(componentValue);
+        return current == QJsonValue::fromVariant(value) ||
+               (current == QJsonValue::fromVariant(expectedValue) &&
+                layer->setLayerPropertyValue(propertyPath, value));
     }
     const QJsonValue currentValue = QJsonValue::fromVariant(property->getValue());
     const QJsonValue expectedJson = QJsonValue::fromVariant(expectedValue);

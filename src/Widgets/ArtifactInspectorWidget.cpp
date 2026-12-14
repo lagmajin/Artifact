@@ -224,6 +224,12 @@ import Artifact.Widgets.LayerPanelWidget;
 import Artifact.Widgets.ArtifactPropertyWidget;
 import Artifact.Layers.Selection.Manager;
 import Artifact.Widgets.AppDialogs;
+import Frame.Position;
+import Color.Float;
+import Container.Debug;
+import Frame.Range;
+import ImageProcessing.ProceduralTexture;
+import Artifact.Composition.InitParams;
 
 namespace Artifact {
 

@@ -88,7 +88,7 @@ constexpr int kPropertyKeyButtonSize = 22;
 constexpr int kPropertyResetButtonSize = 24;
 constexpr int kPropertyExprButtonWidth = 26;
 constexpr int kPropertyExprButtonHeight = 24;
-constexpr int kNumericEditorValueWidth = 110;
+extern const int kNumericEditorValueWidth = 110;
 // Fixed width for the aux-button container so the row doesn't resize on hover.
 constexpr int kAuxButtonAreaWidth =
     kPropertyNavButtonWidth + kPropertyActionSpacing +

@@ -152,12 +152,12 @@ import Settings.Accessibility;
 import Configuration.ConfigLayer;
 import Configuration.LayeredConfigStore;
 import Thread.PreciseTicker;
+import Artifact.Layer.Abstract;
 import Artifact.Layer.Image;
 import Artifact.Layer.Video;
 import Artifact.Layer.Shape;
 import Artifact.Layer.Text;
 import Artifact.Layers.SolidImage;
-import Artifact.Layer.CloneEffectSupport;
 
 
 // import hostfxr;
@@ -167,10 +167,103 @@ import Core.FastSettingsStore;
 import Artifact.AI.WorkspaceAutomation;
 
 import Artifact.Widgets.CompositionEditor;
-import Artifact.Widgets.CompositionRenderController;
-import Artifact.Widgets.PointTrackerGizmo;
 import Artifact.Service.Playback;
 import Physics.System;
+
+import AI.Client;
+
+import Widgets.CommonStyle;
+import ArtifactStatusBar;
+import Artifact.Application.Manager;
+import Artifact.Application.CommandLine;
+import Artifact.Application.InteractiveShell;
+import Diagnostics.CrashHandler;
+import Translation.Manager;
+import Artifact.Layers.Selection.Manager;
+import Artifact.Service.PlaybackShortcuts;
+import Artifact.Service.Project;
+import Artifact.Effect.Abstract;
+import Artifact.Effect.Glow;
+import Artifact.Service.Effect;
+import Artifact.Composition.InitParams;
+import Image.ImageF32x4RGBAWithCache;
+import Artifact.Layer.InitParams;
+import Color.Float;
+import Time.Rational;
+import Artifact.Application.ProjectBundleIpc;
+import Artifact.Project.Exporter;
+import Undo.UndoManager;
+import EnvironmentVariable;
+import Core.TaskSystem;
+import Core.Localization;
+import Artifact.Widgets.RecoveryWorkspace;
+import Artifact.Widgets.ProjectManagerWidget;
+import Artifact.Widgets.CompositionGraphWidget;
+import Artifact.Widgets.ShaderGraphWidget;
+import Artifact.Widgets.Filmstrip;
+import Artifact.Widgets.Timeline;
+import Artifact.Widgets.AI.ArtifactAICloudWidget;
+import Artifact.Widgets.AI.ArtifactAIAssistantWidget;
+import Artifact.Widgets.StartupScreenshot;
+import Artifact.Tool.CameraTracker;
+import Artifact.Widgets.RenderLayerEditor;
+import Artifact.Widgets.ProjectHealthDashboard;
+import Artifact.Widgets.ProblemViewWidget;
+
+
+import Artifact.Render.Queue.Service;
+import Utils.String.UniString;
+import Utils.Id;
+import Core.Diagnostics.SessionLedger;
+import Core.Diagnostics.Trace;
+import Frame.Debug;
+import Frame.Position;
+import Frame.Range;
+
+import Artifact.Widgets.RenderCenterWindow;
+import Artifact.Render.Scheduler;
+import Artifact.Contents.Viewer;
+import Widgets.Inspector;
+import Widgets.AssetBrowser;
+import Artifact.Widgets.ArtifactPropertyWidget;
+import Property;
+import Artifact.MainWindow;
+import Artifact.Project.Manager;
+import Artifact.Project;
+import Artifact.Project.Items;
+import Artifact.Project.Importer;
+import Artifact.Project.AutoSaveManager;
+
+import Diagnostics.Logger;
+import Artifact.Widgets.DebugConsoleWidget;
+import Artifact.Widgets.FrameDebugViewWidget;
+import Artifact.Widgets.AppDebuggerWidget;
+import Artifact.Widgets.DebugRenderHarnessWidget;
+import Artifact.Widgets.CollabPresenceWidget;
+import Network.CollaborationWebSocket;
+import Collaborate.Session;
+import Collaborate.SessionAdapter;
+import Collaborate.Operations;
+import Collaborate.Review;
+import Event.Bus;
+import Artifact.Event.Layer.Selection.Types;
+import Artifact.Event.Layer.Change.Types;
+import Artifact.Event.Playback.Types;
+import Artifact.Event.Project.State.Types;
+import Artifact.Event.Project.Composition.Types;
+import Artifact.Event.Workspace.Types;
+import Artifact.Workspace.Manager;
+import ArtifactCore.Plugin.Registry;
+import Artifact.Composition.Abstract;
+import Core.ArtifactString;
+import Widgets.Utils.CSS;
+import Artifact.Widgets.PythonHookManagerWidget;
+import Artifact.Widgets.SoftwareRenderInspectors;
+import Artifact.Project.Roles;
+import Math.Interpolate;
+import Artifact.Layer.CloneEffectSupport;
+import Artifact.Widgets.PerformanceProfilerWidget;
+import Artifact.Script.Hooks;
 
 
 namespace {
@@ -2158,91 +2251,6 @@ private:
 };
 }
 
-import AI.Client;
-
-import Widgets.Utils.CSS;
-import Widgets.CommonStyle;
-import ArtifactStatusBar;
-import Artifact.Application.Manager;
-import Artifact.Service.ActiveContext;
-import Artifact.Tool.PuppetTool;
-import Artifact.Application.CommandLine;
-import Artifact.Application.InteractiveShell;
-import Diagnostics.CrashHandler;
-import Translation.Manager;
-import Artifact.Layers.Selection.Manager;
-import Artifact.Service.PlaybackShortcuts;
-import Artifact.Service.Project;
-import Artifact.Effect.Abstract;
-import Artifact.Effect.Glow;
-import Artifact.Service.Effect;
-import Artifact.Composition.InitParams;
-import Image.ImageF32x4RGBAWithCache;
-import Artifact.Layer.InitParams;
-import Color.Float;
-import Time.Rational;
-import Artifact.Application.ProjectBundleIpc;
-import Artifact.Project.Roles;
-import Artifact.Project.Exporter;
-import Undo.UndoManager;
-import EnvironmentVariable;
-import Core.TaskSystem;
-import Core.Localization;
-import Artifact.Widgets.RecoveryWorkspace;
-import Artifact.Widgets.PythonHookManagerWidget;
-import Artifact.Widgets.ProjectManagerWidget;
-import Artifact.Widgets.CompositionGraphWidget;
-import Artifact.Widgets.ShaderGraphWidget;
-import Artifact.Widgets.Filmstrip;
-import Artifact.Widgets.Timeline;
-import Artifact.Widgets.PerformanceProfilerWidget;
-import Artifact.Widgets.AI.ArtifactAICloudWidget;
-import Artifact.Widgets.StartupScreenshot;
-import Artifact.Tool.CameraTracker;
-import Artifact.Widgets.RenderLayerEditor;
-import Artifact.Widgets.SoftwareRenderInspectors;
-import Artifact.Widgets.ProjectHealthDashboard;
-import Artifact.Widgets.ProblemViewWidget;
-
-
-import Artifact.Render.Queue.Service;
-import Utils.String.UniString;
-import Core.Diagnostics.SessionLedger;
-import Core.Diagnostics.Trace;
-import Frame.Debug;
-
-import Artifact.Widgets.RenderCenterWindow;
-import Artifact.Render.Scheduler;
-import Artifact.Contents.Viewer;
-import Widgets.Inspector;
-import Widgets.AssetBrowser;
-import Artifact.Widgets.ArtifactPropertyWidget;
-import Property;
-import Artifact.MainWindow;
-import Artifact.Project.Manager;
-import Artifact.Project.AutoSaveManager;
-import Artifact.Script.Hooks;
-
-import Diagnostics.Logger;
-import Artifact.Widgets.DebugConsoleWidget;
-import Artifact.Widgets.FrameDebugViewWidget;
-import Artifact.Widgets.AppDebuggerWidget;
-import Artifact.Widgets.DebugRenderHarnessWidget;
-import Artifact.Widgets.CollabPresenceWidget;
-import Network.CollaborationWebSocket;
-import Collaborate.Session;
-import Collaborate.SessionAdapter;
-import Collaborate.Operations;
-import Event.Bus;
-import Artifact.Event.Layer.Selection.Types;
-import Artifact.Event.Layer.Change.Types;
-import Artifact.Event.Playback.Types;
-import Artifact.Event.Project.State.Types;
-import Artifact.Event.Project.Composition.Types;
-import Math.Interpolate;
-import Artifact.Event.Workspace.Types;
-import Artifact.Workspace.Manager;
-import ArtifactCore.Plugin.Registry;
 
 using namespace Artifact;
 using namespace ArtifactCore;
@@ -6777,12 +6785,19 @@ int Artifact::runApplication(int argc, char *argv[]) {
         [mw]() -> QWidget * { return createFilmstripWidget(mw); },
         QStringLiteral("timeline::"));
     mw->setDockVisible(QStringLiteral("Filmstrip View"), false);
-    mw->addLazyDockedWidgetTabbedWithId(
+    // AI Cloud is a standalone floating window (like a desktop chat app),
+    // not a right-side dock-tab. It starts hidden and is opened from
+    // View > Window Panels; the startup no-auto-reopen policy is kept.
+    mw->addLazyDockedWidgetFloating(
         QStringLiteral("AI Cloud"), QStringLiteral("AI Cloud"),
-        DockArea::Right,
         [mw]() -> QWidget * { return new ArtifactAICloudWidget(mw); },
-        QString());
+        QRect(1120, 90, 500, 760));
     mw->setDockVisible(QStringLiteral("AI Cloud"), false);
+    mw->addLazyDockedWidgetFloating(
+        QStringLiteral("AI Assistant"), QStringLiteral("AIAssistant"),
+        [mw]() -> QWidget * { return new ArtifactAIAssistantWidget(mw); },
+        QRect(620, 90, 460, 760));
+    mw->setDockVisible(QStringLiteral("AI Assistant"), false);
   mw->setDockVisible(QStringLiteral("Audio Mixer"), false);
   const QString deliveryReadinessTitle = TranslationManager::instance().tr(
       QStringLiteral("delivery_readiness.title"), QStringLiteral("納品準備"));
@@ -6807,7 +6822,9 @@ int Artifact::runApplication(int argc, char *argv[]) {
     autoSaveManager->initialize(
         std::filesystem::path("ArtifactProject"),
         std::filesystem::path(recoveryDir.toStdWString()));
-    autoSaveManager->start();
+    if (ArtifactCore::ArtifactAppSettings::instance()->autoSaveEnabled()) {
+      autoSaveManager->start();
+    }
     if (!Artifact::isStartupDialogSuppressed()) {
       const bool hasRecoveryPoint = autoSaveManager->hasRecoveryPoint();
       showUncleanExitNoticeIfNeeded(hadUncleanExit, mw);
@@ -7459,13 +7476,36 @@ int Artifact::runApplication(int argc, char *argv[]) {
     });
     statsTimer->start();
 
+    if (auto *undoManager = Artifact::UndoManager::instance()) {
+      auto *appSettingsForUndo = ArtifactCore::ArtifactAppSettings::instance();
+      Artifact::UndoManager::UndoBudget undoBudget = undoManager->budget();
+      undoBudget.maxEntryCount = static_cast<size_t>(
+          qMax(1, appSettingsForUndo->undoHistoryLimit()));
+      undoBudget.maxMemoryBytes = static_cast<size_t>(
+          qMax(1, appSettingsForUndo->undoMemoryLimitMB())) * 1024u * 1024u;
+      undoManager->setBudget(undoBudget);
+    }
+
     auto *recoveryTimer = new QTimer(mw);
     const int autoSaveIntervalMinutes = std::max(
         1, ArtifactCore::ArtifactAppSettings::instance()
                ->autoSaveIntervalMinutes());
     recoveryTimer->setInterval(autoSaveIntervalMinutes * 60000);
-    QObject::connect(recoveryTimer, &QTimer::timeout, mw, [autoSaveManager]() {
+    QObject::connect(recoveryTimer, &QTimer::timeout, mw, [autoSaveManager, recoveryTimer]() {
+      const int currentIntervalMinutes = std::max(
+          1, ArtifactCore::ArtifactAppSettings::instance()
+                 ->autoSaveIntervalMinutes());
+      const int currentIntervalMs = currentIntervalMinutes * 60000;
+      if (recoveryTimer->interval() != currentIntervalMs) {
+        recoveryTimer->setInterval(currentIntervalMs);
+      }
+      if (autoSaveManager) {
+        autoSaveManager->setAutoSaveInterval(currentIntervalMinutes);
+      }
       if (!autoSaveManager || !autoSaveManager->isDirty()) {
+        return;
+      }
+      if (!ArtifactCore::ArtifactAppSettings::instance()->autoSaveEnabled()) {
         return;
       }
       const QByteArray snapshot = currentProjectSnapshotJson();
@@ -7578,6 +7618,7 @@ int Artifact::runApplication(int argc, char *argv[]) {
     // Auxiliary AI surfaces should never be reopened implicitly by a persisted
     // startup layout.
     mw->setDockVisible(QStringLiteral("AI Cloud"), false);
+    mw->setDockVisible(QStringLiteral("AI Assistant"), false);
     startupLayoutTimer.restart();
     mw->setStartupLayoutFrozen(false);
     // Migrate an existing QADS-only session into the backend-neutral model

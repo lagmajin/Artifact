@@ -1,4 +1,5 @@
 module;
+#include "Render/MpmSurfaceVertex.hpp"
 #include <cstdint>
 #include <vector>
 #include <QJsonObject>

@@ -24,6 +24,7 @@ module;
 #include <ShaderResourceBinding.h>
 #include <DiligentCore/Common/interface/RefCntAutoPtr.hpp>
 #include <BasicMath.hpp>
+#include "MpmSurfaceVertex.hpp"
 export module Artifact.Render.RenderCommandBuffer;
 
 import Text.Style;
@@ -124,11 +125,8 @@ struct GradientTriPkt {
     float4 c0, c1, c2;
 };
 
-struct MpmSurfaceVertex {
-    float x = 0.0f;
-    float y = 0.0f;
-    float a = 0.0f;
-};
+// MpmSurfaceVertex is defined in MpmSurfaceVertex.hpp (included above) so
+// shading tweaks do not invalidate every RenderCommandBuffer consumer.
 
 // A bounded CPU mesh packet consumed by the existing solid-triangle batch.
 // Positions are composition-space coordinates; xform captures the viewport.

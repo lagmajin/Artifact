@@ -674,6 +674,12 @@ bool CompositionRenderController::editTextAtViewport(
     setSelectedLayerId(layer->id());
   }
 
+  // Prefer the inline session (caret overlay); fall back to the modal
+  // editor when a session cannot start (rich text / path / empty glyphs).
+  if (startTextEditSession(layer)) {
+    return true;
+  }
+
   bool accepted = false;
   const QString edited = QInputDialog::getMultiLineText(
       nullptr, QStringLiteral("Edit Text"), QStringLiteral("Text:"),

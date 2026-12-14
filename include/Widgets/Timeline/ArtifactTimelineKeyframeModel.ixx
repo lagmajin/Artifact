@@ -4,6 +4,7 @@ module;
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <QVector>
 #include <vector>
 #include <functional>
 #include <wobjectdefs.h>
@@ -55,6 +56,10 @@ public:
       const ArtifactCore::PropertyGroup& group);
   static bool isTimelinePropertyGroupExpandedByDefault(
       const QString& groupName);
+
+  // Frames must be sorted. Navigation wraps and returns -1 for no target.
+  static qint64 keyframeNavigationTarget(const QVector<qint64>& frames,
+                                         qint64 currentFrame, int step);
 
   std::vector<KeyFrame> getKeyframesFor(const CompositionID& compId,
                                         const LayerID& layerId,

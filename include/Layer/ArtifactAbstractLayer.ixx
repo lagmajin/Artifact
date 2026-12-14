@@ -59,6 +59,7 @@ import Container.Debug;
 import Geometry.Fracture;
 import Physics.Collider2DEdit;
 import Frame.Position;
+import Artifact.Composition.InOutPoints;
 import Audio.Segment;
 import Audio.Modulation.Router;
 import Artifact.Render.IRenderer;
@@ -730,6 +731,14 @@ public:
   void setGuide(bool guide);
   bool isSolo() const;
   void setSolo(bool solo);
+  // Per-layer markers (comment/chapter/etc. on this layer's timeline).
+  QVector<ArtifactMarker*> markers() const;
+  ArtifactMarker* addMarker(const FramePosition& position,
+                            const QString& comment = QString(),
+                            MarkerType type = MarkerType::Comment);
+  bool removeMarker(const FramePosition& position);
+  void clearMarkers();
+  ArtifactMarker* getMarkerAt(const FramePosition& position) const;
   bool isLocked() const;
   void setLocked(bool locked);
   LayerCachePolicy layerCachePolicy() const;

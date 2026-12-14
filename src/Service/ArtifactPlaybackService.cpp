@@ -100,6 +100,110 @@ void recordInOutPointsMutation(ArtifactInOutPoints* points,
     }
   }
 }
+
+QJsonArray layerMarkersToJson(const ArtifactAbstractLayerPtr &layer) {
+  QJsonArray array;
+  if (layer) {
+    for (const auto *marker : layer->markers()) {
+      if (marker) {
+        array.append(marker->toJson());
+      }
+    }
+  }
+  return array;
+}
+
+bool applyLayerMarkersSnapshot(const ArtifactCore::LayerID &layerId,
+                               const QJsonArray &snapshot) {
+  auto *projectService = ArtifactProjectService::instance();
+  if (!projectService) {
+    return false;
+  }
+  auto composition = projectService->currentComposition().lock();
+  if (!composition) {
+    return false;
+  }
+  auto layer = composition->layerById(layerId);
+  if (!layer) {
+    return false;
+  }
+  layer->clearMarkers();
+  for (const auto &value : snapshot) {
+    if (!value.isObject()) {
+      continue;
+    }
+    auto *marker = layer->addMarker(FramePosition(0), QString(),
+                                    MarkerType::Comment);
+    if (!marker->fromJson(value.toObject())) {
+      layer->removeMarker(marker->position());
+    }
+  }
+  return true;
+}
+
+class LayerMarkersSnapshotCommand final : public UndoCommand {
+public:
+  LayerMarkersSnapshotCommand(ArtifactCore::LayerID layerId, QJsonArray before,
+                              QJsonArray after)
+      : layerId_(layerId), before_(std::move(before)), after_(std::move(after)) {}
+
+  void undo() override {
+    lastOperationSucceeded_ = applyLayerMarkersSnapshot(layerId_, before_);
+  }
+
+  void redo() override {
+    lastOperationSucceeded_ = applyLayerMarkersSnapshot(layerId_, after_);
+  }
+
+  bool lastOperationSucceeded() const override {
+    return lastOperationSucceeded_;
+  }
+
+  size_t estimatedMemoryBytes() const override {
+    return sizeof(*this) +
+           static_cast<size_t>(before_.size() + after_.size()) * 256;
+  }
+
+  QString label() const override {
+    return QStringLiteral("Change Layer Markers");
+  }
+
+private:
+  ArtifactCore::LayerID layerId_;
+  QJsonArray before_;
+  QJsonArray after_;
+  bool lastOperationSucceeded_ = true;
+};
+
+void recordLayerMarkersMutation(const ArtifactAbstractLayerPtr &layer,
+                                const QJsonArray &before) {
+  if (!layer) {
+    return;
+  }
+  const QJsonArray after = layerMarkersToJson(layer);
+  if (before == after) {
+    return;
+  }
+  if (auto *undo = UndoManager::instance()) {
+    if (!undo->push(std::make_unique<LayerMarkersSnapshotCommand>(
+            layer->id(), before, after))) {
+      applyLayerMarkersSnapshot(layer->id(), before);
+    }
+  }
+}
+
+ArtifactAbstractLayerPtr resolveLayerForMarkers(
+    const ArtifactCore::LayerID &layerId) {
+  auto *projectService = ArtifactProjectService::instance();
+  if (!projectService) {
+    return {};
+  }
+  auto composition = projectService->currentComposition().lock();
+  if (!composition) {
+    return {};
+  }
+  return composition->layerById(layerId);
+}
 }
 
 QString ramPreviewStatusNote(const ArtifactRamPreviewFrameCacheState &state) {
@@ -3187,73 +3291,25 @@ bool ArtifactPlaybackService::setWorkAreaRange(
 }
 
 void ArtifactPlaybackService::setWorkAreaStartAtCurrentFrame() {
-  if (!impl_->currentComposition_) {
-    return;
-  }
-  const int64_t activeFrame = currentFrame().framePosition();
   const auto composition = impl_->currentComposition_;
-  const auto before = composition->workAreaRange();
-  const int64_t outPoint = before.end();
-  const int64_t afterStart = activeFrame;
-  const int64_t afterEnd = std::max<int64_t>(activeFrame + 1, outPoint);
-  if (before.start() == afterStart && before.end() == afterEnd) {
+  if (!composition) {
     return;
   }
-  if (auto* undo = UndoManager::instance()) {
-    if (!undo->push(std::make_unique<SetCompositionWorkAreaCommand>(
-            composition, before.start(), before.end(), afterStart, afterEnd,
-            [this](const ArtifactCompositionPtr &changed, qint64, qint64) {
-              syncWorkAreaAfterUndo(changed);
-            }))) {
-      return;
-    }
-    return;
-  }
-  composition->setWorkAreaRange(FrameRange(afterStart, afterEnd));
-  if (composition->workAreaRange().start() != afterStart ||
-      composition->workAreaRange().end() != afterEnd) {
-    composition->setWorkAreaRange(before);
-    return;
-  }
-  ArtifactCore::globalEventBus().publish<WorkAreaChangedEvent>({
-      composition->id().toString(), composition->workAreaRange().start(),
-      composition->workAreaRange().end()});
-  impl_->applyCurrentPlaybackFrameRangeToEngine();
+
+  const int64_t frame = currentFrame().framePosition();
+  const int64_t end = std::max(frame + 1, composition->workAreaRange().end());
+  (void)setWorkAreaRange(composition, FrameRange(frame, end));
 }
 
 void ArtifactPlaybackService::setWorkAreaEndAtCurrentFrame() {
-  if (!impl_->currentComposition_) {
-    return;
-  }
-  const int64_t activeFrame = currentFrame().framePosition();
   const auto composition = impl_->currentComposition_;
-  const auto before = composition->workAreaRange();
-  const int64_t inPoint = before.start();
-  const int64_t afterStart = std::min<int64_t>(inPoint, activeFrame);
-  const int64_t afterEnd = std::max<int64_t>(activeFrame + 1, inPoint);
-  if (before.start() == afterStart && before.end() == afterEnd) {
+  if (!composition) {
     return;
   }
-  if (auto* undo = UndoManager::instance()) {
-    if (!undo->push(std::make_unique<SetCompositionWorkAreaCommand>(
-            composition, before.start(), before.end(), afterStart, afterEnd,
-            [this](const ArtifactCompositionPtr &changed, qint64, qint64) {
-              syncWorkAreaAfterUndo(changed);
-            }))) {
-      return;
-    }
-    return;
-  }
-  composition->setWorkAreaRange(FrameRange(afterStart, afterEnd));
-  if (composition->workAreaRange().start() != afterStart ||
-      composition->workAreaRange().end() != afterEnd) {
-    composition->setWorkAreaRange(before);
-    return;
-  }
-  ArtifactCore::globalEventBus().publish<WorkAreaChangedEvent>({
-      composition->id().toString(), composition->workAreaRange().start(),
-      composition->workAreaRange().end()});
-  impl_->applyCurrentPlaybackFrameRangeToEngine();
+
+  const int64_t frame = currentFrame().framePosition();
+  const int64_t start = std::min(frame, composition->workAreaRange().start());
+  (void)setWorkAreaRange(composition, FrameRange(start, frame + 1));
 }
 
 void ArtifactPlaybackService::moveWorkAreaToCurrentFrame() {
@@ -3618,6 +3674,107 @@ void ArtifactPlaybackService::clearAllMarkers() {
     points->clearAllMarkers();
     recordInOutPointsMutation(points, before, points->toJson());
   }
+}
+
+void ArtifactPlaybackService::editMarkerCommentAt(const FramePosition &frame,
+                                                  const QString &comment) {
+  if (auto *points = inOutPoints()) {
+    auto *marker = points->getMarkerAt(frame);
+    if (!marker) {
+      return;
+    }
+    const QJsonObject before = points->toJson();
+    marker->setComment(comment);
+    recordInOutPointsMutation(points, before, points->toJson());
+  }
+}
+
+void ArtifactPlaybackService::moveMarkerAt(const FramePosition &fromFrame,
+                                           const FramePosition &toFrame) {
+  if (fromFrame == toFrame) {
+    return;
+  }
+  if (auto *points = inOutPoints()) {
+    auto *marker = points->getMarkerAt(fromFrame);
+    if (!marker) {
+      return;
+    }
+    const QJsonObject before = points->toJson();
+    marker->setPosition(toFrame);
+    recordInOutPointsMutation(points, before, points->toJson());
+  }
+}
+
+void ArtifactPlaybackService::editMarkerAt(const FramePosition &frame,
+                                           const QString &comment,
+                                           const QString &webLink,
+                                           const QStringList &tags,
+                                           const QString &colorHex) {
+  if (auto *points = inOutPoints()) {
+    auto *marker = points->getMarkerAt(frame);
+    if (!marker) {
+      return;
+    }
+    const QJsonObject before = points->toJson();
+    marker->setComment(comment);
+    marker->setWebLink(webLink);
+    marker->setTags(tags);
+    marker->setColor(colorHex.isEmpty() ? QColor() : QColor(colorHex));
+    recordInOutPointsMutation(points, before, points->toJson());
+  }
+}
+
+void ArtifactPlaybackService::addLayerMarkerAt(
+    const ArtifactCore::LayerID &layerId, const FramePosition &frame,
+    const QString &comment) {
+  auto layer = resolveLayerForMarkers(layerId);
+  if (!layer || layer->getMarkerAt(frame)) {
+    return;
+  }
+  const QJsonArray before = layerMarkersToJson(layer);
+  layer->addMarker(frame, comment);
+  recordLayerMarkersMutation(layer, before);
+}
+
+void ArtifactPlaybackService::editLayerMarkerAt(
+    const ArtifactCore::LayerID &layerId, const FramePosition &frame,
+    const QString &comment, const QString &webLink, const QStringList &tags,
+    const QString &colorHex) {
+  auto layer = resolveLayerForMarkers(layerId);
+  if (!layer) {
+    return;
+  }
+  auto *marker = layer->getMarkerAt(frame);
+  if (!marker) {
+    return;
+  }
+  const QJsonArray before = layerMarkersToJson(layer);
+  marker->setComment(comment);
+  marker->setWebLink(webLink);
+  marker->setTags(tags);
+  marker->setColor(colorHex.isEmpty() ? QColor() : QColor(colorHex));
+  layer->changed();
+  recordLayerMarkersMutation(layer, before);
+}
+
+void ArtifactPlaybackService::moveLayerMarkerAt(
+    const ArtifactCore::LayerID &layerId, const FramePosition &fromFrame,
+    const FramePosition &toFrame) {
+  if (fromFrame == toFrame) {
+    return;
+  }
+  auto layer = resolveLayerForMarkers(layerId);
+  if (!layer) {
+    return;
+  }
+  auto *marker = layer->getMarkerAt(fromFrame);
+  if (!marker) {
+    return;
+  }
+  const QJsonArray before = layerMarkersToJson(layer);
+  marker->setPosition(toFrame);
+  layer->changed();
+  recordLayerMarkersMutation(layer, before);
 }
 
 void ArtifactPlaybackService::goToNextMarker() {

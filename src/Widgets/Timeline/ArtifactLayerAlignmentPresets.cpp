@@ -14,6 +14,7 @@ import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;
 import Frame.Position;
 import Geometry.LayerAlignment;
+import Time.Rational;
 import Utils.Id;
 
 export namespace Artifact {

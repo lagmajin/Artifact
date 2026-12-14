@@ -5,8 +5,6 @@ module;
 
 #include <vector>
 
-#include "LayerEditorInteractionStateControllerForwardDeclarations.hpp"
-
 export module Artifact.Widgets.LayerEditor.InteractionStateController;
 
 import Artifact.Layer.Shape;
@@ -19,6 +17,7 @@ import Artifact.Widgets.LayerEditor.ReleaseController;
 import Artifact.Widgets.LayerEditor.ShapeHoverController;
 import Artifact.Widgets.LayerEditor.ShapeMoveController;
 import Artifact.Widgets.LayerEditor.ShapePressInteractionController;
+import Artifact.Widgets.LayerEditor.ShapeParameterController;
 
 export namespace Artifact {
 

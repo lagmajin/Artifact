@@ -105,10 +105,12 @@ import Widgets.Dock.StyleManager;
 import Widgets.Utils.CSS;
 import Utils.Path;
 import Artifact.Widgets.AppDialogs;
+import Dialog.Composition;
 import Application.AppSettings;
 import Memory.SharedPtr;
 import Settings.Accessibility;
 import Undo.UndoManager;
+import UI.ShortcutBindings;
 #ifdef ARTIFACT_FEATURE_COMMAND_PALETTE
 import Command.Palette;
 #endif
@@ -231,10 +233,17 @@ bool isTimelineDockTitle(const QString &title) {
   return title.startsWith(QStringLiteral("Timeline"), Qt::CaseInsensitive);
 }
 
+bool isTimelineDockId(const QString &dockId) {
+  return dockId.startsWith(QStringLiteral("timeline::")) ||
+         dockId.startsWith(QStringLiteral("dopesheet::")) ||
+         dockId.startsWith(QStringLiteral("animation-timeline::")) ||
+         dockId.startsWith(QStringLiteral("audio-mini::"));
+}
+
 struct WorkspaceVisibilityRule {
   WorkspaceMode mode;
-  QStringList visibleTitles;
-  QStringList hiddenTitles;
+  QStringList visibleDockIds;
+  QStringList hiddenDockIds;
 };
 
 const WorkspaceVisibilityRule *workspaceVisibilityRuleFor(WorkspaceMode mode) {
@@ -258,30 +267,30 @@ const WorkspaceVisibilityRule *workspaceVisibilityRuleFor(WorkspaceMode mode) {
         "Components", "Effects", "Properties", "Composition View (Software)",
         "Layer Solo View", "Layer View (Software)"},
        {"Audio Mixer", "Contents Viewer", "AI Cloud", "AI Chat",
-        "Playback Control"}},
+        "PlaybackControl"}},
       {WorkspaceMode::VFX,
        {"Composition Viewer", "Project", "Asset Browser", "Inspector",
         "Components", "Effects", "Properties", "Composition View (Software)",
         "Layer Solo View", "Layer View (Software)"},
-       {"Audio Mixer", "Contents Viewer", "AI Chat", "Playback Control"}},
+       {"Audio Mixer", "Contents Viewer", "AI Chat", "PlaybackControl"}},
       {WorkspaceMode::Compositing,
        {"Composition Viewer", "Project", "Asset Browser", "Inspector",
         "Components", "Effects", "Properties", "Layer Solo View"},
        {"Audio Mixer", "Contents Viewer", "AI Cloud", "AI Chat",
-        "Playback Control", "Composition View (Software)",
+        "PlaybackControl", "Composition View (Software)",
         "Layer View (Software)"}},
       {WorkspaceMode::Text,
        {"Composition Viewer", "Project", "Asset Browser", "Inspector",
         "Components", "Effects", "Properties", "Contents Viewer"},
-       {"Audio Mixer", "AI Cloud", "AI Chat", "Playback Control"}},
+       {"Audio Mixer", "AI Cloud", "AI Chat", "PlaybackControl"}},
       {WorkspaceMode::Export,
        {"Project", "Asset Browser", "Inspector", "Components", "Effects", "Properties",
         "Composition Viewer"},
        {"Audio Mixer", "Contents Viewer", "AI Cloud", "AI Chat",
-        "Playback Control"}},
+        "PlaybackControl"}},
       {WorkspaceMode::Debug,
        {"Project", "Asset Browser", "Inspector", "Components", "Effects", "Properties",
-        "Contents Viewer", "AI Chat", "Playback Control"},
+        "Contents Viewer", "AI Chat", "PlaybackControl"},
        {"Audio Mixer"}},
       {WorkspaceMode::Audio,
        {"Contents Viewer", "Audio Mixer", "Project", "Asset Browser",
@@ -448,21 +457,25 @@ void applyWorkspaceVisibility(ArtifactMainWindow *window, WorkspaceMode mode) {
     return;
   }
 
-  const QStringList dockTitles = window->dockTitles();
+  // Rules are keyed by stable dock IDs (not display titles, which follow
+  // document names / localization). The title check remains as a fallback
+  // for the QADS backend, whose dock IDs fall back to object names/titles.
+  const QStringList dockIds = window->dockIds();
   const WorkspaceVisibilityRule *rule = workspaceVisibilityRuleFor(mode);
-  QSet<QString> visibleTitles;
-  for (const QString &title : rule->visibleTitles) {
-    visibleTitles.insert(title);
+  QSet<QString> visibleDockIds;
+  for (const QString &dockId : rule->visibleDockIds) {
+    visibleDockIds.insert(dockId);
   }
-  for (const QString &title : rule->hiddenTitles) {
-    visibleTitles.remove(title);
+  for (const QString &dockId : rule->hiddenDockIds) {
+    visibleDockIds.remove(dockId);
   }
-  for (const QString &title : dockTitles) {
-    if (isTimelineDockTitle(title)) {
+  for (const QString &dockId : dockIds) {
+    if (isTimelineDockId(dockId) ||
+        isTimelineDockTitle(window->dockDisplayTitle(dockId))) {
       if (mode == WorkspaceMode::Animation) {
-        visibleTitles.insert(title);
+        visibleDockIds.insert(dockId);
       } else {
-        visibleTitles.remove(title);
+        visibleDockIds.remove(dockId);
       }
     }
   }
@@ -470,9 +483,9 @@ void applyWorkspaceVisibility(ArtifactMainWindow *window, WorkspaceMode mode) {
   // Apply each dock's final state once. The previous hide-all/show-selected
   // sequence toggled every visible dock twice and serialized the full ADS graph
   // for each toggle.
-  for (const QString &title : dockTitles) {
-    if (!title.isEmpty()) {
-      window->setDockVisible(title, visibleTitles.contains(title));
+  for (const QString &dockId : dockIds) {
+    if (!dockId.isEmpty()) {
+      window->setDockVisible(dockId, visibleDockIds.contains(dockId));
     }
   }
 }
@@ -1842,7 +1855,18 @@ ArtifactMainWindow::ArtifactMainWindow(QWidget *parent)
             auto* svc = ArtifactProjectService::instance();
             if (!svc) return;
             if (!svc->ensureProject()) return;
-            svc->createComposition(ArtifactCompositionInitParams::hdPreset());
+            // Composition メニューと同じ作成ダイアログへ統一する（プリセット即生成は経路廃止）。
+            auto dialog = new CreateCompositionDialog(this);
+            if (dialog->exec()) {
+              const ArtifactCompositionInitParams params =
+                  dialog->acceptedInitParams();
+              QTimer::singleShot(0, this, [params]() {
+                if (auto* service = ArtifactProjectService::instance()) {
+                  service->createComposition(params);
+                }
+              });
+            }
+            dialog->deleteLater();
           }));
   impl_->eventBusSubscriptions_.push_back(
       applicationSubscribeImportAssetsEventForWindow(
@@ -2978,9 +3002,34 @@ void ArtifactMainWindow::setWorkspaceMode(WorkspaceMode mode) {
       impl_->startupLayoutApplying;
   qDebug() << "[MainWindow] setWorkspaceMode mode=" << static_cast<int>(mode)
            << "apply=" << shouldApplyWorkspace;
+  // Mode-specific layout: remember the outgoing mode's dock arrangement and
+  // restore the incoming mode's saved arrangement (startup sequence excluded).
+  const WorkspaceMode previousMode = impl_->workspaceMode_;
+  const bool trackModeLayout = workspaceModeChanged &&
+      !impl_->startupLayoutFrozen && !impl_->startupLayoutApplying;
+  if (trackModeLayout) {
+    const QByteArray currentState = saveDockManagerState();
+    if (!currentState.isEmpty()) {
+      QSettings settings;
+      settings.setValue(
+          QStringLiteral("WorkspaceLayout/%1").arg(static_cast<int>(previousMode)),
+          currentState);
+    }
+  }
   impl_->workspaceMode_ = mode;
   if (shouldApplyWorkspace) {
     applyWorkspaceMode(this, mode);
+  }
+  if (trackModeLayout) {
+    QSettings settings;
+    const QByteArray savedState =
+        settings
+            .value(QStringLiteral("WorkspaceLayout/%1")
+                       .arg(static_cast<int>(mode)))
+            .toByteArray();
+    if (!savedState.isEmpty()) {
+      restoreDockManagerState(savedState);
+    }
   }
   if (impl_->toolBar &&
       applicationToolBarWorkspaceModeForWindow(impl_->toolBar) !=
@@ -4654,13 +4703,13 @@ void ArtifactMainWindow::setStartupLayoutFrozen(bool frozen) {
 
 void ArtifactMainWindow::keyPressEvent(QKeyEvent *event) {
   if (event && impl_ && impl_->focusMode_ &&
-      event->modifiers() == Qt::NoModifier && event->key() == Qt::Key_Escape) {
+      ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::FocusModeExit, QStringLiteral("Global"))) {
     exitFocusMode();
     event->accept();
     return;
   }
-  if (event && event->modifiers() == Qt::ShiftModifier &&
-      event->key() == Qt::Key_Space && !(impl_ && impl_->focusMode_)) {
+  if (event && !(impl_ && impl_->focusMode_) &&
+      ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::DockImmersiveToggle, QStringLiteral("Global"))) {
     QWidget *focusedWidget = QApplication::focusWidget();
     if (focusedWidget) {
       // setDockImmersive() resolves child widgets to their owning dock and
@@ -4670,31 +4719,25 @@ void ArtifactMainWindow::keyPressEvent(QKeyEvent *event) {
       return;
     }
   }
-  if (event && event->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier) &&
-      event->key() == Qt::Key_F) {
+  if (event && ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::FocusModeToggle, QStringLiteral("Global"))) {
     toggleFocusMode();
     event->accept();
     return;
   }
-  if (event && event->modifiers() == Qt::ControlModifier) {
+  if (event) {
+    const auto &shortcuts = ArtifactCore::ShortcutBindings::instance();
     WorkspaceMode quickMode;
     bool handled = true;
-    switch (event->key()) {
-    case Qt::Key_1:
+    if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::WorkspaceDefaultMode, QStringLiteral("Global"))) {
       quickMode = WorkspaceMode::Default;
-      break;
-    case Qt::Key_2:
+    } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::WorkspaceAnimationMode, QStringLiteral("Global"))) {
       quickMode = WorkspaceMode::Animation;
-      break;
-    case Qt::Key_3:
+    } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::WorkspaceCompositingMode, QStringLiteral("Global"))) {
       quickMode = WorkspaceMode::Compositing;
-      break;
-    case Qt::Key_4:
+    } else if (shortcuts.matchesInContext(event, ArtifactCore::ShortcutId::WorkspaceAudioMode, QStringLiteral("Global"))) {
       quickMode = WorkspaceMode::Audio;
-      break;
-    default:
+    } else {
       handled = false;
-      break;
     }
     if (handled) {
       setWorkspaceMode(quickMode);
@@ -4703,8 +4746,7 @@ void ArtifactMainWindow::keyPressEvent(QKeyEvent *event) {
     }
   }
 #ifdef ARTIFACT_FEATURE_COMMAND_PALETTE
-  if (event && event->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier) &&
-      event->key() == Qt::Key_P) {
+  if (event && ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::CommandPaletteToggle, QStringLiteral("Global"))) {
     if (auto *palette = sPalette_instance()) {
       if (palette->isVisible()) {
         palette->hide();
@@ -4831,32 +4873,33 @@ bool ArtifactMainWindow::eventFilter(QObject *watched, QEvent *event) {
 
   if (event && event->type() == QEvent::KeyPress) {
     auto *keyEvent = static_cast<QKeyEvent *>(event);
+    const auto &shortcutBindings =
+        ArtifactCore::ShortcutBindings::instance();
+    const bool focusExit = shortcutBindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::FocusModeExit, QStringLiteral("Global"));
+    const bool reviewPlay = shortcutBindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::FocusReviewPlayToggle, QStringLiteral("Global"));
+    const bool reviewPrev = shortcutBindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::FocusReviewStepPrevious, QStringLiteral("Global"));
+    const bool reviewNext = shortcutBindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::FocusReviewStepNext, QStringLiteral("Global"));
     if (impl_ && impl_->focusMode_ &&
-        keyEvent->modifiers() == Qt::NoModifier &&
-        (keyEvent->key() == Qt::Key_Escape ||
-         keyEvent->key() == Qt::Key_Space ||
-         keyEvent->key() == Qt::Key_Left ||
-         keyEvent->key() == Qt::Key_Right)) {
+        (focusExit || reviewPlay || reviewPrev || reviewNext)) {
       auto *target = qobject_cast<QWidget *>(watched);
       if (target && (target == this || isAncestorOf(target))) {
-        if (keyEvent->key() == Qt::Key_Escape) {
+        if (focusExit) {
           exitFocusMode();
         } else if (impl_->focusReviewEditor_) {
-          if (keyEvent->key() == Qt::Key_Space) {
+          if (reviewPlay) {
             if (!keyEvent->isAutoRepeat()) {
               toggleCompositionFocusReviewPlayback(impl_->focusReviewEditor_);
             }
           } else if (playbackTransportAvailable()) {
             pauseCompositionFocusReviewPlayback(impl_->focusReviewEditor_);
-            stepCurrentComposition(keyEvent->key() == Qt::Key_Left);
+            stepCurrentComposition(reviewPrev);
           }
         }
         keyEvent->accept();
         return true;
       }
     }
-    if (keyEvent->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier) &&
-        keyEvent->key() == Qt::Key_F) {
+    if (shortcutBindings.matchesInContext(keyEvent, ArtifactCore::ShortcutId::FocusModeToggle, QStringLiteral("Global"))) {
       if (!keyEvent->isAutoRepeat()) {
         toggleFocusMode();
       }

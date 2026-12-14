@@ -1,6 +1,7 @@
 module;
 
 #include <Qt>
+#include <QString>
 
 #include <utility>
 
@@ -60,8 +61,9 @@ LayerEditorKeyInputResult LayerEditorKeyInputController::handle(
  if (!state.rendererAvailable) return {};
  const bool editingGeometry = state.maskEditing || state.shapeEditing;
  if (editingGeometry && state.proportionalEditingEnabled &&
-     ArtifactCore::ShortcutBindings::instance().matches(
-         state.event, ArtifactCore::ShortcutId::LayerEditorToggleProportional)) {
+     ArtifactCore::ShortcutBindings::instance().matchesInContext(
+         state.event, ArtifactCore::ShortcutId::LayerEditorToggleProportional,
+         QStringLiteral("Panel.LayerEditor"))) {
   *state.proportionalEditingEnabled = !*state.proportionalEditingEnabled;
   return {true, true, LayerEditorKeyCursor::Unchanged};
  }
@@ -83,7 +85,8 @@ LayerEditorKeyInputResult LayerEditorKeyInputController::handle(
 
  const auto& bindings = ArtifactCore::ShortcutBindings::instance();
  const auto matches = [&state, &bindings](ArtifactCore::ShortcutId id) {
-  return state.event && bindings.matches(state.event, id);
+  return state.event && bindings.matchesInContext(
+            state.event, id, QStringLiteral("Panel.LayerEditor"));
  };
 
  if (matches(ArtifactCore::ShortcutId::LayerEditorShapeExtrude)) {

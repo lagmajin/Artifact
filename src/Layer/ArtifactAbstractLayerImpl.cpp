@@ -141,6 +141,7 @@ public:
   bool isTimingLocked_ = false;
   bool isGuide_ = false;
   bool isSolo_ = false;
+  QVector<ArtifactMarker*> markers_;
   bool isShy_ = false;
   bool isAdjustmentLayer_ = false;
   LayerCachePolicy layerCachePolicy_ = LayerCachePolicy::Default;

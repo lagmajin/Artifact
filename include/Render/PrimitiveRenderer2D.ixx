@@ -1,4 +1,5 @@
 module;
+#include "MpmSurfaceVertex.hpp"
 #include <utility>
 #include <cstddef>
 #include <cstdint>

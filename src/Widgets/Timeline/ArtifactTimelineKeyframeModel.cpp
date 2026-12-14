@@ -648,6 +648,25 @@ bool applyDopeSheetTransform(const CompositionID& compId,
 }
 } // namespace
 
+qint64 ArtifactTimelineKeyframeModel::keyframeNavigationTarget(
+    const QVector<qint64>& frames, qint64 currentFrame, int step)
+{
+    if (frames.isEmpty() || step == 0) {
+        return -1;
+    }
+
+    const qsizetype count = frames.size();
+    if (step > 0) {
+        const auto next = std::upper_bound(frames.cbegin(), frames.cend(), currentFrame);
+        const auto index = (next - frames.cbegin() + (step - 1) % count) % count;
+        return frames[index];
+    }
+
+    const auto previous = std::lower_bound(frames.cbegin(), frames.cend(), currentFrame);
+    const auto index = (previous - frames.cbegin() + step % count + count) % count;
+    return frames[index];
+}
+
 std::vector<KeyFrame> ArtifactTimelineKeyframeModel::getKeyframesFor(
     const CompositionID& compId,
     const LayerID& layerId,

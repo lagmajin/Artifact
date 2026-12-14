@@ -95,6 +95,7 @@ import Translation.Manager;
 import Artifact.Layer.Abstract;
 import Artifact.Layer.Abstract.Utilities;
 import UI.ShortcutBindings;
+import NLE.Core;
 import Artifact.Layer.Image;
 import Artifact.Layer.Text;
 import Artifact.Layer.Shape;
@@ -125,6 +126,13 @@ import Layer.Blend;
 import Artifact.Layer.InitParams;
 import File.TypeDetector;
 import Frame.Rate;
+import Artifact.Effect.Abstract;
+import Artifact.Layer.Matte;
+import Core.ArtifactString;
+import Frame.Position;
+import Frame.Range;
+import Time.Rational;
+import Utils.String.UniString;
 import Event.Bus;
 import Artifact.Event.Layer.Selection.Types;
 import Artifact.Event.Layer.Change.Types;
@@ -309,13 +317,153 @@ protected:
   }
 };
 
+// Minimal numeric expression evaluator for value-edit fields:
+// numbers, + - * / and parentheses (unary +/- supported).
+bool evaluateTimelineNumericExpression(const QString& text, double& outValue)
+{
+  struct Token {
+    enum class Kind { Number, Operator, LeftParen, RightParen };
+    Kind kind = Kind::Number;
+    double number = 0.0;
+    QChar op = QLatin1Char('+');
+  };
+  QVector<Token> tokens;
+  int i = 0;
+  while (i < text.size()) {
+    const QChar ch = text.at(i);
+    if (ch.isSpace()) { ++i; continue; }
+    if (ch.isDigit() || ch == QLatin1Char('.')) {
+      int j = i;
+      bool seenDot = false;
+      bool seenDigit = false;
+      while (j < text.size()) {
+        const QChar c = text.at(j);
+        if (c.isDigit()) { seenDigit = true; ++j; }
+        else if (c == QLatin1Char('.') && !seenDot) { seenDot = true; ++j; }
+        else break;
+      }
+      if (!seenDigit) return false;
+      bool ok = false;
+      const double number = text.mid(i, j - i).toDouble(&ok);
+      if (!ok || !std::isfinite(number)) return false;
+      tokens.push_back(Token{Token::Kind::Number, number, QLatin1Char('+')});
+      i = j;
+      continue;
+    }
+    if (ch == QLatin1Char('+') || ch == QLatin1Char('-') ||
+        ch == QLatin1Char('*') || ch == QLatin1Char('/')) {
+      tokens.push_back(Token{Token::Kind::Operator, 0.0, ch});
+      ++i;
+      continue;
+    }
+    if (ch == QLatin1Char('(')) {
+      tokens.push_back(Token{Token::Kind::LeftParen, 0.0, ch});
+      ++i;
+      continue;
+    }
+    if (ch == QLatin1Char(')')) {
+      tokens.push_back(Token{Token::Kind::RightParen, 0.0, ch});
+      ++i;
+      continue;
+    }
+    return false;
+  }
+  if (tokens.isEmpty()) return false;
+  QVector<Token> expanded;
+  for (int t = 0; t < tokens.size(); ++t) {
+    const bool unary = tokens[t].kind == Token::Kind::Operator &&
+        (tokens[t].op == QLatin1Char('+') || tokens[t].op == QLatin1Char('-')) &&
+        (t == 0 || tokens[t - 1].kind == Token::Kind::Operator ||
+         tokens[t - 1].kind == Token::Kind::LeftParen);
+    if (unary && t + 1 < tokens.size() &&
+        tokens[t + 1].kind == Token::Kind::Number) {
+      Token number = tokens[t + 1];
+      if (tokens[t].op == QLatin1Char('-')) {
+        number.number = -number.number;
+      }
+      expanded.push_back(number);
+      ++t;
+      continue;
+    }
+    if (unary) {
+      expanded.push_back(Token{Token::Kind::Number, 0.0, QLatin1Char('+')});
+    }
+    expanded.push_back(tokens[t]);
+  }
+  const auto precedence = [](QChar op) {
+    return (op == QLatin1Char('*') || op == QLatin1Char('/')) ? 2 : 1;
+  };
+  QVector<Token> output;
+  QVector<Token> operators;
+  for (const Token& token : expanded) {
+    if (token.kind == Token::Kind::Number) {
+      output.push_back(token);
+    } else if (token.kind == Token::Kind::Operator) {
+      while (!operators.isEmpty() &&
+             operators.back().kind == Token::Kind::Operator &&
+             precedence(operators.back().op) >= precedence(token.op)) {
+        output.push_back(operators.back());
+        operators.pop_back();
+      }
+      operators.push_back(token);
+    } else if (token.kind == Token::Kind::LeftParen) {
+      operators.push_back(token);
+    } else {
+      bool found = false;
+      while (!operators.isEmpty()) {
+        if (operators.back().kind == Token::Kind::LeftParen) {
+          found = true;
+          operators.pop_back();
+          break;
+        }
+        output.push_back(operators.back());
+        operators.pop_back();
+      }
+      if (!found) return false;
+    }
+  }
+  while (!operators.isEmpty()) {
+    if (operators.back().kind == Token::Kind::LeftParen) return false;
+    output.push_back(operators.back());
+    operators.pop_back();
+  }
+  QVector<double> stack;
+  for (const Token& token : output) {
+    if (token.kind == Token::Kind::Number) {
+      stack.push_back(token.number);
+      continue;
+    }
+    if (stack.size() < 2) return false;
+    const double rhs = stack.back();
+    stack.pop_back();
+    const double lhs = stack.back();
+    stack.pop_back();
+    double value = 0.0;
+    if (token.op == QLatin1Char('+')) value = lhs + rhs;
+    else if (token.op == QLatin1Char('-')) value = lhs - rhs;
+    else if (token.op == QLatin1Char('*')) value = lhs * rhs;
+    else {
+      if (rhs == 0.0) return false;
+      value = lhs / rhs;
+    }
+    if (!std::isfinite(value)) return false;
+    stack.push_back(value);
+  }
+  if (stack.size() != 1) return false;
+  outValue = stack.back();
+  return std::isfinite(outValue);
+}
+
 class TimelineValueEditDialog final : public QDialog {
 public:
   TimelineValueEditDialog(QWidget* parent, const QString& label,
                           const QString& layerName, const QString& context,
                           const QString& detail, const QVariant& value,
                           const QString& unit)
-      : QDialog(parent), originalType_(value.metaType()), boolean_(value.metaType().id() == QMetaType::Bool) {
+      : QDialog(parent), originalType_(value.metaType()), boolean_(value.metaType().id() == QMetaType::Bool), unit_(unit) {
+    bool originalOk = false;
+    originalNumber_ = value.toDouble(&originalOk);
+    hasOriginalNumber_ = originalOk && std::isfinite(originalNumber_);
     setWindowTitle(tr("Edit %1").arg(label));
     setModal(true);
     setMinimumWidth(400);
@@ -411,14 +559,64 @@ public:
 private:
   bool readValue(QVariant& result) {
     if (boolean_) { result = choice_->currentIndex() == 1; return true; }
-    bool valid = false;
-    const double number = edit_->text().trimmed().toDouble(&valid);
-    if (!valid || !std::isfinite(number)) { edit_->setFocus(); edit_->selectAll(); return false; }
+    QString text = edit_->text().trimmed();
+    const bool frameUnit =
+        unit_.compare(QStringLiteral("frames"), Qt::CaseInsensitive) == 0 ||
+        unit_.contains(QStringLiteral("frame"), Qt::CaseInsensitive);
+    double fps = 30.0;
+    if (frameUnit) {
+      if (auto* svc = ArtifactProjectService::instance()) {
+        if (auto comp = svc->currentComposition().lock()) {
+          const double rate = comp->frameRate().framerate();
+          if (std::isfinite(rate) && rate > 0.0) {
+            fps = std::clamp(rate, 1.0, 10000.0);
+          }
+        }
+      }
+      if (text.contains(QLatin1Char(':')) || text.contains(QLatin1Char(';'))) {
+        ArtifactCore::NLE::TimeBase timeBase;
+        timeBase.numerator =
+            static_cast<int32_t>(std::llround(fps * 1000.0));
+        timeBase.denominator = 1000;
+        bool timecodeOk = false;
+        const qint64 frames = timeBase.frameFromTimecode(text, &timecodeOk);
+        if (timecodeOk) {
+          result = static_cast<double>(frames);
+          return result.convert(originalType_);
+        }
+        edit_->setFocus(); edit_->selectAll(); return false;
+      }
+    }
+    double multiplier = 1.0;
+    if (frameUnit && text.endsWith(QLatin1Char('f'), Qt::CaseInsensitive)) {
+      text = text.left(text.size() - 1).trimmed();
+    } else if (frameUnit &&
+               text.endsWith(QLatin1Char('s'), Qt::CaseInsensitive)) {
+      text = text.left(text.size() - 1).trimmed();
+      multiplier = fps;
+    }
+    bool relative = false;
+    if (text.startsWith(QLatin1Char('+'))) {
+      relative = true;
+      text = text.mid(1).trimmed();
+    }
+    double number = 0.0;
+    if (!evaluateTimelineNumericExpression(text, number)) {
+      edit_->setFocus(); edit_->selectAll(); return false;
+    }
+    number *= multiplier;
+    if (relative && hasOriginalNumber_) {
+      number += originalNumber_;
+    }
+    if (!std::isfinite(number)) { edit_->setFocus(); edit_->selectAll(); return false; }
     result = number;
     return result.convert(originalType_);
   }
   QMetaType originalType_;
   bool boolean_ = false;
+  QString unit_;
+  double originalNumber_ = 0.0;
+  bool hasOriginalNumber_ = false;
   QLineEdit* edit_ = nullptr;
   QComboBox* choice_ = nullptr;
   QVariant acceptedValue_;
@@ -2337,8 +2535,6 @@ void ArtifactLayerPanelHeaderWidget::dropEvent(QDropEvent* event)
 // ============================================================================
 // ArtifactLayerPanelWidget Implementation
 // ============================================================================
-
-class ArtifactLayerPanelWidget::Impl;
 
 using RowKind = TimelineRowKind;
 
@@ -7761,6 +7957,29 @@ void ArtifactLayerPanelWidget::mouseDoubleClickEvent(QMouseEvent* event)
     event->accept();
     return;
   }
+  if (row.kind == RowKind::Matte) {
+   // Inline TrkMat edit: double-click cycles the matte type
+   // (Alpha -> Luma -> Inv Alpha -> Inv Luma), recorded as one undo step
+   // through the existing applyMatteTypeToLayer path.
+   bool indexOk = false;
+   const int matteIndex = row.propertyPath.toInt(&indexOk);
+   ArtifactCompositionPtr composition;
+   if (auto *svc = ArtifactProjectService::instance()) {
+     composition = svc->currentComposition().lock();
+   }
+   const auto matteRefs = layer->matteReferences();
+   if (indexOk && composition && matteIndex >= 0 &&
+       matteIndex < static_cast<int>(matteRefs.size())) {
+     const int nextType =
+         (static_cast<int>(matteRefs[matteIndex].type) + 1) % 4;
+     if (applyMatteTypeToLayer(composition, layer, matteIndex,
+                               static_cast<MatteType>(nextType))) {
+       updateLayout();
+     }
+   }
+   event->accept();
+   return;
+  }
    if (row.kind != RowKind::Layer) {
    QWidget::mouseDoubleClickEvent(event);
    return;
@@ -7854,9 +8073,11 @@ void ArtifactLayerPanelWidget::mouseMoveEvent(QMouseEvent* event)
           impl_->valueEditPreview = preview;
           const auto row = impl_->visibleRows[impl_->valueEditRow];
           const auto layer = row.layer;
+          // Live preview via external override for every numeric property
+          // (previously Text Animator paths only); the commit on release
+          // clears the override and applies one undo step as before.
           if (layer && !layer->isLocked() &&
-              !impl_->collaborationLockedLayerIds.contains(layer->id()) &&
-              row.propertyPath.startsWith(QStringLiteral("text.animators."))) {
+              !impl_->collaborationLockedLayerIds.contains(layer->id())) {
             const auto property = layer->getProperty(row.propertyPath);
             if (property) {
               if (impl_->valueEditAnimatorProperty &&
@@ -7872,7 +8093,7 @@ void ArtifactLayerPanelWidget::mouseMoveEvent(QMouseEvent* event)
                 }
               }
               property->setExternalOverride(preview);
-              layer->setDirty(LayerDirtyFlag::Effect);
+              layer->setDirty(LayerDirtyFlag::All);
               layer->changed();
             }
           }
@@ -8618,9 +8839,8 @@ void ArtifactLayerPanelWidget::keyPressEvent(QKeyEvent* event)
     return;
   }
 
-  if (ArtifactCore::ShortcutBindings::instance().matches(
-          event, ArtifactCore::ShortcutId::LayerDeleteSelected) ||
-      event->key() == Qt::Key_Backspace) {
+  if (ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::LayerDeleteSelected, QStringLiteral("Panel.LayerTree")) ||
+      ArtifactCore::ShortcutBindings::instance().matchesInContext(event, ArtifactCore::ShortcutId::LayerDeleteSelectedBackspace, QStringLiteral("Panel.LayerTree"))) {
     // 構成要素（Mask / Text Animator）が選択されているときは、その要素だけを
     // 削除する。レイヤー行のときだけ親レイヤーの削除へ進む。
     if (deleteSelectedComponent()) {

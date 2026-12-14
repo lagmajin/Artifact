@@ -60,6 +60,7 @@ module;
 module Artifact.Widgets.ShaderGraphWidget;
 
 import Artifact.ShaderNode.Core;
+import Container.Debug;
 import Artifact.Widgets.CompositionEditor;
 import Artifact.Widgets.CompositionRenderController;
 import Asset.Database;

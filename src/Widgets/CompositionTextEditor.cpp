@@ -44,6 +44,9 @@ module;
 module Artifact.Widgets.CompositionTextEditor;
 
 import Memory.SharedPtr;
+import Color.Float;
+import Text.LayoutContract;
+import Text.Style;
 import Artifact.Widgets.CompositionRenderController;
 import Artifact.Composition.Abstract;
 import Artifact.Layer.Abstract;

@@ -13,7 +13,6 @@ module;
 module Artifact.Widgets.ProjectMemoWidget;
 
 import Artifact.Widgets.ProjectMemoModel;
-import Localization.Localization;
 import Translation.Manager;
 
 namespace Artifact {

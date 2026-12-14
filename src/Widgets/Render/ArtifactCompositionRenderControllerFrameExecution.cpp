@@ -362,6 +362,9 @@ import Artifact.Widgets.CompositionLayerUndoCommands;
 import Artifact.Widgets.CompositionEditUndoCommands;
 import Artifact.Widgets.CompositionGizmoUndoCommands;
 import Artifact.Widgets.LayerEditor.Geometry;
+import Artifact.Layer.Matte;
+import Artifact.Generator.Particle;
+import Audio.Segment;
 
 
 
@@ -1674,7 +1677,7 @@ void CompositionRenderController::Impl::renderOneFrameImpl(
       }
 
       if (resolved.isNull()) {
-          resolved = resolveProjectRenderInputImage(
+          resolved = CompositionRenderControllerDetail::resolveProjectRenderInputImage(
               layerId, currentFrame.framePosition());
       }
 

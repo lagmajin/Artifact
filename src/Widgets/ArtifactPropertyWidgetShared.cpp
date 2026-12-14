@@ -27,6 +27,9 @@ module;
 module Artifact.Widgets.ArtifactPropertyWidget;
 
 import Animation.Value;
+import Math.Interpolation.Types;
+import Frame.Position;
+import Frame.Rate;
 import Property;
 import Property.Abstract;
 import Property.Group;
@@ -525,18 +528,6 @@ RationalTime currentPlaybackTime(ArtifactPlaybackService *playback,
   return currentPlaybackTime(playback);
 }
 
-void applyThemeTextPalette(QWidget *widget, int shade) {
-  if (!widget) {
-    return;
-  }
-  const auto &theme = ArtifactCore::currentDCCTheme();
-  QPalette pal = widget->palette();
-  const QColor textColor(
-      propertyWidgetThemeColor(theme.textColor, QColor(QStringLiteral("#E3E7EC"))));
-  pal.setColor(QPalette::WindowText, textColor.darker(shade));
-  pal.setColor(QPalette::Text, textColor.darker(shade));
-  widget->setPalette(pal);
-}
 
 void applyPropertyPanelPalette(QWidget *widget, const bool elevated) {
   if (!widget) {
