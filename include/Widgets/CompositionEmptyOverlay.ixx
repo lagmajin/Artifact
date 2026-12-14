@@ -17,13 +17,15 @@ class QVBoxLayout;
 
 export module Artifact.Widgets.CompositionEmptyOverlay;
 
+import Core.ArtifactFunction;
+
 export namespace Artifact {
 
 class EmptyCompositionOverlayWidget final : public QWidget {
 public:
   explicit EmptyCompositionOverlayWidget(
-      QWidget *parent, std::function<void()> createRequested,
-      std::function<void(const QStringList &)> filesDropped);
+      QWidget *parent, ArtifactCore::ArtifactFunction<void()> createRequested,
+      ArtifactCore::ArtifactFunction<void(const QStringList &)> filesDropped);
 
   void setCompositionAvailable(bool hasComposition);
   QSize preferredOverlaySize(const QSize &available) const;
@@ -37,8 +39,8 @@ protected:
 private:
   void updateResponsiveLayout();
 
-  std::function<void()> createRequested_;
-  std::function<void(const QStringList &)> filesDropped_;
+  ArtifactCore::ArtifactFunction<void()> createRequested_;
+  ArtifactCore::ArtifactFunction<void(const QStringList &)> filesDropped_;
   QVBoxLayout *rootLayout_ = nullptr;
   QFrame *card_ = nullptr;
   QVBoxLayout *cardLayout_ = nullptr;

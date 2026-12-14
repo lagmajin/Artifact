@@ -23,8 +23,8 @@ module Artifact.Widgets.CompositionEmptyOverlay;
 namespace Artifact {
 
 EmptyCompositionOverlayWidget::EmptyCompositionOverlayWidget(
-    QWidget *parent, std::function<void()> createRequested,
-    std::function<void(const QStringList &)> filesDropped)
+    QWidget *parent, ArtifactCore::ArtifactFunction<void()> createRequested,
+    ArtifactCore::ArtifactFunction<void(const QStringList &)> filesDropped)
     : QWidget(parent), createRequested_(std::move(createRequested)),
       filesDropped_(std::move(filesDropped)) {
   setAutoFillBackground(false);
