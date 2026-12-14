@@ -30,6 +30,7 @@ module;
 #include <cmath>
 #include <algorithm>
 #include <limits>
+#include <memory>
 
 module Artifact.Widgets.AudioPreview;
 

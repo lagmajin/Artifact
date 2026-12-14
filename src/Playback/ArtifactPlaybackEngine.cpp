@@ -19,6 +19,7 @@
 #include <QPainter>
 #include <QDebug>
 #include <wobjectimpl.h>
+#include <memory>
 #include <QFont>
 module Artifact.Playback.Engine;
 
