@@ -6,7 +6,6 @@ module;
 #include <QString>
 
 #include <cstddef>
-#include <memory>
 #include <utility>
 
 export module Artifact.Widgets.CompositionTrackerSessionUndoCommands;

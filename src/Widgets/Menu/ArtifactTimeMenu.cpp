@@ -12,7 +12,6 @@ module;
 #include <vector>
 #include <QVector>
 #include <cmath>
-#include <memory>
 #include <algorithm>
 
 #include "../../../include/Widgets/ArtifactMenuBarOpaqueAccess.hpp"

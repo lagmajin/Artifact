@@ -1,5 +1,4 @@
 module;
-#include <memory>
 #include <QString>
 
 export module Artifact.Layer.Composition.Resolver;

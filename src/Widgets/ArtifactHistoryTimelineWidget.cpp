@@ -21,7 +21,6 @@ module;
 #include <QMetaObject>
 #include <QVBoxLayout>
 #include <wobjectimpl.h>
-#include <memory>
 #include <utility>
 #include <vector>
 

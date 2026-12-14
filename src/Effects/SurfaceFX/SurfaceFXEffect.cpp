@@ -1,6 +1,5 @@
 module;
 #include <cstdint>
-#include <memory>
 #include <opencv2/opencv.hpp>
 #include <QDateTime>
 #include <QFile>

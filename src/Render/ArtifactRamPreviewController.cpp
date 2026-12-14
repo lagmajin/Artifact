@@ -3,7 +3,6 @@ module;
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <memory>
 #include <queue>
 #include <vector>
 #include <wobjectimpl.h>

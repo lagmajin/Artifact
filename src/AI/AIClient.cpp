@@ -22,7 +22,6 @@ module;
 #include <QStringList>
 #include <atomic>
 #include <cstdint>
-#include <memory>
 #include <mutex>
 #include <thread>
 

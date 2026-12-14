@@ -1,6 +1,5 @@
 ﻿module;
 #include <vector>
-#include <memory>
 #include <QWidget>
 #include <QComboBox>
 #include <QListWidget>

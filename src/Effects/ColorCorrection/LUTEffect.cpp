@@ -2,7 +2,6 @@ module;
 #include <utility>
 #include <algorithm>
 #include <cmath>
-#include <memory>
 #include <vector>
 #include <QString>
 #include <QVariant>

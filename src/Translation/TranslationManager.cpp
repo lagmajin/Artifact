@@ -1,6 +1,5 @@
 module;
 #include <utility>
-#include <memory>
 #include <QString>
 #include <QStringList>
 #include <QFileInfo>

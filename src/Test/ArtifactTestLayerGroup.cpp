@@ -1,7 +1,6 @@
 module;
 #include "../../include/Test/ArtifactTestRenderContracts.hpp"
 
-#include <memory>
 
 #include <QDebug>
 #include <QJsonDocument>

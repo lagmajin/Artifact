@@ -70,6 +70,7 @@ module;
 #include <windows.h>
 #include <windowsx.h>
 #include <string>
+#include <memory>
 #endif
 
 module Artifact.Widgets.CompositionEditor;

@@ -23,7 +23,6 @@ module;
 #include <wobjectimpl.h>
 
 #include <vector>
-#include <memory>
 
 module Artifact.Widgets.TimelineLayerTest;
 

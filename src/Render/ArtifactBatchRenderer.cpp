@@ -10,7 +10,6 @@ module;
 #include <QStandardPaths>
 #include <QDateTime>
 #include <QRegularExpression>
-#include <memory>
 
 module Artifact.Render.Batch;
 

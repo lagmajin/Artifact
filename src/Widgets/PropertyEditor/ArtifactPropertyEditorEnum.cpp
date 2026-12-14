@@ -8,7 +8,6 @@ module;
 #include <QSignalBlocker>
 #include <QVariant>
 #include <QWidget>
-#include <memory>
 #include <utility>
 
 module Artifact.Widgets.PropertyEditor;

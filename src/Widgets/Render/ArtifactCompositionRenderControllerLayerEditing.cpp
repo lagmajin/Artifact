@@ -109,7 +109,6 @@ module;
 
 #include <limits>
 
-#include <memory>
 
 #include <string_view>
 

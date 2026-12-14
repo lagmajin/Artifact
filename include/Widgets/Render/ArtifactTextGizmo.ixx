@@ -2,7 +2,6 @@ module;
 #include <utility>
 #include <cstdint>
 #include <vector>
-#include <memory>
 #include <QPointF>
 #include <QRectF>
 #include <QCursor>

@@ -1,5 +1,4 @@
 module;
-#include <memory>
 #include <QDialog>
 #include <QString>
 #include <QWidget>

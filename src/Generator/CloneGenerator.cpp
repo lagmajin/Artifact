@@ -5,7 +5,6 @@ module;
 #include <QVector3D>
 #include <cmath>
 #include <random>
-#include <memory>
 
 #include <iostream>
 #include <vector>
@@ -13,7 +12,6 @@ module;
 #include <unordered_map>
 #include <set>
 #include <unordered_set>
-#include <memory>
 #include <algorithm>
 #include <cmath>
 #include <optional>

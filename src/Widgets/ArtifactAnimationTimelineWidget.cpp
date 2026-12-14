@@ -10,7 +10,6 @@ module;
 #include <QString>
 #include <QVector>
 #include <wobjectimpl.h>
-#include <memory>
 #include <utility>
 
 module Artifact.Widgets.AnimationTimelineWidget;

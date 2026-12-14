@@ -14,7 +14,6 @@ module;
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <memory>
 
 module Artifact.Widgets.Gizmo3D;
 

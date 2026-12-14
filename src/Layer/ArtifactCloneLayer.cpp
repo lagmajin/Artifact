@@ -12,7 +12,6 @@ module;
 #include <QTransform>
 #include <limits>
 #include <vector>
-#include <memory>
 #include <algorithm>
 #include <random>
 #include <Graphics/InstanceData.h>

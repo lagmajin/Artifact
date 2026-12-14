@@ -1,6 +1,5 @@
 module;
 #include <utility>
-#include <memory>
 #include <QDialog>
 #include <QWidget>
 #include <wobjectdefs.h>

@@ -17,7 +17,6 @@ module;
 #include <QShowEvent>
 #include <QDebug>
 #include <cmath>
-#include <memory>
 #include <vector>
 
 module Artifact.Widgets.CoordinateManager;

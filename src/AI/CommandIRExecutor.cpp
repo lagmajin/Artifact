@@ -4,7 +4,6 @@ module;
 #include <QStringView>
 #include <QVariantMap>
 #include <QVariantList>
-#include <memory>
 #include <algorithm>
 #include <cmath>
 

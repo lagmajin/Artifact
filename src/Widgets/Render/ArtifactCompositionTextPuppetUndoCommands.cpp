@@ -1,6 +1,5 @@
 module;
 #include "../../../include/Widgets/Render/ArtifactDeformationUndoAccess.hpp"
-#include <memory>
 
 #include <QPointF>
 #include <QJsonObject>

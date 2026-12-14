@@ -15,7 +15,6 @@ module;
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <memory>
 
 export module Artifact.Widgets.ProjectResponsiveLayout;
 

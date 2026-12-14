@@ -2,7 +2,6 @@ module;
 #include <optional>
 #include <utility>
 #include <algorithm>
-#include <memory>
 #include <vector>
 #include <cmath>
 #include <cstdint>

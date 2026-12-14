@@ -2,7 +2,6 @@
 
 //#include "WickedEngine.h"
 
-#include <memory>
 
 #include <wobjectdefs.h>
 #include <QWidget>

@@ -1,7 +1,6 @@
 module;
 #include <algorithm>
 #include <cstdint>
-#include <memory>
 #include <vector>
 
 #include <QString>

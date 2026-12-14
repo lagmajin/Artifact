@@ -1,5 +1,4 @@
 module;
-#include <memory>
 
 module Artifact.Layer.Composition.Factory;
 

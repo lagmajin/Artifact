@@ -11,7 +11,6 @@ module;
 #include <cstdint>
 #include <cmath>
 #include <initializer_list>
-#include <memory>
 #include <utility>
 #include <vector>
 

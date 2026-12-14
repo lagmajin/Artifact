@@ -8,7 +8,6 @@ module;
 #include <QTimer>
 #include <QWidget>
 #include <deque>
-#include <memory>
 #include <utility>
 #include <vector>
 #include <functional>

@@ -5,7 +5,6 @@ module;
 #include <QImage>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/videoio.hpp>
-#include <memory>
 #include <type_traits>
 #include <algorithm>
 #include <cmath>

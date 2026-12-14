@@ -1,7 +1,6 @@
 module;
 
 #include <functional>
-#include <memory>
 #include <QStringList>
 
 module Artifact.Project.Manager;

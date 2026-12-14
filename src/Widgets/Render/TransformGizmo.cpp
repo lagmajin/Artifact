@@ -13,7 +13,6 @@ module;
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <memory>
 #include <QGuiApplication>
 #include <QVector3D>
 #include <array>

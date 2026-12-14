@@ -22,7 +22,6 @@ module;
 #include <QTextStream>
 #include <wobjectimpl.h>
 #include <functional>
-#include <memory>
 #include "../../include/Project/ArtifactProjectManagerOpaqueAccess.hpp"
 //#include <folly\Singleton.h>
 

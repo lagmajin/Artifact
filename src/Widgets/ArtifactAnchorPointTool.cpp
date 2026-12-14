@@ -1,6 +1,5 @@
 module;
 #include <cmath>
-#include <memory>
 #include <wobjectimpl.h>
 #include <QWidget>
 #include <QPushButton>

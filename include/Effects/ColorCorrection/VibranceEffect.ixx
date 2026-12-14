@@ -1,7 +1,6 @@
 module;
 #include <utility>
 #include <algorithm>
-#include <memory>
 #include <optional>
 #include <vector>
 #include <cmath>

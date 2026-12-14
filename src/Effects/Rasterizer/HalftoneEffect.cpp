@@ -3,7 +3,6 @@
 #include <cmath>
 #include <numbers>
 #include <cstdint>
-#include <memory>
 #include <QString>
 #include <QVariant>
 

@@ -2,7 +2,6 @@ module;
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <random>

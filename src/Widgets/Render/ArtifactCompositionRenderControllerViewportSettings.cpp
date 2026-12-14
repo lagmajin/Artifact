@@ -6,7 +6,6 @@ module;
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <memory>
 #include <optional>
 
 #include <QColor>

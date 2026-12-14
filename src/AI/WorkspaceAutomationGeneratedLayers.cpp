@@ -3,7 +3,6 @@
 #include "../../include/AI/WorkspaceAutomationUndo.hpp"
 #include <algorithm>
 #include <cstdint>
-#include <memory>
 #include <QColor>
 #include <QString>
 #include <QVariant>

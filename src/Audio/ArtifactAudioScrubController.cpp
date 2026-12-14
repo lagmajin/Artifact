@@ -14,6 +14,7 @@ module;
 #include <limits>
 #include <wobjectdefs.h>
 #include <wobjectimpl.h>
+#include <memory>
 module Artifact.Audio.ScrubController;
 
 import Audio.Cache;

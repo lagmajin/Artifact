@@ -9,7 +9,6 @@ module;
 #include <QList>
 #include <QIcon>
 #include <functional>
-#include <memory> // Added for std::unique_ptr if used in Impl
 #include <wobjectcpp.h>
 
 export module Artifact.MainWindow;

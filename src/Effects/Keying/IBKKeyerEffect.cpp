@@ -2,7 +2,6 @@ module;
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <memory>
 #include <QString>
 #include <QVariant>
 #include <opencv2/opencv.hpp>

@@ -1,6 +1,5 @@
 module;
 #include <utility>
-#include <memory>
 #include <vector>
 #include <wobjectdefs.h>
 #include <QString>

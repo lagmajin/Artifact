@@ -1,6 +1,5 @@
 module;
 #include <cstdint>
-#include <memory>
 #include <vector>
 #include <QString>
 #include <QVariant>

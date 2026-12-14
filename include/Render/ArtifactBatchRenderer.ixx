@@ -4,7 +4,6 @@ module;
 #include <QString>
 #include <QStringList>
 #include <QVector>
-#include <memory>
 
 export module Artifact.Render.Batch;
 

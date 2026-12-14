@@ -1,5 +1,4 @@
 #include "../../include/AI/WorkspaceAutomationEffectPreset.hpp"
-#include <memory>
 #include <utility>
 
 #include <QJsonObject>

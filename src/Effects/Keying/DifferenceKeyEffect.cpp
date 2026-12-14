@@ -7,6 +7,7 @@ module;
 #include <QVariant>
 #include <opencv2/opencv.hpp>
 #include <vector>
+#include <memory>
 #include <DiligentCore/Common/interface/RefCntAutoPtr.hpp>
 #include <DiligentCore/Graphics/GraphicsEngine/interface/RenderDevice.h>
 #include <DiligentCore/Graphics/GraphicsEngine/interface/Texture.h>

@@ -6,7 +6,6 @@ module;
 #include <QObject>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <memory>
 #include <vector>
 
 module Artifact.Layer.MaterialContainer;

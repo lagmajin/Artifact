@@ -1,5 +1,4 @@
 module;
-#include <memory>
 #include <wobjectdefs.h>
 #include <QJsonObject>
 export module Artifact.Composition._2D;

@@ -3,7 +3,6 @@ module;
 #include <cmath>
 #include <cstring>
 #include <opencv2/opencv.hpp>
-#include <memory>
 #include <limits>
 #include <mutex>
 #include <QString>

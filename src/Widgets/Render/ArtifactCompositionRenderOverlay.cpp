@@ -24,7 +24,6 @@ module;
 #include <unordered_set>
 #include <algorithm>
 #include <cmath>
-#include <memory>
 #include <vector>
 #include <QVector>
 

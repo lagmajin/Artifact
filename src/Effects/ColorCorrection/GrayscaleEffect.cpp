@@ -3,7 +3,6 @@ module;
 #include <cmath>
 #include <cstring>
 #include <opencv2/opencv.hpp>
-#include <memory>
 #include <QString>
 #include <QVariant>
 #include <DiligentCore/Common/interface/RefCntAutoPtr.hpp>

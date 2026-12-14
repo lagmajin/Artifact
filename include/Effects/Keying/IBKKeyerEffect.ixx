@@ -1,7 +1,6 @@
 module;
 #include <cmath>
 #include <algorithm>
-#include <memory>
 #include <optional>
 #include <QString>
 #include <QVariant>

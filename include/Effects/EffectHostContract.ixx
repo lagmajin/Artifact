@@ -5,7 +5,6 @@ module;
 #include <QVariant>
 #include <QByteArray>
 #include <QStringList>
-#include <memory>
 #include <vector>
 #include <cmath>
 

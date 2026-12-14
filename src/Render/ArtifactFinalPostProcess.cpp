@@ -1,7 +1,6 @@
 module;
 #include <array>
 #include <cstring>
-#include <memory>
 #include <DiligentCore/Graphics/GraphicsEngine/interface/DeviceContext.h>
 #include <DiligentCore/Graphics/GraphicsEngine/interface/PipelineState.h>
 #include <DiligentCore/Graphics/GraphicsEngine/interface/RenderDevice.h>

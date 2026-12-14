@@ -1,5 +1,4 @@
 module;
-#include <memory>
 
 #include <wobjectimpl.h>
 #include <QObject>

@@ -5,7 +5,6 @@ module;
 #include <algorithm>
 #include <cstddef>
 #include <limits>
-#include <memory>
 
 #include <QLineF>
 #include <QMap>

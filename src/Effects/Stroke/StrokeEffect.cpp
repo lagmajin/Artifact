@@ -3,7 +3,6 @@ module;
 #include <cmath>
 #include <cstring>
 #include <cstddef>
-#include <memory>
 #include <utility>
 #include <vector>
 

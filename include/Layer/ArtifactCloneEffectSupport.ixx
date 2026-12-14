@@ -7,7 +7,6 @@ module;
 #include <cmath>
 #include <functional>
 #include <limits>
-#include <memory>
 #include <random>
 #include <vector>
 #include <Graphics/InstanceData.h>
