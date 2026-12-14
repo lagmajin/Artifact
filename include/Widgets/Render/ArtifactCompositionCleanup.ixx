@@ -9,6 +9,7 @@ module;
 
 export module Artifact.Widgets.CompositionCleanup;
 
+import Core.ArtifactFunction;
 import Artifact.Composition.Abstract;
 import Artifact.Widgets.CompositionRenderController;
 
@@ -18,13 +19,13 @@ class ViewportLayoutButton final : public QToolButton {
 public:
   explicit ViewportLayoutButton(QWidget* parent = nullptr);
 
-  void setActivatedCallback(std::function<void()> callback);
+  void setActivatedCallback(ArtifactCore::ArtifactFunction<void()> callback);
 
 protected:
   void nextCheckState() override;
 
 private:
-  std::function<void()> activatedCallback_;
+  ArtifactCore::ArtifactFunction<void()> activatedCallback_;
 };
 
 struct CompositionCleanupMove {

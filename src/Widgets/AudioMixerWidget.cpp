@@ -329,7 +329,7 @@ protected:
 class ActionButton final : public QPushButton {
 public:
     explicit ActionButton(QWidget* parent = nullptr) : QPushButton(parent) {}
-    std::function<void()> invoked;
+    ArtifactCore::ArtifactFunction<void()> invoked;
 protected:
     void mousePressEvent(QMouseEvent* event) override {
         if (event->button() == Qt::LeftButton && invoked) {

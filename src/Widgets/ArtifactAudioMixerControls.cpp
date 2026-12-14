@@ -34,6 +34,8 @@ module;
 
 export module Artifact.Widgets.AudioMixerControls;
 
+import Core.ArtifactFunction;
+
 export namespace Artifact {
 
 namespace detail {
@@ -366,7 +368,7 @@ public:
     update();
   }
 
-  void setPanChangedCallback(std::function<void(float)> callback) {
+  void setPanChangedCallback(ArtifactCore::ArtifactFunction<void(float)> callback) {
     panChanged_ = std::move(callback);
   }
 
@@ -488,7 +490,7 @@ private:
   bool linked_ = true;
   bool dragPan_ = false;
   QPointF dragOrigin_;
-  std::function<void(float)> panChanged_;
+  ArtifactCore::ArtifactFunction<void(float)> panChanged_;
 };
 
 class AudioMixerToggleButton final : public QPushButton {
@@ -542,7 +544,7 @@ class AudioRoutingButton final : public QPushButton {
 public:
   explicit AudioRoutingButton(QWidget *parent = nullptr) : QPushButton(parent) {}
 
-  std::function<void()> invoked;
+  ArtifactCore::ArtifactFunction<void()> invoked;
 
 protected:
   void mouseReleaseEvent(QMouseEvent *event) override {

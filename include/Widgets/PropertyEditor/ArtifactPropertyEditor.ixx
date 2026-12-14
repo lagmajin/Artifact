@@ -36,6 +36,7 @@ module;
 export module Artifact.Widgets.PropertyEditor;
 
 import Core.ArtifactFunction;
+import Core.ArtifactFunction;
 import Property.Abstract;
 import Artifact.Layer.Text;
 import Artifact.Widgets.FontPicker;

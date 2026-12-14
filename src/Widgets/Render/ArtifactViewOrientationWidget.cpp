@@ -26,6 +26,8 @@ module;
 
 export module Artifact.Widgets.ViewOrientationWidget;
 
+import Core.ArtifactFunction;
+
 export import UI.View.Orientation.Navigator;
 
 export namespace Artifact {
@@ -91,12 +93,12 @@ public:
       std::function<void(int)> callback);
 
   void setOrbitChangedCallback(
-      std::function<void(const QQuaternion &)> callback) {
+      ArtifactCore::ArtifactFunction<void(const QQuaternion &)> callback) {
     orbitChangedCallback_ = std::move(callback);
   }
 
   void setPresentationChangedCallback(
-      std::function<void(Presentation)> callback) {
+      ArtifactCore::ArtifactFunction<void(Presentation)> callback) {
     presentationChangedCallback_ = std::move(callback);
   }
 
@@ -880,8 +882,8 @@ private:
   ArtifactCore::ViewOrientationHotspot hoverHotspot_ =
       ArtifactCore::ViewOrientationHotspot::None;
   std::function<void(int)> activatedCallback_;
-  std::function<void(const QQuaternion &)> orbitChangedCallback_;
-  std::function<void(Presentation)> presentationChangedCallback_;
+  ArtifactCore::ArtifactFunction<void(const QQuaternion &)> orbitChangedCallback_;
+  ArtifactCore::ArtifactFunction<void(Presentation)> presentationChangedCallback_;
   ArtifactCore::ViewOrientationHotspot pressedHotspot_ =
       ArtifactCore::ViewOrientationHotspot::None;
   QPointF dragStartPos_;

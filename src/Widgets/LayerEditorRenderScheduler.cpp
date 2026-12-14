@@ -16,7 +16,7 @@ constexpr int kInteractiveRenderCoalesceMs = 16;
 
 void LayerEditorRenderScheduler::request(
     QWidget* receiver,
-    std::function<void()> execute)
+    ArtifactCore::ArtifactFunction<void()> execute)
 {
  if (!receiver) return;
  pending_.store(true, std::memory_order_release);

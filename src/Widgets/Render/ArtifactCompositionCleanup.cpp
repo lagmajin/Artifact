@@ -40,7 +40,7 @@ ViewportLayoutButton::ViewportLayoutButton(QWidget* parent) : QToolButton(parent
   setCursor(Qt::PointingHandCursor);
 }
 
-void ViewportLayoutButton::setActivatedCallback(std::function<void()> callback) {
+void ViewportLayoutButton::setActivatedCallback(ArtifactCore::ArtifactFunction<void()> callback) {
   activatedCallback_ = std::move(callback);
 }
 

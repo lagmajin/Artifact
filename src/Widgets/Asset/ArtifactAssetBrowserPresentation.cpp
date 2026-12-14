@@ -43,6 +43,7 @@ module;
 
 export module Artifact.Widgets.AssetBrowserPresentation;
 
+import Core.ArtifactFunction;
 import AssetMenuModel;
 import Widgets.Utils.CSS;
 
@@ -69,7 +70,7 @@ class RecentFolderButton final : public QToolButton {
     setPalette(pal);
   }
 
-  void setEntry(const QString& text, const QString& path, std::function<void(const QString&)> activate) {
+  void setEntry(const QString& text, const QString& path, ArtifactCore::ArtifactFunction<void(const QString&)> activate) {
     text_ = text;
     path_ = path;
     activate_ = std::move(activate);
@@ -89,7 +90,7 @@ class RecentFolderButton final : public QToolButton {
  private:
   QString text_;
  QString path_;
-  std::function<void(const QString&)> activate_;
+  ArtifactCore::ArtifactFunction<void(const QString&)> activate_;
 };
 
 class HoverPreviewPopup final : public QFrame {
