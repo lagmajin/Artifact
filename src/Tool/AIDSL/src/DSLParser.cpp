@@ -8,7 +8,6 @@ module;
 #include <functional>
 #include <memory>
 #include <optional>
-#include <regex>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -19,6 +18,8 @@ module;
 //#include "DSLTypes.ixx"
 
 module AIToolDSL.Types;
+
+import Core.ArtifactRegex;
 
 namespace AIToolDSL {
 
@@ -450,11 +451,16 @@ bool BinaryExpr::evaluate(const std::unordered_map<std::string, Value>& props) c
         const auto* leftString = std::get_if<std::string>(&*lhsValue);
         const auto* rightString = std::get_if<std::string>(&*rhsValue);
         if (!leftString || !rightString) return false;
-        try {
-            return std::regex_search(*leftString, std::regex(*rightString));
-        } catch (const std::regex_error&) {
-            return false;
-        }
+        // ArtifactRegex reports unsupported/invalid patterns via isValid()
+        // instead of throwing std::regex_error. Byte/ASCII semantics; no
+        // lookbehind or conditionals (see Core.ArtifactRegex).
+        const ArtifactCore::ArtifactRegex pattern(ArtifactCore::StringView(
+            rightString->data(), rightString->size()));
+        if (!pattern.isValid()) return false;
+        return pattern
+            .search(ArtifactCore::StringView(leftString->data(),
+                                             leftString->size()))
+            .matched;
     }
     }
     return false;

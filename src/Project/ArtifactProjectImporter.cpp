@@ -42,7 +42,6 @@
 #include <list>
 #include <tuple>
 #include <numeric>
-#include <regex>
 #include <random>
 module Artifact.Project.Importer;
 

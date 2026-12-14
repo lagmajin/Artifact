@@ -29,7 +29,6 @@
 #include <list>
 #include <tuple>
 #include <numeric>
-#include <regex>
 #include <random>
 #include <QVector>
 #include <QMatrix4x4>

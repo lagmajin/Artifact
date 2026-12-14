@@ -40,7 +40,6 @@
 #include <deque>
 #include <list>
 #include <tuple>
-#include <regex>
 #include <random>
 module Artifact.Effect.Wave;
 

@@ -41,7 +41,6 @@
 #include <list>
 #include <tuple>
 #include <numeric>
-#include <regex>
 #include <random>
 #include <opencv2/opencv.hpp>
 module Artifact.Mask.Path;

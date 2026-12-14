@@ -23,7 +23,6 @@ module;
 #include <optional>
 #include <queue>
 #include <random>
-#include <regex>
 #include <set>
 #include <sstream>
 #include <stdexcept>

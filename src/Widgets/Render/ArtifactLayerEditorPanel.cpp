@@ -34,7 +34,6 @@ module;
 #include <list>
 #include <tuple>
 #include <numeric>
-#include <regex>
 #include <random>
 module Artifact.Widgets.LayerEditorPanel;
 

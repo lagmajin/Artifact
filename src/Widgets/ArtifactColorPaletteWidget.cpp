@@ -43,7 +43,6 @@ module;
 #include <list>
 #include <tuple>
 #include <numeric>
-#include <regex>
 #include <random>
 #endif // Q_MOC_RUN
 module Artifact.Widgets.ColorPaletteWidget;
