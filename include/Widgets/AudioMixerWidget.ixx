@@ -15,6 +15,7 @@ class QDialog;
 export module Artifact.Widgets.AudioMixer;
 
 
+import Core.ArtifactFunction;
 import Audio.Mixer;
 import Core.ArtifactString;
 import Audio.Effect;
@@ -57,9 +58,9 @@ class AudioChannelStripWidget : public QWidget {
 public:
     AudioChannelStripWidget(ArtifactCore::SharedPtr<ArtifactCore::AudioBus> bus,
                             ArtifactCore::AudioMixer* mixer = nullptr,
-                            std::function<void()> onChanged = {},
+                            ArtifactCore::ArtifactFunction<void()> onChanged = {},
                             QWidget* parent = nullptr,
-                            std::function<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged = {});
+                            ArtifactCore::ArtifactFunction<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged = {});
     virtual ~AudioChannelStripWidget();
 
     void updateMeters(); // 定期的に呼び出してレベル表示を更新
@@ -70,8 +71,8 @@ protected:
 private:
     ArtifactCore::SharedPtr<ArtifactCore::AudioBus> bus_;
     ArtifactCore::AudioMixer* mixer_ = nullptr;
-    std::function<void()> onChanged_;
-    std::function<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged_;
+    ArtifactCore::ArtifactFunction<void()> onChanged_;
+    ArtifactCore::ArtifactFunction<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged_;
     QComboBox* routeCombo_ = nullptr;
     SpectrumAnalyzerWidget* analyzerWidget_;
     std::unique_ptr<ArtifactCore::AudioAnalyzer> analyzer_;
@@ -90,7 +91,7 @@ class AudioMixerWidget : public QWidget {
     W_OBJECT(AudioMixerWidget)
 public:
     AudioMixerWidget(ArtifactCore::AudioMixer* mixer, QWidget* parent = nullptr,
-                     std::function<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged = {});
+                     ArtifactCore::ArtifactFunction<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged = {});
     virtual ~AudioMixerWidget();
 
     void refreshBuses(); // バスの増減を反映
@@ -102,7 +103,7 @@ protected:
 
 private:
     ArtifactCore::AudioMixer* mixer_;
-    std::function<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged_;
+    ArtifactCore::ArtifactFunction<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged_;
     std::vector<AudioChannelStripWidget*> strips_;
     QWidget* addBusButton_ = nullptr;
     QLabel* graphLatencyLabel_ = nullptr;

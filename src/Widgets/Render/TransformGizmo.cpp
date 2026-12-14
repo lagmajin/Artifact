@@ -2019,7 +2019,7 @@ float TransformGizmo::snapReleaseMultiplier() const
 }
 
 void TransformGizmo::setGridSnapFunction(
-    std::function<QPointF(QPointF)> snapFunction)
+    ArtifactCore::ArtifactFunction<QPointF(QPointF)> snapFunction)
 {
  gridSnapFunction_ = std::move(snapFunction);
 }

@@ -574,18 +574,18 @@ ArtifactNumericEditorLayoutMode globalNumericEditorLayoutMode() {
 }
 
 void ArtifactPropertyEditorRowWidget::setExpressionHandler(
-    std::function<void()> handler) {
+    ArtifactCore::ArtifactFunction<void()> handler) {
   expressionHandler_ = std::move(handler);
 }
 
 void ArtifactPropertyEditorRowWidget::setExpressionReferenceDropHandler(
-    std::function<void(const QString&)> handler) {
+    ArtifactCore::ArtifactFunction<void(const QString&)> handler) {
   expressionReferenceDropHandler_ = std::move(handler);
   setAcceptDrops(static_cast<bool>(expressionReferenceDropHandler_));
 }
 
 void ArtifactPropertyEditorRowWidget::setLayerReferenceDropHandler(
-    std::function<void(const QString&)> handler) {
+    ArtifactCore::ArtifactFunction<void(const QString&)> handler) {
   layerReferenceDropHandler_ = std::move(handler);
   setAcceptDrops(static_cast<bool>(expressionReferenceDropHandler_) ||
                  static_cast<bool>(layerReferenceDropHandler_));
@@ -632,17 +632,17 @@ void ArtifactPropertyEditorRowWidget::setInlineEditorWidget(
 }
 
 void ArtifactPropertyEditorRowWidget::setResetHandler(
-    std::function<void()> handler) {
+    ArtifactCore::ArtifactFunction<void()> handler) {
   resetHandler_ = std::move(handler);
 }
 
 void ArtifactPropertyEditorRowWidget::setCancelHandler(
-    std::function<void()> handler) {
+    ArtifactCore::ArtifactFunction<void()> handler) {
   cancelHandler_ = std::move(handler);
 }
 
 void ArtifactPropertyEditorRowWidget::setAuxAction(
-    std::function<void()> handler, const QString &label) {
+    ArtifactCore::ArtifactFunction<void()> handler, const QString &label) {
   auxActionHandler_ = std::move(handler);
   auxActionLabel_ = label;
 }
@@ -653,12 +653,12 @@ void ArtifactPropertyEditorRowWidget::setKeyframeHandler(
 }
 
 void ArtifactPropertyEditorRowWidget::setKeyframeAnchorHandler(
-    std::function<void(ArtifactCore::KeyFrame::Anchor)> handler) {
+    ArtifactCore::ArtifactFunction<void(ArtifactCore::KeyFrame::Anchor)> handler) {
   keyframeAnchorHandler_ = std::move(handler);
 }
 
 void ArtifactPropertyEditorRowWidget::setKeyframeColorLabelHandler(
-    std::function<void(ArtifactCore::KeyFrame::ColorLabel)> handler) {
+    ArtifactCore::ArtifactFunction<void(ArtifactCore::KeyFrame::ColorLabel)> handler) {
   keyframeColorLabelHandler_ = std::move(handler);
 }
 
@@ -668,7 +668,7 @@ void ArtifactPropertyEditorRowWidget::setAutomationClipMenuProvider(
 }
 
 void ArtifactPropertyEditorRowWidget::setAutomationClipActionHandler(
-    std::function<void(std::uint32_t)> handler) {
+    ArtifactCore::ArtifactFunction<void(std::uint32_t)> handler) {
   automationClipActionHandler_ = std::move(handler);
 }
 
@@ -795,7 +795,7 @@ bool ArtifactPropertyEditorRowWidget::isFavoriteChecked() const {
 }
 
 void ArtifactPropertyEditorRowWidget::setFavoriteHandler(
-    std::function<void(bool)> handler) {
+    ArtifactCore::ArtifactFunction<void(bool)> handler) {
   favoriteHandler_ = std::move(handler);
 }
 

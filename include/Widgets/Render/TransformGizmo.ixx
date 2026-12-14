@@ -13,6 +13,7 @@ module;
 export module Artifact.Widgets.TransformGizmo;
 
 
+import Core.ArtifactFunction;
 import Artifact.Render.IRenderer;
 export import Artifact.Layer.Abstract;
 import Utils.Id;
@@ -101,7 +102,7 @@ export namespace Artifact {
   float snapSensitivity() const;
   void setSnapReleaseMultiplier(float multiplier);
   float snapReleaseMultiplier() const;
-  void setGridSnapFunction(std::function<QPointF(QPointF)> snapFunction);
+  void setGridSnapFunction(ArtifactCore::ArtifactFunction<QPointF(QPointF)> snapFunction);
   void setSnapGuideColor(GuideType type, const FloatColor& color);
   void setSnapDistanceLabelsEnabled(bool enabled);
   bool snapDistanceLabelsEnabled() const;
@@ -176,7 +177,7 @@ private:
   bool snapSafeAreasEnabled_ = false;
   float snapSensitivity_ = 10.0f;
   float snapReleaseMultiplier_ = 1.6f;
-  std::function<QPointF(QPointF)> gridSnapFunction_;
+  ArtifactCore::ArtifactFunction<QPointF(QPointF)> gridSnapFunction_;
   std::array<int, 7> snapPriorities_{{0, 1, 2, 3, 4, 5, 6}};
   std::array<FloatColor, 7> snapGuideColors_{{
       FloatColor{0.39f, 0.71f, 1.0f, 0.71f},

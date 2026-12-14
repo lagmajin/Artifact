@@ -588,8 +588,8 @@ void AudioEffectSlotWidget::mousePressEvent(QMouseEvent* event) {
 
 AudioChannelStripWidget::AudioChannelStripWidget(
     ArtifactCore::SharedPtr<ArtifactCore::AudioBus> bus,
-    ArtifactCore::AudioMixer* mixer, std::function<void()> onChanged, QWidget* parent,
-    std::function<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged)
+    ArtifactCore::AudioMixer* mixer, ArtifactCore::ArtifactFunction<void()> onChanged, QWidget* parent,
+    ArtifactCore::ArtifactFunction<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged)
     : QWidget(parent), bus_(bus), mixer_(mixer), onChanged_(std::move(onChanged)),
       onRoutingChanged_(std::move(onRoutingChanged)) {
     
@@ -1093,7 +1093,7 @@ void AudioChannelStripWidget::paintEvent(QPaintEvent* event) {
 
 AudioMixerWidget::AudioMixerWidget(
     ArtifactCore::AudioMixer* mixer, QWidget* parent,
-    std::function<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged)
+    ArtifactCore::ArtifactFunction<void(const QJsonObject&, const QJsonObject&)> onRoutingChanged)
     : QWidget(parent), mixer_(mixer), onRoutingChanged_(std::move(onRoutingChanged)) {
     setAccessibleName(QStringLiteral("Audio Mixer"));
     setAccessibleDescription(

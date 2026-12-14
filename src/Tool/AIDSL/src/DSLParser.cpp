@@ -1273,7 +1273,7 @@ bool AIDSLInterpreter::canRedo() const {
 }
 
 void AIDSLInterpreter::setActionUndoExecutor(
-    std::function<bool(const Action&)> executor) {
+    ArtifactCore::ArtifactFunction<bool(const Action&)> executor) {
     actionUndoExecutor_ = std::move(executor);
 }
 
@@ -1338,7 +1338,7 @@ std::unique_ptr<TransactionAction> AIDSLInterpreter::compileTransaction(const Tr
 }
 
 void AIDSLInterpreter::setActionExecutor(
-    std::function<bool(const Action&)> executor) {
+    ArtifactCore::ArtifactFunction<bool(const Action&)> executor) {
     actionExecutor_ = std::move(executor);
 }
 

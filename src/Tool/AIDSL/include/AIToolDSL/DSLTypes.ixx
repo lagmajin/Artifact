@@ -10,6 +10,8 @@
 #include <vector>
 export module AIToolDSL.Types;
 
+import Core.ArtifactFunction;
+
 
 export namespace AIToolDSL {
 
@@ -266,8 +268,8 @@ public:
 
     // Host integration: apply a compiled action. Returning false aborts the
     // current script and is reported as an execution failure.
-    void setActionExecutor(std::function<bool(const Action&)> executor);
-    void setActionUndoExecutor(std::function<bool(const Action&)> executor);
+    void setActionExecutor(ArtifactCore::ArtifactFunction<bool(const Action&)> executor);
+    void setActionUndoExecutor(ArtifactCore::ArtifactFunction<bool(const Action&)> executor);
 
     // Execute a single query
     std::string executeQuery(const QueryNode& query);
@@ -301,8 +303,8 @@ private:
     std::unordered_map<std::string, CompID> compNameToId_;
     std::unordered_map<std::string, std::vector<LayerID>> layerNameToIds_;
     CompID activeCompId_;
-    std::function<bool(const Action&)> actionExecutor_;
-    std::function<bool(const Action&)> actionUndoExecutor_;
+    ArtifactCore::ArtifactFunction<bool(const Action&)> actionExecutor_;
+    ArtifactCore::ArtifactFunction<bool(const Action&)> actionUndoExecutor_;
     mutable std::vector<std::unique_ptr<Action>> undoStack_;
     mutable std::vector<std::unique_ptr<Action>> redoStack_;
 };

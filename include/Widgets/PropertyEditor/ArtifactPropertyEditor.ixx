@@ -35,6 +35,7 @@ module;
 #include <wobjectdefs.h>
 export module Artifact.Widgets.PropertyEditor;
 
+import Core.ArtifactFunction;
 import Property.Abstract;
 import Artifact.Layer.Text;
 import Artifact.Widgets.FontPicker;
@@ -509,15 +510,15 @@ public:
     QLabel* label() const;
     ArtifactAbstractPropertyEditor* editor() const;
     QString propertyName() const;
-    void setExpressionHandler(std::function<void()> handler);
-    void setExpressionReferenceDropHandler(std::function<void(const QString&)> handler);
-    void setLayerReferenceDropHandler(std::function<void(const QString&)> handler);
+    void setExpressionHandler(ArtifactCore::ArtifactFunction<void()> handler);
+    void setExpressionReferenceDropHandler(ArtifactCore::ArtifactFunction<void(const QString&)> handler);
+    void setLayerReferenceDropHandler(ArtifactCore::ArtifactFunction<void(const QString&)> handler);
     void setExpanded(bool expanded);
     bool isExpanded() const;
     void setInlineEditorWidget(QWidget* editorWidget);
-    void setResetHandler(std::function<void()> handler);
-    void setCancelHandler(std::function<void()> handler);
-    void setAuxAction(std::function<void()> handler, const QString& label);
+    void setResetHandler(ArtifactCore::ArtifactFunction<void()> handler);
+    void setCancelHandler(ArtifactCore::ArtifactFunction<void()> handler);
+    void setAuxAction(ArtifactCore::ArtifactFunction<void()> handler, const QString& label);
     void setKeyframeHandler(KeyFrameHandler handler);
     void setNavigationHandler(NavigationHandler handler);
     void setSelectionHandler(SelectionHandler handler);
@@ -531,20 +532,20 @@ public:
     void setShowFavoriteButton(bool visible);
     void setFavoriteChecked(bool checked);
     bool isFavoriteChecked() const;
-    void setFavoriteHandler(std::function<void(bool)> handler);
+    void setFavoriteHandler(ArtifactCore::ArtifactFunction<void(bool)> handler);
     
     void setKeyframeChecked(bool checked);
     void setKeyframeModeEnabled(bool enabled);
     void setKeyframeAnchor(ArtifactCore::KeyFrame::Anchor anchor);
-    void setKeyframeAnchorHandler(std::function<void(ArtifactCore::KeyFrame::Anchor)> handler);
-    void setKeyframeColorLabelHandler(std::function<void(ArtifactCore::KeyFrame::ColorLabel)> handler);
+    void setKeyframeAnchorHandler(ArtifactCore::ArtifactFunction<void(ArtifactCore::KeyFrame::Anchor)> handler);
+    void setKeyframeColorLabelHandler(ArtifactCore::ArtifactFunction<void(ArtifactCore::KeyFrame::ColorLabel)> handler);
     // Phase 2 automation clips. provider lists (patternId, displayName) live
     // from the composition; the action handler receives the chosen pattern id,
     // or 0 to remove all placements from this property.
     using AutomationClipMenuProvider =
         std::function<std::vector<std::pair<std::uint32_t, QString>> ()>;
     void setAutomationClipMenuProvider(AutomationClipMenuProvider provider);
-    void setAutomationClipActionHandler(std::function<void(std::uint32_t)> handler);
+    void setAutomationClipActionHandler(ArtifactCore::ArtifactFunction<void(std::uint32_t)> handler);
     bool isKeyframeModeEnabled() const;
     void setKeyframeEnabled(bool enabled);
     void setNavigationEnabled(bool enabled);
@@ -570,20 +571,20 @@ private:
     QPushButton* prevKeyBtn_ = nullptr;
     QPushButton* nextKeyBtn_ = nullptr;
     
-    std::function<void()> expressionHandler_;
-    std::function<void(const QString&)> expressionReferenceDropHandler_;
-    std::function<void(const QString&)> layerReferenceDropHandler_;
-    std::function<void()> resetHandler_;
-    std::function<void()> cancelHandler_;
-    std::function<void()> auxActionHandler_;
-    std::function<void(bool)> favoriteHandler_;
+    ArtifactCore::ArtifactFunction<void()> expressionHandler_;
+    ArtifactCore::ArtifactFunction<void(const QString&)> expressionReferenceDropHandler_;
+    ArtifactCore::ArtifactFunction<void(const QString&)> layerReferenceDropHandler_;
+    ArtifactCore::ArtifactFunction<void()> resetHandler_;
+    ArtifactCore::ArtifactFunction<void()> cancelHandler_;
+    ArtifactCore::ArtifactFunction<void()> auxActionHandler_;
+    ArtifactCore::ArtifactFunction<void(bool)> favoriteHandler_;
     KeyFrameHandler keyframeHandler_;
     NavigationHandler navigationHandler_;
     SelectionHandler selectionHandler_;
-    std::function<void(ArtifactCore::KeyFrame::Anchor)> keyframeAnchorHandler_;
-    std::function<void(ArtifactCore::KeyFrame::ColorLabel)> keyframeColorLabelHandler_;
+    ArtifactCore::ArtifactFunction<void(ArtifactCore::KeyFrame::Anchor)> keyframeAnchorHandler_;
+    ArtifactCore::ArtifactFunction<void(ArtifactCore::KeyFrame::ColorLabel)> keyframeColorLabelHandler_;
     AutomationClipMenuProvider automationClipMenuProvider_;
-    std::function<void(std::uint32_t)> automationClipActionHandler_;
+    ArtifactCore::ArtifactFunction<void(std::uint32_t)> automationClipActionHandler_;
     bool currentFrameKeyframed_ = false;
     ArtifactCore::KeyFrame::Anchor currentFrameKeyframeAnchor_ =
         ArtifactCore::KeyFrame::Anchor::Absolute;
