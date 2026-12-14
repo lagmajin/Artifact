@@ -6,7 +6,6 @@ module;
 #include <QRegularExpression>
 #include <QVariant>
 
-#include <functional>
 
 module Artifact.Widgets.ProjectFilterProxyModel;
 

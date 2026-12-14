@@ -108,7 +108,6 @@ module;
 
 #include <cstdint>
 
-#include <functional>
 
 #include <limits>
 

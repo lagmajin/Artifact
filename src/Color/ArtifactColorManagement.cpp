@@ -11,7 +11,6 @@ module;
 #include <unordered_set>
 #include <memory>
 #include <algorithm>
-#include <functional>
 #include <optional>
 #include <utility>
 #include <array>

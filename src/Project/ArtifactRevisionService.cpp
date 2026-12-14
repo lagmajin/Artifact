@@ -1,6 +1,5 @@
 module;
 #include <algorithm>
-#include <functional>
 
 #include <QCryptographicHash>
 #include <QDateTime>

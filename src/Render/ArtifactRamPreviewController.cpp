@@ -3,7 +3,6 @@ module;
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <queue>
 #include <vector>

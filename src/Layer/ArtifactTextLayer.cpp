@@ -41,7 +41,6 @@ module;
 #include <deque>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <iostream>
 #include <list>
 #include <map>
@@ -52,7 +51,6 @@ module;
 #include <optional>
 #include <queue>
 #include <random>
-#include <regex>
 #include <set>
 #include <sstream>
 #include <stdexcept>

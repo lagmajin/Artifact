@@ -1,7 +1,6 @@
 module;
 #include <QWidget>
 #include <QVariant>
-#include <functional>
 
 module Artifact.Widgets.PropertyEditor;
 

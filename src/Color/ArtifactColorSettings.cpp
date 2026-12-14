@@ -10,7 +10,6 @@
 #include <set>
 #include <unordered_set>
 #include <memory>
-#include <functional>
 #include <optional>
 #include <utility>
 #include <array>

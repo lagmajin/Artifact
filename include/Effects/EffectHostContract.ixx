@@ -7,7 +7,6 @@ module;
 #include <QStringList>
 #include <memory>
 #include <vector>
-#include <functional>
 #include <cmath>
 
 export module Artifact.Effect.HostContract;
