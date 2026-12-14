@@ -33,6 +33,7 @@ module;
 
 export module Artifact.Widgets.RenderQueuePresentation;
 
+import Core.ArtifactFunction;
 import Utils.Path;
 import Widgets.Utils.CSS;
 import Translation.Manager;
@@ -85,7 +86,7 @@ class RenderQueueActionButton final : public QPushButton
 class RenderQueueListWidget final : public QListWidget
 {
  public:
-  std::function<void(int, int)> reordered;
+  ArtifactCore::ArtifactFunction<void(int, int)> reordered;
   using QListWidget::QListWidget;
 
  protected:
@@ -114,7 +115,7 @@ class RenderQueueListWidget final : public QListWidget
 class RenderQueuePathEdit final : public QLineEdit
 {
  public:
-  std::function<void(const QString&)> committed;
+  ArtifactCore::ArtifactFunction<void(const QString&)> committed;
   using QLineEdit::QLineEdit;
 
  protected:
@@ -135,7 +136,7 @@ class RenderQueuePathEdit final : public QLineEdit
 class RenderQueueIntSpinBox final : public QSpinBox
 {
  public:
-  std::function<void(int)> committed;
+  ArtifactCore::ArtifactFunction<void(int)> committed;
   using QSpinBox::QSpinBox;
 
  protected:
@@ -156,7 +157,7 @@ class RenderQueueIntSpinBox final : public QSpinBox
 class RenderQueueDoubleSpinBox final : public QDoubleSpinBox
 {
  public:
-  std::function<void(double)> committed;
+  ArtifactCore::ArtifactFunction<void(double)> committed;
   using QDoubleSpinBox::QDoubleSpinBox;
 
  protected:
