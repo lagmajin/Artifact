@@ -3,7 +3,6 @@ module;
 #include <atomic>
 #include <functional>
 #include <memory>
-#include <vector>
 #include <QObject>
 #include <QString>
 #include <QVector>

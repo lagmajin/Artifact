@@ -1,6 +1,7 @@
 module;
 #include <cstdlib>
 #include <unordered_set>
+#include <vector>
 #include <QByteArray>
 #include <QString>
 #include <QJsonDocument>

@@ -2,7 +2,6 @@
 #include <wobjectimpl.h>
 #include <QDebug>
 #include <iostream>
-#include <vector>
 #include <string>
 #include <map>
 #include <unordered_map>
