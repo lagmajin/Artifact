@@ -60,6 +60,12 @@ private:
     }
     struct Cell { int i; float l,r,t,b,scale,expansion; };
     std::vector<Cell> cells_;
+    // Store one scalar correction per cell instead of writing four face
+    // velocities on every SOR sweep. The zero halo represents exterior air.
+    struct Equation { int center; float rhs, coefficient; };
+    std::vector<Equation> equations_;
+    std::vector<float> pressure_;
+    int sweeps_{};
     void project(int iterations) {
         cells_.clear();
         for (int i : active_) {
@@ -74,17 +80,43 @@ private:
                 cells_.push_back({i,l,r,t,b,1.65f/(l+r+t+b),
                     std::min(3.f, 1.4f*std::max(0.f,nodes_[i].density-4.f))});
         }
-        // Free surface: only liquid cells enforce divergence, air pressure is zero.
-        for (int k=0; k<iterations; ++k) {
-            for (const auto& c : cells_) {
-                auto& l = nodes_[c.i].u.speed;
-                auto& r = nodes_[c.i+1].u.speed;
-                auto& t = nodes_[c.i].v.speed;
-                auto& b = nodes_[c.i+stride_].v.speed;
-                const float delta = (c.expansion - (r-l+b-t))*c.scale;
-                l -= c.l*delta; r += c.r*delta;
-                t -= c.t*delta; b += c.b*delta;
+        const int pitch = w_+2;
+        pressure_.assign(std::size_t(pitch)*(h_+2),0.f);
+        equations_.clear();
+        // Assemble only after all solid faces have been set to zero.
+        for (const auto& c : cells_) {
+            const int i=c.i;
+            const float div=nodes_[i+1].u.speed-nodes_[i].u.speed+
+                            nodes_[i+stride_].v.speed-nodes_[i].v.speed;
+            equations_.push_back({i+i/stride_+pitch+1,c.expansion-div,c.scale});
+        }
+        sweeps_=0;
+        for (int k=0;k<iterations;++k) {
+            for (const auto& eq:equations_) {
+                float* p=pressure_.data()+eq.center;
+                const float sum=p[-1]+p[1]+p[-pitch]+p[pitch];
+                *p=(eq.rhs+sum)*eq.coefficient-.65f*(*p);
             }
+            ++sweeps_;
+            // Bound the worst remaining divergence error, in cells/second.
+            if ((k==7 || k==15) && k+1<iterations) {
+                bool converged=true;
+                for (const auto& eq:equations_) {
+                    const float* p=pressure_.data()+eq.center;
+                    const float residual=eq.rhs+p[-1]+p[1]+p[-pitch]+p[pitch]
+                                        -(*p)*(1.65f/eq.coefficient);
+                    if (std::abs(residual)>.005f) { converged=false; break; }
+                }
+                if (converged) break;
+            }
+        }
+        for (std::size_t j=0;j<cells_.size();++j) {
+            const Cell& c=cells_[j];
+            const float p=pressure_[equations_[j].center];
+            nodes_[c.i].u.speed-=c.l*p;
+            nodes_[c.i+1].u.speed+=c.r*p;
+            nodes_[c.i].v.speed-=c.t*p;
+            nodes_[c.i+stride_].v.speed+=c.b*p;
         }
     }
     float gather(float x,float y,Face Node::*member,float velocity,float flip) {
@@ -102,21 +134,24 @@ private:
     void separate() {
         // A short-range symmetric correction prevents multiple particles from
         // collapsing onto one streamline. Build bins from pre-correction positions.
-        first_.assign(nodes_.size(), -1);
+        // A half-cell bin exceeds the .465 interaction radius. A one-bin
+        // halo keeps the 3x3 lookup in bounds without per-particle clamps.
+        const int bins=2*w_+2;
+        first_.assign(std::size_t(bins)*(2*h_+2), -1);
         next_.resize(particles_.size());
         for (int i=0; i<int(particles_.size()); ++i) {
             const auto& p=particles_[i];
-            const int bin=index(int(p.x),int(p.y));
+            const int bin=1+int(2*p.x)+(1+int(2*p.y))*bins;
             next_[i]=first_[bin];
             first_[bin]=i;
         }
         constexpr float d=.465f;
         for (int i=0; i<int(particles_.size()); ++i) {
             auto& p=particles_[i];
-            const int x=int(p.x), y=int(p.y);
-            for (int by=std::max(0,y-1);by<=std::min(h_-1,y+1);++by)
-                for (int bx=std::max(0,x-1);bx<=std::min(w_-1,x+1);++bx)
-                    for (int j=first_[index(bx,by)];j>i;j=next_[j]) {
+            const int x=int(2*p.x), y=int(2*p.y);
+            for (int by=y;by<=y+2;++by)
+                for (int bx=x;bx<=x+2;++bx)
+                    for (int j=first_[by*bins+bx];j>i;j=next_[j]) {
                         auto& q=particles_[j];
                         float dx=p.x-q.x, dy=p.y-q.y;
                         const float r2=dx*dx+dy*dy;
@@ -147,6 +182,7 @@ private:
 public:
     template<class Water, class Obstacle>
     void reset(int w,int h,Water water,Obstacle solid) {
+        sweeps_=0;
         w_=std::max(1,w); h_=std::max(1,h); stride_=w_+1;
         nodes_.resize(std::size_t(stride_)*(h_+1));
         solid_.assign(nodes_.size(),0);
@@ -164,6 +200,7 @@ public:
     }
     friend class Playback;
     void step(float dt, int iterations=28, float flip=.95f) {
+        sweeps_=0;
         if (particles_.empty() || !(dt>0) || !std::isfinite(dt)) return;
         flip=std::clamp(flip,0.f,1.f);
         const float gravity = 2.6f*h_;
@@ -178,6 +215,7 @@ public:
         separate();
     }
     const auto& particles() const { return particles_; }
+    int lastPressureSweeps() const { return sweeps_; }
     int width() const { return w_; }
     int height() const { return h_; }
     bool isSolid(int x,int y) const { return blocked(x,y); }
