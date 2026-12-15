@@ -66,6 +66,68 @@ private:
     std::vector<Equation> equations_;
     std::vector<float> pressure_;
     int sweeps_{};
+    struct Block {
+        float rhs{}, diagonal{}, left{}, right{}, up{}, down{};
+        unsigned mask{};
+    };
+    std::vector<Block> blocks_;
+    std::vector<float> correction_;
+    std::vector<int> blockIds_;
+    std::vector<int> activeBlocks_;
+
+    // Two-level Galerkin correction. P copies a block value to its fluid
+    // children. P^T sums residuals. Internal faces cancel in P^T A P.
+    void correctLowFrequencies(int pitch) {
+        const int coarsePitch=(w_+1)/2+2;
+        const auto size=std::size_t(coarsePitch)*((h_+1)/2+2);
+        blocks_.assign(size,{});
+        correction_.assign(size,0.f);
+        blockIds_.resize(cells_.size());
+        activeBlocks_.clear();
+        for (std::size_t j=0;j<cells_.size();++j) {
+            const auto& eq=equations_[j];
+            const auto& c=cells_[j];
+            const int x=c.i%stride_, y=c.i/stride_;
+            const int id=1+x/2+(1+y/2)*coarsePitch;
+            blockIds_[j]=id;
+            auto& b=blocks_[id];
+            b.mask|=1u<<((x&1)+2*(y&1));
+            const float* p=pressure_.data()+eq.center;
+            const float degree=c.l+c.r+c.t+c.b;
+            b.rhs+=eq.rhs+p[-1]+p[1]+p[-pitch]+p[pitch]-degree*(*p);
+            b.diagonal+=degree;
+        }
+        for (int i=coarsePitch;i<int(size)-coarsePitch;++i) {
+            auto& b=blocks_[i];
+            const unsigned m=b.mask;
+            if (!m) continue;
+            // Bits 0,1 are top left/right and 2,3 bottom left/right.
+            // Count internal and crossing edges from occupancy alone.
+            const auto pairs=[](unsigned bits) {
+                return int((bits&1u)+((bits>>1)&1u)+((bits>>2)&1u)+((bits>>3)&1u));
+            };
+            b.diagonal-=2.f*(pairs(m&(m>>1)&5u)+pairs(m&(m>>2)));
+            b.left=float(pairs(m&5u&(blocks_[i-1].mask>>1)));
+            b.right=float(pairs(m&10u&(blocks_[i+1].mask<<1)));
+            b.up=float(pairs(m&(blocks_[i-coarsePitch].mask>>2)));
+            b.down=float(pairs(m&(blocks_[i+coarsePitch].mask<<2)));
+            // Opposite corners alone are separate fluid components.
+            if (b.diagonal<=0 || b.mask==6 || b.mask==9) continue;
+            b.diagonal=1.72f/b.diagonal;
+            activeBlocks_.push_back(i);
+        }
+        for (int k=0;k<16;++k) {
+            for (int i:activeBlocks_) {
+                const auto& b=blocks_[i];
+                auto* q=correction_.data()+i;
+                const float sum=b.left*q[-1]+b.right*q[1]+
+                                b.up*q[-coarsePitch]+b.down*q[coarsePitch];
+                *q=(b.rhs+sum)*b.diagonal-.72f*(*q);
+            }
+        }
+        for (std::size_t j=0;j<cells_.size();++j)
+            pressure_[equations_[j].center]+=correction_[blockIds_[j]];
+    }
     void project(int iterations) {
         cells_.clear();
         for (int i : active_) {
@@ -91,7 +153,10 @@ private:
             equations_.push_back({i+i/stride_+pitch+1,c.expansion-div,c.scale});
         }
         sweeps_=0;
-        for (int k=0;k<iterations;++k) {
+        const bool twoLevel=iterations>=28 && cells_.size()>=1024;
+        const int limit=twoLevel ? iterations-16 : iterations;
+        for (int k=0;k<limit;++k) {
+            if (twoLevel && k==2) correctLowFrequencies(pitch);
             for (const auto& eq:equations_) {
                 float* p=pressure_.data()+eq.center;
                 const float sum=p[-1]+p[1]+p[-pitch]+p[pitch];
@@ -99,7 +164,7 @@ private:
             }
             ++sweeps_;
             // Bound the worst remaining divergence error, in cells/second.
-            if ((k==7 || k==15) && k+1<iterations) {
+            if ((k==7 || k==15) && k+1<limit) {
                 bool converged=true;
                 for (const auto& eq:equations_) {
                     const float* p=pressure_.data()+eq.center;
