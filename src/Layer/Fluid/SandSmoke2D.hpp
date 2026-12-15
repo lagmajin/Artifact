@@ -10,15 +10,15 @@ namespace Artifact::Atmosphere {
 // cell owns four grain sites. Particles carry their color seed as they move.
 class SandSmoke2D {
 public:
-    enum class Seed : unsigned char { Air, Sand, Smoke, Wall };
+    enum class Seed : unsigned char { Air, Sand, Smoke, Wall, Fire };
 private:
-    struct Gas { float u{},v{},smoke{},dust{}; };
+    struct Gas { float u{},v{},smoke{},dust{},heat{}; };
     struct Grain { unsigned char tone{},fall{}; };
     struct State {
         long long tick{};
         std::vector<Gas> gas;
         std::vector<Grain> grains;
-        bool airborne{};
+        bool airborne{},settled{};
     };
     int w_{},h_{},stride_{},gw_{};
     State state_;
@@ -28,8 +28,13 @@ private:
     std::vector<Gas> tmp_;
     std::vector<float> curl_, light_;
     std::vector<unsigned char> solid_;
+    std::vector<float> pressure_, factor_, divergence_;
+    float moisture_{};
+    bool fire_{};
+    std::vector<float> glow_, horizontal_;
     void puff(int sx,int sy,int fall) {
-        const float impact=std::min(1.f,fall/32.f);
+        const float impact=std::min(1.f,fall/32.f)*(1.f-moisture_)*(1.f-moisture_);
+        if (impact==0.f) return;
         for (int sign:{-1,1}) {
             if (seed_[cell(sx/2+sign,sy/2)]==Seed::Wall) continue;
             const int x=std::clamp(sx/2+sign*2,0,w_-1);
@@ -60,6 +65,7 @@ private:
         // A bottom-up pass lets a vacancy propagate through a falling column.
         // Destinations are always in a row already visited.
         auto& grains=state_.grains;
+        bool mobile=false;
         for (int y=2*h_-1;y>=0;--y) {
             const bool reverse=hash(unsigned(y)+tick*3559u)&1u;
             for (int col=0;col<gw_;++col) {
@@ -70,26 +76,37 @@ private:
                 if (!openSite(x,y+1)) {
                     if (g.fall>=7) puff(x,y,g.fall);
                     g.fall=0;
-                    // Break synchronized diagonal avalanches on long slopes.
-                    if ((hash(unsigned(x+gw_*y)^tick*21401u)&3u)==0u) continue;
-                    const int dir=hash(tick*3571u+unsigned(y*gw_+x))&1u?1:-1;
+                    // Capillary cohesion is approximated by a local yield
+                    // threshold. A damp ledge needs more clearance to fail.
+                    const int clearance=1+int(moisture_*(2.f+g.tone/128.f));
                     const auto slide=[&](int dx) {
-                        return openSite(x+dx,y+1) && seed_[cell((x+dx)/2,y/2)]!=Seed::Wall;
+                        if (!openSite(x+dx,y+1) ||
+                            seed_[cell((x+dx)/2,y/2)]==Seed::Wall) return false;
+                        for (int k=2;k<=clearance;++k)
+                            if (!openSite(x+dx,y+k)) return false;
+                        return true;
                     };
+                    const int dir=hash(tick*3571u+unsigned(y*gw_+x))&1u?1:-1;
                     if (slide(dir)) nx+=dir;
                     else if (slide(-dir)) nx-=dir;
                     else continue;
+                    mobile=true;
+                    if ((hash(unsigned(x+gw_*y)^tick*21401u)&255u)<64u+unsigned(136*moisture_))
+                        continue;
                 } else {
                     if (g.fall<255) ++g.fall;
-                    if (g.fall>4 && (hash(tick*173u+unsigned(x+gw_*y))&31u)==0u) {
+                    if (moisture_<.5f && g.fall>4 && (hash(tick*173u+unsigned(x+gw_*y))&31u)==0u) {
                         const int dx=(g.tone&1)?1:-1;
                         if (openSite(x+dx,y) && openSite(x+dx,y+1)) nx+=dx;
                     }
                 }
+                mobile=true;
                 grains[(y+1)*gw_+nx]=g;
                 g={};
             }
         }
+        // Static grains do not respond to gas. Editing the seed resets this flag.
+        state_.settled=!mobile;
     }
 
     // One-cell halo. Clamp backtraces to less than a cell, rejecting samples
@@ -107,7 +124,7 @@ private:
             return (wa*(g[i].*f)+wb*(g[i+dx].*f)+wc*(g[i+dy].*f)+
                     wd*(g[i+dx+dy].*f))*scale;
         };
-        return {sample(&Gas::u),sample(&Gas::v),sample(&Gas::smoke),sample(&Gas::dust)};
+        return {sample(&Gas::u),sample(&Gas::v),sample(&Gas::smoke),sample(&Gas::dust),sample(&Gas::heat)};
     }
     void updateGas() {
         auto& gas=state_.gas;
@@ -131,9 +148,24 @@ private:
             auto a=trace(i,u,v);
             a.smoke*=.994f;
             a.dust*=.964f;
+            if (fire_) {
+                // Stylized temperature field, transported by the same velocity
+                // as smoke. Local cooling releases soot and reduces buoyancy.
+                const float cooling=.026f*a.heat;
+                a.heat-=cooling;
+                a.smoke=std::min(2.f,a.smoke+.52f*cooling);
+                if (seed_[i]==Seed::Fire) {
+                    const float flicker=float(hash(unsigned(x/3)+unsigned(state_.tick/4)*109u)&255u)/255.f;
+                    a.heat=std::min(1.8f,a.heat+.34f+.36f*flicker);
+                    a.u+=drift+.10f*(flicker-.5f);
+                    a.v-=.105f;
+                }
+                a.v-=.078f*a.heat;
+            }
             if (y<6) {
                 const float exit=1.f-.11f*(6-y);
                 a.dust*=exit;
+                a.heat*=exit;
                 a.smoke*=exit;
             }
             if (seed_[i]==Seed::Smoke) {
@@ -151,7 +183,7 @@ private:
         if (hasSource_) {
             for (int y=6;y<h_;++y) for (int x=0;x<w_;++x) {
                 const int i=cell(x,y);
-                if (solid_[i] || seed_[i]==Seed::Smoke || gas[i].smoke<.0001f) {
+                if (solid_[i] || seed_[i]==Seed::Smoke || seed_[i]==Seed::Fire || gas[i].smoke<.0001f) {
                     curl_[i]=gas[i].smoke;
                     continue;
                 }
@@ -183,25 +215,40 @@ private:
             p.u=solid_[i+1]?0.f:std::clamp(p.u+gy*k,-.94f,.94f);
             p.v=solid_[i+s]?0.f:std::clamp(p.v-gx*k,-.94f,.94f);
         }
+        // Compute the divergence and the reciprocal diagonal once. Each
+        // relaxation touches scalar pressure only, preserving the original
+        // face-update order in exact arithmetic. Solid cells have zero pressure.
+        pressure_.assign(gas.size(),0.f);
+        factor_.resize(gas.size());
+        divergence_.resize(gas.size());
+        for (int y=0;y<h_;++y) for (int x=0;x<w_;++x) {
+            const int i=cell(x,y);
+            const int degree=4-solid_[i-1]-solid_[i+1]-solid_[i-s]-solid_[i+s];
+            factor_[i]=solid_[i] || degree==0 ? 0.f : 1.58f/degree;
+            divergence_[i]=gas[i].u-gas[i-1].u+gas[i].v-gas[i-s].v;
+        }
         for (int pass=0;pass<16;++pass) {
-            float peak=0;
+            float peak=0.f;
             for (int y=0;y<h_;++y) for (int x=0;x<w_;++x) {
                 const int i=cell(x,y);
-                if (solid_[i]) continue;
-                const float l=!solid_[i-1], r=!solid_[i+1], t=!solid_[i-s], b=!solid_[i+s];
-                const float degree=l+r+t+b;
-                if (degree==0) continue;
-                const float d=gas[i].u-gas[i-1].u+gas[i].v-gas[i-s].v;
-                peak=std::max(peak,std::abs(d));
-                const float q=1.58f*d/degree;
-                gas[i-1].u+=l*q; gas[i].u-=r*q;
-                gas[i-s].v+=t*q; gas[i].v-=b*q;
+                float* p=pressure_.data()+i;
+                const float next=(divergence_[i]+p[-1]+p[1]+p[-s]+p[s])*factor_[i]-.58f*(*p);
+                peak=std::max(peak,std::abs(next-(*p)));
+                *p=next;
             }
-            if (peak<.001f) break;
+            // 1.58 / 4 is the smallest nonzero relaxation factor.
+            if (peak<.000395f) break;
+        }
+        for (int y=0;y<h_;++y) for (int x=0;x<w_;++x) {
+            const int i=cell(x,y);
+            if (solid_[i]) continue;
+            if (!solid_[i+1]) gas[i].u+=pressure_[i+1]-pressure_[i];
+            if (!solid_[i+s]) gas[i].v+=pressure_[i+s]-pressure_[i];
         }
     }
 public:
-    template<class F> void reset(int width,int height,F material) {
+    template<class F> void reset(int width,int height,F material,int moisturePercent=0) {
+        moisture_=std::clamp(moisturePercent,0,100)*.01f;
         w_=std::max(1,width);h_=std::max(1,height);stride_=w_+2;gw_=2*w_;
         const auto n=std::size_t(stride_)*(h_+2);
         state_={};
@@ -210,12 +257,13 @@ public:
         curl_.assign(n,0.f);
         solid_.assign(n,1);
         seed_.assign(n,Seed::Wall);
-        hasSand_=hasSource_=false;
+        hasSand_=hasSource_=fire_=false;
         for(int y=0;y<h_;++y) for(int x=0;x<w_;++x) {
             const int i=cell(x,y);
             seed_[i]=material(x,y);
             solid_[i]=seed_[i]==Seed::Wall;
-            hasSource_|=seed_[i]==Seed::Smoke;
+            fire_|=seed_[i]==Seed::Fire;
+            hasSource_|=seed_[i]==Seed::Smoke || seed_[i]==Seed::Fire;
             hasSand_|=seed_[i]==Seed::Sand;
         }
         if (hasSand_) {
@@ -235,6 +283,9 @@ public:
         return std::count_if(state_.grains.begin(),state_.grains.end(),
                              [](Grain g){return g.tone!=0;});
     }
+    int moisturePercent() const { return int(moisture_*100.f+.5f); }
+    bool settled() const { return state_.settled; }
+    float heatAt(int x,int y) const { return state_.gas[cell(x,y)].heat; }
     float smokeAt(int x,int y) const { return state_.gas[cell(x,y)].smoke; }
     float dustAt(int x,int y) const { return state_.gas[cell(x,y)].dust; }
     void seek(long long target) {
@@ -246,8 +297,20 @@ public:
             if (frame.tick<=target && frame.tick>best->tick) best=&frame;
         if (target<state_.tick || best->tick>state_.tick) state_=*best;
         while (state_.tick<target) {
-            if (hasSand_) sand(unsigned(state_.tick));
-            if (hasSource_ || state_.airborne) updateGas();
+            if (hasSand_ && !state_.settled) sand(unsigned(state_.tick));
+            if (hasSource_ || state_.airborne) {
+                updateGas();
+                if (!hasSource_ && state_.settled && state_.tick%16==0 &&
+                    std::none_of(state_.gas.begin(),state_.gas.end(),
+                                 [](const Gas& g){return g.dust>=.00039f;})) {
+                    state_.airborne=false;
+                    std::fill(state_.gas.begin(),state_.gas.end(),Gas{});
+                }
+            }
+            if (state_.settled && !hasSource_ && !state_.airborne) {
+                state_.tick=target;
+                break;
+            }
             ++state_.tick;
             if (limit_>1 && state_.tick%60==0 && state_.tick>history_.back().tick) {
                 if (history_.size()==limit_) history_.erase(history_.begin()+1);
@@ -269,6 +332,33 @@ public:
             const float incident=.64f*light_[i-s]+.36f*light_[i-s-1];
             light_[i]=seed_[i]==Seed::Wall?.38f:incident/(1.f+optical);
         }
+        // Two separable bidirectional exponential filters spread emitted
+        // light in linear time. Reset each ray when it meets an obstacle.
+        if (fire_) {
+            horizontal_.assign(gas.size(),0.f);
+            glow_.assign(gas.size(),0.f);
+            for (int dir:{-1,1}) {
+                for (int y=0;y<h_;++y) {
+                    float ray=0;
+                    for (int j=0;j<w_;++j) {
+                        const int i=cell(dir>0?j:w_-1-j,y);
+                        const float e=std::max(0.f,gas[i].heat-.32f);
+                        ray=seed_[i]==Seed::Wall?0.f:.90f*ray+.10f*e;
+                        horizontal_[i]+=.5f*ray;
+                    }
+                }
+            }
+            for (int dir:{-1,1}) {
+                for (int x=0;x<w_;++x) {
+                    float ray=0;
+                    for (int j=0;j<h_;++j) {
+                        const int i=cell(x,dir>0?j:h_-1-j);
+                        ray=seed_[i]==Seed::Wall?0.f:.92f*ray+.08f*horizontal_[i];
+                        glow_[i]+=.5f*ray;
+                    }
+                }
+            }
+        }
         const int width=w_*scale;
         const float inv=1.f/scale;
         for(int y=0;y<h_*scale;++y) for(int x=0;x<width;++x) {
@@ -282,7 +372,7 @@ public:
                     const bool top=openSite(sx,sy-1);
                     const bool side=openSite(sx-1,sy);
                     const bool shadow=!openSite(sx-1,sy-1);
-                    const float value=.63f+.29f*(grain.tone/255.f)+.17f*top+.09f*side-.09f*shadow;
+                    const float value=(.63f+.29f*(grain.tone/255.f)+.17f*top+.09f*side-.09f*shadow)*(1.f-.31f*moisture_);
                     const float spec=grain.tone>=249?.16f:0.f;
                     out[0]=.32f*value+spec;
                     out[1]=std::min(1.f,.72f*value+spec);
@@ -302,7 +392,9 @@ public:
                 return mix(gas[i].*f,gas[i+1].*f,gas[i+s].*f,gas[i+s+1].*f);
             };
             const float smoke=sample(&Gas::smoke), dust=sample(&Gas::dust);
-            const float density=smoke+2.5f*dust;
+            const float heat=fire_?sample(&Gas::heat):0.f;
+            const float hot=std::clamp((heat-.24f)*1.18f,0.f,1.f);
+            const float density=smoke+2.5f*dust+hot;
             if (density<.001f) { std::fill_n(out,4,0.f); continue; }
             const float amber=2.5f*dust/density;
             const float lit=mix(light_[i],light_[i+1],light_[i+s],light_[i+s+1]);
@@ -311,6 +403,17 @@ public:
             out[1]=energy*(.92f-.17f*amber);
             out[2]=energy*(.80f+.20f*amber);
             out[3]=1.f-1.f/(1.f+2.6f*density);
+            if (fire_) {
+                const float glow=mix(glow_[i],glow_[i+1],glow_[i+s],glow_[i+s+1]);
+                const float warm=std::min(1.f,glow*3.6f);
+                const float flame=std::min(1.f,hot*2.9f);
+                const float core=std::clamp((heat-1.07f)*1.6f,0.f,1.f);
+                out[2]=std::min(1.f,out[2]+warm+flame);
+                out[1]=(1-flame)*out[1]+flame*(.06f+.84f*hot);
+                out[0]=(1-flame)*out[0]+flame*(.015f+.58f*core*core);
+                out[1]=std::min(1.f,out[1]+.20f*warm);
+                out[3]=std::max(out[3],std::min(1.f,hot*1.9f));
+            }
         }
     }
 };
