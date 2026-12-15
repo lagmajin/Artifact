@@ -127,7 +127,8 @@ private:
                     // threshold. A damp ledge needs more clearance to fail.
                     // Discrete repose threshold. Grain identity dithers between
                     // adjacent slope steps without adding frame noise.
-                    const int dry=1+(2*sandFriction_+int(hash(g.tone)%100))/100;
+                    const unsigned mineral=hash(g.tone);
+                    const int dry=1+((state_.rubble.owner.empty()?165:200)*sandFriction_/100+int(mineral%100))/100;
                     const int clearance=std::max(dry,1+int(moisture_*(2.f+g.tone/128.f)));
                     const auto slide=[&](int dx) {
                         if (!openSite(x+dx,y+1) ||
@@ -144,6 +145,13 @@ private:
                     mobile=true;
                     if ((hash(unsigned(x+gw_*y)^tick*21401u)&255u)<64u+unsigned(136*moisture_))
                         continue;
+                    // A free surface grain can roll one extra site across
+                    // an unobstructed ledge. No same-row destination writes.
+                    const int dx=nx-x;
+                    if (state_.rubble.owner.empty() && y+1<2*h_ && grains[(y+1)*gw_+x].tone && moisture_<.25f
+                        && (mineral>>16)%100u < unsigned(72*(100-sandFriction_)/100)
+                        && openSite(nx,y) && openSite(nx+dx,y) && openSite(nx+dx,y+1))
+                        nx+=dx;
                 } else {
                     if (g.fall<255) ++g.fall;
                     if (moisture_<.5f && g.fall>4 && (hash(tick*173u+unsigned(x+gw_*y))&31u)==0u) {
@@ -475,26 +483,56 @@ public:
                 out[0]=.17f*k; out[1]=.40f*k; out[2]=.69f*k; out[3]=1.f;
                 continue;
             }
+            float sandRGB[3]{}, coverage=0.f;
             if (hasSand_) {
                 const int sx=2*x/scale,sy=2*y/scale;
                 const auto grain=state_.grains[sy*gw_+sx];
                 if (grain.tone) {
-                    const bool top=openSite(sx,sy-1);
-                    const bool side=openSite(sx-1,sy);
+                    const bool top=openSite(sx,sy-1), side=openSite(sx-1,sy);
                     const bool shadow=!openSite(sx-1,sy-1);
-                    // Grain-local bevel and mineral variation follow the grain.
-                    const float u=(2*x+1-sx*scale)*inv-.5f;
-                    const float v=(2*y+1-sy*scale)*inv-.5f;
-                    const float facet=scale<=2?1.f:1.f-.17f*u-.25f*v-.31f*(u*u+v*v);
+                    const float u=scale<=2?0.f:(2*x+1-sx*scale)*inv-.5f;
+                    const float v=scale<=2?0.f:(2*y+1-sy*scale)*inv-.5f;
+                    // Jittered mineral centres follow the grain, not the frame.
+                    // Select a nearby facet without opening holes in packed sand.
+                    float best=10.f, nx=0,ny=0;
+                    unsigned tone=grain.tone;
+                    auto facet=[&](int dx,int dy,unsigned seed) {
+                        if (!seed) return;
+                        const unsigned h=hash(seed);
+                        const float a=u-dx-.0015f*(int(h&255)-127);
+                        const float b=v-dy-.0015f*(int((h>>8)&255)-127);
+                        const float r=a*a+b*b;
+                        if (r<best) { best=r; nx=a; ny=b; tone=seed; }
+                    };
+                    coverage=1.f;
+                    if (scale>=4) {
+                        facet(0,0,grain.tone);
+                        const int dx=u<0?-1:1,dy=v<0?-1:1;
+                        auto neighbor=[&](int i,int j) {
+                            if (i>=0 && i<gw_ && j>=0 && j<2*h_)
+                                facet(i-sx,j-sy,state_.grains[j*gw_+i].tone);
+                        };
+                        neighbor(sx+dx,sy);
+                        neighbor(sx,sy+dy);
+                        const bool freeX=openSite(sx+dx,sy),freeY=openSite(sx,sy+dy);
+                        if (!freeX && !freeY) neighbor(sx+dx,sy+dy);
+                        if (freeX || freeY)
+                            coverage=std::clamp(.5f+(.32f-best)*.5f*scale,0.f,1.f);
+                    } else best=0;
+                    const float relief=std::clamp(1.05f-.25f*nx-.39f*ny-.65f*best,.50f,1.25f);
                     const float exposure=.69f+.31f*light_[cell(cx,cy)];
-                    const float value=(.65f+.31f*(grain.tone/255.f)+.19f*top+.10f*side-.09f*shadow)
-                                      *facet*exposure*(1.f-.31f*moisture_);
-                    const float spec=grain.tone>=245 && u<=0 && v<=0?.22f*exposure:0.f;
-                    out[0]=.32f*value+spec;
-                    out[1]=std::min(1.f,.72f*value+spec);
-                    out[2]=std::min(1.f,.99f*value+spec);
-                    out[3]=1.f;
-                    continue;
+                    const float value=(.64f+.32f*(tone/255.f)+.16f*top+.08f*side-.08f*shadow)
+                                      *relief*exposure*(1.f-.31f*moisture_);
+                    const float sparkle=tone>=246 && nx<=0 && ny<=0?.23f*exposure:0.f;
+                    const float tint=.32f+.16f*float(hash(tone)>>24)/255.f;
+                    sandRGB[0]=tint*value+sparkle;
+                    sandRGB[1]=std::min(1.f,.74f*value+sparkle);
+                    sandRGB[2]=std::min(1.f,.99f*value+sparkle);
+                    if (coverage==1.f) {
+                        std::copy_n(sandRGB,3,out);
+                        out[3]=1.f;
+                        continue;
+                    }
                 }
             }
             const float fx=(x+.5f)*inv-.5f,fy=(y+.5f)*inv-.5f;
@@ -511,7 +549,12 @@ public:
             const float heat=fire_?sample(&Gas::heat):0.f;
             const float hot=std::clamp((heat-.24f)*1.18f,0.f,1.f);
             const float density=smoke+2.5f*dust+hot;
-            if (density<.001f) { std::fill_n(out,4,0.f); continue; }
+            if (density<.001f) {
+                if (coverage>0) std::copy_n(sandRGB,3,out);
+                else std::fill_n(out,3,0.f);
+                out[3]=coverage;
+                continue;
+            }
             const float amber=2.5f*dust/density;
             const float lit=mix(light_[i],light_[i+1],light_[i+s],light_[i+s+1]);
             const float energy=.16f+.83f*lit;
@@ -529,6 +572,12 @@ public:
                 out[0]=(1-flame)*out[0]+flame*(.015f+.58f*core*core);
                 out[1]=std::min(1.f,out[1]+.20f*warm);
                 out[3]=std::max(out[3],std::min(1.f,hot*1.9f));
+            }
+            if (coverage>0) {
+                const float back=(1.f-coverage)*out[3];
+                out[3]=coverage+back;
+                for(int k=0;k<3;++k)
+                    out[k]=(coverage*sandRGB[k]+back*out[k])/out[3];
             }
         }
     }

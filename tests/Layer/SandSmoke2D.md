@@ -46,8 +46,14 @@ Build SandDetailCapture.cpp as for SandFractureCapture.cpp and use 512x384 RGB24
 
 ## Repose and two-grid projection
 
-Set `sandSim.sandFriction` from 0 (previous slide rule) to 100 (three grain sites of drop required for a slide). This is a discrete slope control, not a calibrated angle. It combines with moisture by taking the larger threshold. Save key is `sandFriction`.
+Set `sandSim.sandFriction` from 0 (loose) to 100 (steep). This is a discrete slope control, not a calibrated angle. It combines with moisture by taking the larger threshold. Save key is `sandFriction`.
 
 SmokePressure uses four fine sweeps, restriction of the residual, twelve coarse sweeps, bilinear correction and five fine sweeps on clear even grids at least 64 by 64. Interior solids including packed sand, small grids and odd sizes keep the original 16-sweep limit. Eligibility is evaluated each tick. Smoke and dust lighting add a density-weighted neighbor contribution to approximate a second scatter. This changes RGB only.
 
 Compile SmokePressureTest.cpp with C++20 and -O3 to compare 30 solves per field at 256 by 192. Columns are field (smooth, point, oscillatory), two-grid flag, mean solve time and relative L2 residual. This excludes eligibility, advection and rendering. SandPressureCapture.cpp emits 512 by 384 RGB24 frames with separate 64 by 96 simulations. Left uses friction 78 and right uses an unobstructed smoke plume.
+
+## Grain finish and runout
+
+At scale 4 and above, each occupied site samples up to four jittered grain centres. Exposed edges use fractional coverage over the gas layer. At small scales the solver keeps opaque grain sites. Jitter follows the grain seed. Packed sites remain opaque.
+
+Dry grains supported by sand can roll one extra site when the path is clear. Higher friction reduces runout and raises the local slide threshold. With breakable wood present, the previous slide rule is retained to preserve fracture timing. Re-render cached dry-sand clips after upgrading.

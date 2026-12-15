@@ -79,6 +79,23 @@ int main() {
         return count;
     };
     assert(baseWidth(a)>baseWidth(b));
+    // The screen demo exercises the grain edge alpha and dry runout.
+    Sim demo;
+    demo.reset(100,80,[](int x,int y){
+        return x>=38 && x<62 && y>=2 && y<46 ? M::Sand:M::Air;
+    });
+    auto initial=image(demo,8);
+    bool edge=false;
+    for(std::size_t i=3;i<initial.size();i+=4)
+        edge|=initial[i]>0.f && initial[i]<1.f;
+    assert(edge);
+    demo.seek(209);
+    assert(demo.grainCount()==4224);
+    const auto rendered=image(demo,8);
+    demo.seek(0);
+    assert(image(demo,8)==initial);
+    demo.seek(209);
+    assert(image(demo,8)==rendered);
     Sim rough;
     rough.reset(w,h,column,0,0,48,28,100);
     rough.seek(600);
