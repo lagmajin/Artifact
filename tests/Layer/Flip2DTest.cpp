@@ -48,6 +48,26 @@ int main() {
         assert(image[4*23*scale+3]==1.f);
         assert(image[4*35*scale+3]==0.f);
     }
+    // An isolated free-falling cell has zero divergence and should exit early.
+    Flip2D drop;
+    drop.reset(9,12,[](int x,int y){return x==4 && y==6;},
+               [](int x,int y){return x==1 && y==1;});
+    drop.step(1.f/120);
+    assert(drop.lastPressureSweeps()==8);
+    drop.step(1.f/120,3);
+    assert(drop.lastPressureSweeps()==3);
+    std::vector<float> pixels(9*12*16*4,-1.f);
+    surface.render(drop,4,pixels.data(),[](int,int,float* dst){
+        std::fill_n(dst,4,.75f);
+    });
+    assert(pixels[4*(36*4+4)]==.75f);
+    for (float v:pixels) assert(v>=0.f && v<=1.f);
+    auto saved=pixels;
+    surface.render(drop,4,pixels.data(),[](int,int,float* dst){
+        std::fill_n(dst,4,.75f);
+    });
+    assert(pixels==saved);
+
     playback.reset(1,1,[](int,int){return false;},wall);
     playback.seek(100);
     assert(sim.particles().empty());
