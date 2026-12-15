@@ -1,4 +1,6 @@
 module;
+#include "Fluid/LiquidSurface.hpp"
+#include <QByteArray>
 #include <cmath>
 #include <cstring>
 #include <QJsonObject>
@@ -174,6 +176,37 @@ public:
         releaseSharedRenderDevice();
     }
 
+    // Solver 1 treats the paint grid as an immutable initial condition.
+    // Editing the grid invalidates checkpoints, including edits via simulation().
+    int solverMode_ = 0;
+    Liquid::Playback liquid_;
+    Liquid::LiquidSurface surface_;
+    std::vector<SandMaterial> initialGrid_;
+
+    void renderLiquid(long long frame, double fps) {
+        const int w=sim_.width(), h=sim_.height();
+        const auto& grid=sim_.grid();
+        if (liquid_.solver().width()!=w || liquid_.solver().height()!=h || initialGrid_!=grid) {
+            initialGrid_=grid;
+            liquid_.reset(w,h,
+                [&](int x,int y){ return sim_.getCell(x,y)==SandMaterial::Water; },
+                [&](int x,int y){
+                    const auto m=sim_.getCell(x,y);
+                    return m!=SandMaterial::Empty && m!=SandMaterial::Water;
+                });
+        }
+        if (!std::isfinite(fps) || fps<=0) fps=30;
+        liquid_.seek(std::llround(std::max(0LL,frame)*120.0/fps));
+        const int scale=std::clamp(1024/std::max(w,h),2,4);
+        if (renderBuffer_.width()!=w*scale || renderBuffer_.height()!=h*scale)
+            renderBuffer_.resize(w*scale,h*scale);
+        surface_.render(liquid_.solver(),scale,renderBuffer_.rgba32fData(),
+            [&](int x,int y,float* out){
+                const auto c=materialColor(sim_.getCell(x,y),60,80);
+                out[0]=c.b(); out[1]=c.g(); out[2]=c.r(); out[3]=c.a();
+            });
+    }
+
     SandSim2D sim_;
     std::vector<int> waterDepth_;
     SandMaterial toolMat_ = SandMaterial::Sand;
@@ -205,6 +238,14 @@ void ArtifactSandSim2DLayer::draw(ArtifactIRenderer* renderer)
 {
     int w = impl_->sim_.width();
     int h = impl_->sim_.height();
+
+    if (impl_->solverMode_==1) {
+        impl_->renderLiquid(currentFrame(),compositionFrameRate());
+        const auto size=sourceSize();
+        renderer->drawSpriteTransformed(0,0,static_cast<float>(size.width),
+            static_cast<float>(size.height),getGlobalTransform4x4(),impl_->renderBuffer_,opacity());
+        return;
+    }
 
     // Rebuild render buffer if size changed
     if (impl_->renderBuffer_.width() != w || impl_->renderBuffer_.height() != h) {
@@ -287,6 +328,14 @@ QJsonObject ArtifactSandSim2DLayer::toJson() const
     obj["simResolution"] = impl_->simRes_;
     obj["toolMaterial"] = static_cast<int>(impl_->toolMat_);
     obj["toolRadius"] = impl_->toolRadius_;
+    obj["sandSolver"] = impl_->solverMode_;
+    if (impl_->solverMode_==1) {
+        const auto& grid=impl_->sim_.grid();
+        const QByteArray ids(reinterpret_cast<const char*>(grid.data()),grid.size());
+        obj["liquidSeed"] = QString::fromLatin1(ids.toBase64());
+        obj["liquidWidth"] = impl_->sim_.width();
+        obj["liquidHeight"] = impl_->sim_.height();
+    }
     return obj;
 }
 
@@ -295,6 +344,23 @@ void ArtifactSandSim2DLayer::fromJsonProperties(const QJsonObject& obj)
     ArtifactAbstractLayer::fromJsonProperties(obj);
     if (obj.contains("simResolution")) {
         setSimResolution(obj["simResolution"].toInt());
+    }
+    impl_->solverMode_=obj["sandSolver"].toInt()==1 ? 1 : 0;
+    if (impl_->solverMode_==1) {
+        const int w=obj["liquidWidth"].toInt(), h=obj["liquidHeight"].toInt();
+        const auto encoded=obj["liquidSeed"].toString();
+        if (w>0 && h>0 && std::max(w,h)==impl_->simRes_ && encoded.size()<=4*((w*h+2)/3)) {
+            const auto ids=QByteArray::fromBase64(encoded.toLatin1());
+            if (ids.size()==w*h && std::all_of(ids.begin(),ids.end(),
+                    [](unsigned char id){ return id<=7; })) {
+                impl_->sim_=SandSim2D(w,h);
+                for (int i=0;i<w*h;++i)
+                    impl_->sim_.setCell(i%w,i/w,static_cast<SandMaterial>(ids[i]));
+                impl_->gpuCompute_.reset();
+                impl_->gpuContext_.reset();
+                impl_->paintPending_=true;
+            }
+        }
     }
     if (obj.contains("toolMaterial")) {
         setToolMaterial(static_cast<SandMaterial>(obj["toolMaterial"].toInt()));
@@ -338,6 +404,10 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactSandSim2DLayer::getLayerPropert
         QStringLiteral("sandSim.toolRadius"),
         ArtifactCore::PropertyType::Integer,
         QVariant(impl_->toolRadius_), 0));
+    simGroup.addProperty(persistentLayerProperty(
+        QStringLiteral("sandSim.liquidFlip"),
+        ArtifactCore::PropertyType::Integer,
+        QVariant(impl_->solverMode_), 0));
     groups.push_back(simGroup);
 
     return groups;
@@ -345,6 +415,10 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactSandSim2DLayer::getLayerPropert
 
 bool ArtifactSandSim2DLayer::setLayerPropertyValue(const QString& propertyPath, const QVariant& value)
 {
+    if (propertyPath == QStringLiteral("sandSim.liquidFlip")) {
+        impl_->solverMode_=value.toInt()==1 ? 1 : 0;
+        return true;
+    }
     if (propertyPath == QStringLiteral("sandSim.resolution")) {
         setSimResolution(value.toInt());
         return true;
