@@ -1,6 +1,8 @@
 module;
 #include "Render/MpmSurfaceVertex.hpp"
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -284,14 +286,18 @@ QImage ArtifactMpmSand2DLayer::getThumbnail(int width, int height) const {
             SurfaceColorDescriptor::linearStraightRgba32Float());
     }
 
+    for (std::size_t index = 0; index < densityField_.size(); ++index) {
+        densityAlphaField_[index] = densityAlpha(densityField_[index]);
+    }
     for (int y = 0; y < kMpmDensityFieldHeight; ++y) {
         for (int x = 0; x < kMpmDensityFieldWidth; ++x) {
-            const auto index = static_cast<std::size_t>(y) *
-                                   kMpmDensityFieldWidth +
-                               static_cast<std::size_t>(x);
-            cpuSurface_.setPixel(
-                x, y, FloatRGBA(kMpmSandRed, kMpmSandGreen, kMpmSandBlue,
-                                densityAlpha(densityField_[index])));
+            const float alpha = densityAlphaField_[y * kMpmDensityFieldWidth + x];
+            const auto shade = alpha > 0.0f
+                ? shadeSandSample(densityAlphaField_.data(), static_cast<float>(x),
+                                  static_cast<float>(y))
+                : SandShadeRgb{};
+            cpuSurface_.setPixel(x, y, FloatRGBA(kMpmSandRed * shade.r,
+                kMpmSandGreen * shade.g, kMpmSandBlue * shade.b, alpha));
         }
     }
 
@@ -653,7 +659,17 @@ void ArtifactMpmSand2DLayer::draw(ArtifactIRenderer* renderer,
         float y;
         float alpha;
     };
+    // Adjacent triangles share up to six copies of one shaded vertex.
+    // A two-row cache bounds storage and leaves transparent triangles sparse.
+    struct CachedVertex {
+        int row = -1;
+        MpmSurfaceVertex vertex;
+    };
+    std::array<CachedVertex, 2 * kMpmSurfaceGridWidth> cache{};
     const auto makeVertex = [&](const SurfaceSample& sample) {
+        const int row = static_cast<int>(sample.y);
+        auto& entry = cache[(row & 1) * kMpmSurfaceGridWidth + static_cast<int>(sample.x)];
+        if (entry.row == row) return entry.vertex;
         const float localX = renderLeft +
             (sample.x - 0.5f) * renderWidth /
                 static_cast<float>(kMpmDensityFieldWidth);
@@ -663,8 +679,10 @@ void ArtifactMpmSand2DLayer::draw(ArtifactIRenderer* renderer,
         const QVector3D mapped = transform.map(QVector3D(localX, localY, 0.0f));
         const SandShadeRgb shade = shadeSandSample(
             densityAlphaField_.data(), sample.x - 1.0f, sample.y - 1.0f);
-        return MpmSurfaceVertex{mapped.x(), mapped.y(), sample.alpha,
-                                shade.r, shade.g, shade.b};
+        entry.row = row;
+        entry.vertex = MpmSurfaceVertex{mapped.x(), mapped.y(), sample.alpha,
+                                        shade.r, shade.g, shade.b};
+        return entry.vertex;
     };
     const auto emitAlphaTriangle = [&](const SurfaceSample& a,
                                        const SurfaceSample& b,
@@ -696,20 +714,20 @@ void ArtifactMpmSand2DLayer::draw(ArtifactIRenderer* renderer,
                     static_cast<std::size_t>(clampedY) *
                         kMpmDensityFieldWidth +
                     static_cast<std::size_t>(clampedX);
-                return densityField_[sampleIndex];
+                return densityAlphaField_[sampleIndex];
             };
             const float d00 = sampleDensity(x - 1, y - 1);
             const float d10 = sampleDensity(x, y - 1);
             const float d01 = sampleDensity(x - 1, y);
             const float d11 = sampleDensity(x, y);
             const SurfaceSample v00{static_cast<float>(x),
-                                    static_cast<float>(y), densityAlpha(d00)};
+                                    static_cast<float>(y), d00};
             const SurfaceSample v10{static_cast<float>(x + 1),
-                                    static_cast<float>(y), densityAlpha(d10)};
+                                    static_cast<float>(y), d10};
             const SurfaceSample v01{static_cast<float>(x),
-                                    static_cast<float>(y + 1), densityAlpha(d01)};
+                                    static_cast<float>(y + 1), d01};
             const SurfaceSample v11{static_cast<float>(x + 1),
-                                    static_cast<float>(y + 1), densityAlpha(d11)};
+                                    static_cast<float>(y + 1), d11};
             if (!emitAlphaTriangle(v00, v01, v10) ||
                 !emitAlphaTriangle(v01, v11, v10)) {
                 surfaceVertices->removeAll();
