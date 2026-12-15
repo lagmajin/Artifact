@@ -179,6 +179,7 @@ public:
     // Solver 1 treats the paint grid as an immutable initial condition.
     // Editing the grid invalidates checkpoints, including edits via simulation().
     int solverMode_ = 0;
+    bool liquidLighting_ = true;
     Liquid::Playback liquid_;
     Liquid::LiquidSurface surface_;
     std::vector<SandMaterial> initialGrid_;
@@ -204,7 +205,7 @@ public:
             [&](int x,int y,float* out){
                 const auto c=materialColor(sim_.getCell(x,y),60,80);
                 out[0]=c.b(); out[1]=c.g(); out[2]=c.r(); out[3]=c.a();
-            });
+            },liquidLighting_);
     }
 
     SandSim2D sim_;
@@ -329,6 +330,7 @@ QJsonObject ArtifactSandSim2DLayer::toJson() const
     obj["toolMaterial"] = static_cast<int>(impl_->toolMat_);
     obj["toolRadius"] = impl_->toolRadius_;
     obj["sandSolver"] = impl_->solverMode_;
+    obj["liquidLighting"] = impl_->liquidLighting_;
     if (impl_->solverMode_==1) {
         const auto& grid=impl_->sim_.grid();
         const QByteArray ids(reinterpret_cast<const char*>(grid.data()),grid.size());
@@ -345,6 +347,7 @@ void ArtifactSandSim2DLayer::fromJsonProperties(const QJsonObject& obj)
     if (obj.contains("simResolution")) {
         setSimResolution(obj["simResolution"].toInt());
     }
+    impl_->liquidLighting_=obj["liquidLighting"].toBool(true);
     impl_->solverMode_=obj["sandSolver"].toInt()==1 ? 1 : 0;
     if (impl_->solverMode_==1) {
         const int w=obj["liquidWidth"].toInt(), h=obj["liquidHeight"].toInt();
@@ -408,6 +411,10 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactSandSim2DLayer::getLayerPropert
         QStringLiteral("sandSim.liquidFlip"),
         ArtifactCore::PropertyType::Integer,
         QVariant(impl_->solverMode_), 0));
+    simGroup.addProperty(persistentLayerProperty(
+        QStringLiteral("sandSim.liquidLighting"),
+        ArtifactCore::PropertyType::Integer,
+        QVariant(impl_->liquidLighting_ ? 1 : 0), 0));
     groups.push_back(simGroup);
 
     return groups;
@@ -415,6 +422,10 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactSandSim2DLayer::getLayerPropert
 
 bool ArtifactSandSim2DLayer::setLayerPropertyValue(const QString& propertyPath, const QVariant& value)
 {
+    if (propertyPath == QStringLiteral("sandSim.liquidLighting")) {
+        impl_->liquidLighting_=value.toInt()!=0;
+        return true;
+    }
     if (propertyPath == QStringLiteral("sandSim.liquidFlip")) {
         impl_->solverMode_=value.toInt()==1 ? 1 : 0;
         return true;
