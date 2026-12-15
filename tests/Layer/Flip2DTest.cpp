@@ -68,6 +68,35 @@ int main() {
     });
     assert(pixels==saved);
 
+    // Odd dimensions and an aligned internal wall exercise partial aggregates.
+    Playback large;
+    large.reset(79,55,[](int x,int y){return x<35 && y>5;},
+                [](int x,int){return x==37;});
+    large.seek(128);
+    assert(large.solver().lastPressureSweeps()<=12);
+    auto state=large.solver().particles();
+    assert(state.size()==35*49*4);
+    large.seek(0);
+    large.seek(128);
+    for (std::size_t i=0;i<state.size();++i) {
+        const auto& a=state[i];
+        const auto& b=large.solver().particles()[i];
+        assert(a.x==b.x && a.y==b.y && a.u==b.u && a.v==b.v);
+        assert(a.x>=0 && a.x<37 && a.y>=0 && a.y<55);
+    }
+    auto gray=[](int,int,float* dst){std::fill_n(dst,4,.5f);};
+    for (int scale:{2,3,4}) {
+        std::vector<float> lit(79*55*scale*scale*4,-1.f), fast=lit;
+        surface.render(large.solver(),scale,lit.data(),gray,true);
+        surface.render(large.solver(),scale,fast.data(),gray,false);
+        assert(lit!=fast);
+        for (std::size_t i=0;i<lit.size();++i) {
+            assert(lit[i]>=0 && lit[i]<=1 && fast[i]>=0 && fast[i]<=1);
+            if (i%4==3) assert((lit[i]>0)==(fast[i]>0));
+        }
+        surface.render(large.solver(),scale,fast.data(),gray,true);
+        assert(lit==fast);
+    }
     playback.reset(1,1,[](int,int){return false;},wall);
     playback.seek(100);
     assert(sim.particles().empty());
