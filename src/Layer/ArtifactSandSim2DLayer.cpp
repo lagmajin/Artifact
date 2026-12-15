@@ -185,22 +185,25 @@ public:
     Liquid::LiquidSurface surface_;
     std::vector<SandMaterial> initialGrid_;
 
+    int moisturePercent_ = 0;
     Atmosphere::SandSmoke2D atmosphere_;
     std::vector<SandMaterial> atmosphereSeed_;
 
     void renderSandSmoke(long long frame,double fps) {
         using Seed=Atmosphere::SandSmoke2D::Seed;
         const int w=sim_.width(),h=sim_.height();
-        if (atmosphere_.width()!=w || atmosphere_.height()!=h || atmosphereSeed_!=sim_.grid()) {
+        if (atmosphere_.width()!=w || atmosphere_.height()!=h ||
+            atmosphere_.moisturePercent()!=moisturePercent_ || atmosphereSeed_!=sim_.grid()) {
             atmosphereSeed_=sim_.grid();
             atmosphere_.reset(w,h,[&](int x,int y){
                 switch (sim_.getCell(x,y)) {
                 case SandMaterial::Empty: return Seed::Air;
                 case SandMaterial::Sand: return Seed::Sand;
                 case SandMaterial::Smoke: return Seed::Smoke;
+                case SandMaterial::Fire: return Seed::Fire;
                 default: return Seed::Wall;
                 }
-            });
+            },moisturePercent_);
         }
         if (!std::isfinite(fps) || fps<=0) fps=30;
         atmosphere_.seek(std::llround(std::max(0LL,frame)*60.0/fps));
@@ -361,6 +364,7 @@ QJsonObject ArtifactSandSim2DLayer::toJson() const
     obj["simResolution"] = impl_->simRes_;
     obj["toolMaterial"] = static_cast<int>(impl_->toolMat_);
     obj["toolRadius"] = impl_->toolRadius_;
+    obj["sandMoisture"] = impl_->moisturePercent_;
     obj["sandSolver"] = impl_->solverMode_;
     obj["liquidLighting"] = impl_->liquidLighting_;
     if (impl_->solverMode_!=0) {
@@ -380,6 +384,7 @@ void ArtifactSandSim2DLayer::fromJsonProperties(const QJsonObject& obj)
         setSimResolution(obj["simResolution"].toInt());
     }
     impl_->liquidLighting_=obj["liquidLighting"].toBool(true);
+    impl_->moisturePercent_=std::clamp(obj["sandMoisture"].toInt(),0,100);
     const int mode=obj["sandSolver"].toInt();
     impl_->solverMode_=(mode==1 || mode==2) ? mode : 0;
     if (impl_->solverMode_!=0) {
@@ -452,6 +457,10 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactSandSim2DLayer::getLayerPropert
         QStringLiteral("sandSim.liquidLighting"),
         ArtifactCore::PropertyType::Integer,
         QVariant(impl_->liquidLighting_ ? 1 : 0), 0));
+    simGroup.addProperty(persistentLayerProperty(
+        QStringLiteral("sandSim.moisture"),
+        ArtifactCore::PropertyType::Integer,
+        QVariant(impl_->moisturePercent_), 0));
     groups.push_back(simGroup);
 
     return groups;
@@ -466,6 +475,10 @@ bool ArtifactSandSim2DLayer::setLayerPropertyValue(const QString& propertyPath, 
     if (propertyPath == QStringLiteral("sandSim.liquidFlip")) {
         if (value.toInt()==1) impl_->solverMode_=1;
         else if (impl_->solverMode_==1) impl_->solverMode_=0;
+        return true;
+    }
+    if (propertyPath == QStringLiteral("sandSim.moisture")) {
+        impl_->moisturePercent_=std::clamp(value.toInt(),0,100);
         return true;
     }
     if (propertyPath == QStringLiteral("sandSim.sandSmoke")) {
