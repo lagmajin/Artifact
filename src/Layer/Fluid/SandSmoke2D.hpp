@@ -16,10 +16,11 @@ public:
 private:
     struct Gas { float u{},v{},smoke{},dust{},heat{}; };
     struct Grain { unsigned char tone{},fall{}; };
-    struct Centre { float x,y,light; };
+    struct Centre { float x,y,light,weight; };
     std::vector<Centre> centres_;
     struct Span { int first,last; };
     std::vector<Span> spans_;
+    std::vector<float> transmission_;
 
     // One Jacobi contact pass in grain units. Reconstruct from the current
     // state only, so arbitrary timeline seeks need no render history.
@@ -27,13 +28,22 @@ private:
         const auto& grains=state_.grains;
         centres_.resize(grains.size());
         spans_.assign(2*h_,{gw_,0});
+        transmission_.assign(gw_+1,1.f);
         auto jitter=[](unsigned tone) {
             const unsigned h=hash(tone);
-            return Centre{.0016f*(int(h&255)-127),.0016f*(int((h>>8)&255)-127),1.f};
+            return Centre{.0016f*(int(h&255)-127),.0016f*(int((h>>8)&255)-127),1.f,0.f};
         };
-        for(int y=0;y<2*h_;++y) for(int x=0;x<gw_;++x) {
+        // Right-to-left traversal reads the previous row in place.
+        // Empty sites reset the path, leaving detached grains illuminated.
+        for(int y=0;y<2*h_;++y) for(int x=gw_-1;x>=0;--x) {
             const int i=y*gw_+x;
-            if (!grains[i].tone) continue;
+            float& path=transmission_[x+1];
+            if (!grains[i].tone) { path=1.f; continue; }
+            const float incident=.61f*path+.39f*transmission_[x];
+            path=.90f*incident;
+            // Additive squared-radius weight for the local power diagram.
+            const unsigned mineral=hash(0xa341316cu^grains[i].tone);
+            const float weight=.00114f*(int(mineral&255u)-128);
             const auto c=jitter(grains[i].tone);
             float ax=0,ay=0,shade=0;
             for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx) {
@@ -52,7 +62,7 @@ private:
                 shade+=(1.5f-r)*(.055f-.023f*u-.032f*v);
             }
             centres_[i]={std::clamp(c.x+ax,-.24f,.24f),std::clamp(c.y+ay,-.24f,.24f),
-                         std::clamp(1.07f-shade,.70f,1.07f)};
+                         std::clamp(1.07f-shade,.70f,1.07f)*(.84f+.24f*incident),weight};
             for(int j=std::max(0,y-1);j<=std::min(2*h_-1,y+1);++j) {
                 spans_[j].first=std::min(spans_[j].first,x-1);
                 spans_[j].last=std::max(spans_[j].last,x+1);
@@ -549,7 +559,7 @@ public:
                             if (!state_.grains[k].tone) return;
                             const auto c=centres_[k];
                             const float a=u-(i-sx)-c.x,b=v-(j-sy)-c.y;
-                            const float d=a*a+b*b;
+                            const float d=a*a+b*b-c.weight;
                             if (d<best) {
                                 best=d; nx=a; ny=b; contact=c.light;
                                 tone=state_.grains[k].tone; gx=i; gy=j;
@@ -570,9 +580,20 @@ public:
                     const float exposure=contact*(.69f+.31f*light_[cell(gx/2,gy/2)]);
                     const float value=(.64f+.32f*(tone/255.f)+.16f*top+.08f*side-.08f*shadow)
                                       *relief*exposure*(1.f-.31f*moisture_);
-                    const float sparkle=tone>=246 && nx<=0 && ny<=0?.23f*exposure:0.f;
+                    // A grain-local, pixel-filtered highlight avoids frame noise.
+                    float sparkle=0.f;
+                    if (detailed) {
+                        const unsigned mineral=hash(tone^0xc8013ea4u);
+                        if ((mineral&15u)<2u) {
+                            const float a=nx+.30f-.0016f*((mineral>>8)&255u);
+                            const float b=ny+.32f-.0015f*((mineral>>16)&255u);
+                            const float width2=.015f+inv*inv;
+                            const float lobe=.015f/(width2+a*a+b*b);
+                            sparkle=.86f*lobe*lobe*exposure;
+                        }
+                    } else if (tone>=246) sparkle=.23f*exposure;
                     const float tint=.32f+.16f*float(hash(tone)>>24)/255.f;
-                    sandRGB[0]=tint*value+sparkle;
+                    sandRGB[0]=std::min(1.f,tint*value+sparkle);
                     sandRGB[1]=std::min(1.f,.74f*value+sparkle);
                     sandRGB[2]=std::min(1.f,.99f*value+sparkle);
                     if (coverage==1.f) {

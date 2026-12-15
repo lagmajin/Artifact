@@ -84,6 +84,22 @@ int main() {
     demo.reset(100,80,[](int x,int y){
         return x>=38 && x<62 && y>=2 && y<46 ? M::Sand:M::Air;
     });
+    // A packed bed must retain full coverage and attenuate incident light.
+    Sim bed;
+    bed.reset(48,32,[](int,int){return M::Sand;});
+    const auto packed=image(bed,8);
+    image(bed,5);
+    assert(image(bed,8)==packed);
+    auto layer=[&](int y0) {
+        double sum=0;
+        for(int y=y0;y<y0+24;++y) for(int x=80;x<320;++x) {
+            const int i=(y*384+x)*4;
+            assert(packed[i+3]==1.f);
+            sum+=packed[i+1];
+        }
+        return sum;
+    };
+    assert(layer(4)>1.07*layer(200));
     auto initial=image(demo,8);
     bool edge=false;
     for(std::size_t i=3;i<initial.size();i+=4)
