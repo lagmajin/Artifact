@@ -1,5 +1,6 @@
 module;
 #include "Fluid/LiquidSurface.hpp"
+#include "Fluid/SandSmoke2D.hpp"
 #include <QByteArray>
 #include <cmath>
 #include <cstring>
@@ -184,6 +185,34 @@ public:
     Liquid::LiquidSurface surface_;
     std::vector<SandMaterial> initialGrid_;
 
+    Atmosphere::SandSmoke2D atmosphere_;
+    std::vector<SandMaterial> atmosphereSeed_;
+
+    void renderSandSmoke(long long frame,double fps) {
+        using Seed=Atmosphere::SandSmoke2D::Seed;
+        const int w=sim_.width(),h=sim_.height();
+        if (atmosphere_.width()!=w || atmosphere_.height()!=h || atmosphereSeed_!=sim_.grid()) {
+            atmosphereSeed_=sim_.grid();
+            atmosphere_.reset(w,h,[&](int x,int y){
+                switch (sim_.getCell(x,y)) {
+                case SandMaterial::Empty: return Seed::Air;
+                case SandMaterial::Sand: return Seed::Sand;
+                case SandMaterial::Smoke: return Seed::Smoke;
+                default: return Seed::Wall;
+                }
+            });
+        }
+        if (!std::isfinite(fps) || fps<=0) fps=30;
+        atmosphere_.seek(std::llround(std::max(0LL,frame)*60.0/fps));
+        const int scale=std::max(w,h)<=256 ? 4 : 2;
+        if (renderBuffer_.width()!=w*scale || renderBuffer_.height()!=h*scale)
+            renderBuffer_.resize(w*scale,h*scale);
+        atmosphere_.render(scale,renderBuffer_.rgba32fData(),[&](int x,int y,float* out){
+            const auto c=materialColor(sim_.getCell(x,y),60,80);
+            out[0]=c.b(); out[1]=c.g(); out[2]=c.r(); out[3]=c.a();
+        });
+    }
+
     void renderLiquid(long long frame, double fps) {
         const int w=sim_.width(), h=sim_.height();
         const auto& grid=sim_.grid();
@@ -240,8 +269,11 @@ void ArtifactSandSim2DLayer::draw(ArtifactIRenderer* renderer)
     int w = impl_->sim_.width();
     int h = impl_->sim_.height();
 
-    if (impl_->solverMode_==1) {
-        impl_->renderLiquid(currentFrame(),compositionFrameRate());
+    if (impl_->solverMode_!=0) {
+        if (impl_->solverMode_==2)
+            impl_->renderSandSmoke(currentFrame(),compositionFrameRate());
+        else
+            impl_->renderLiquid(currentFrame(),compositionFrameRate());
         const auto size=sourceSize();
         renderer->drawSpriteTransformed(0,0,static_cast<float>(size.width),
             static_cast<float>(size.height),getGlobalTransform4x4(),impl_->renderBuffer_,opacity());
@@ -331,7 +363,7 @@ QJsonObject ArtifactSandSim2DLayer::toJson() const
     obj["toolRadius"] = impl_->toolRadius_;
     obj["sandSolver"] = impl_->solverMode_;
     obj["liquidLighting"] = impl_->liquidLighting_;
-    if (impl_->solverMode_==1) {
+    if (impl_->solverMode_!=0) {
         const auto& grid=impl_->sim_.grid();
         const QByteArray ids(reinterpret_cast<const char*>(grid.data()),grid.size());
         obj["liquidSeed"] = QString::fromLatin1(ids.toBase64());
@@ -348,8 +380,9 @@ void ArtifactSandSim2DLayer::fromJsonProperties(const QJsonObject& obj)
         setSimResolution(obj["simResolution"].toInt());
     }
     impl_->liquidLighting_=obj["liquidLighting"].toBool(true);
-    impl_->solverMode_=obj["sandSolver"].toInt()==1 ? 1 : 0;
-    if (impl_->solverMode_==1) {
+    const int mode=obj["sandSolver"].toInt();
+    impl_->solverMode_=(mode==1 || mode==2) ? mode : 0;
+    if (impl_->solverMode_!=0) {
         const int w=obj["liquidWidth"].toInt(), h=obj["liquidHeight"].toInt();
         const auto encoded=obj["liquidSeed"].toString();
         if (w>0 && h>0 && std::max(w,h)==impl_->simRes_ && encoded.size()<=4*((w*h+2)/3)) {
@@ -410,7 +443,11 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactSandSim2DLayer::getLayerPropert
     simGroup.addProperty(persistentLayerProperty(
         QStringLiteral("sandSim.liquidFlip"),
         ArtifactCore::PropertyType::Integer,
-        QVariant(impl_->solverMode_), 0));
+        QVariant(impl_->solverMode_==1 ? 1 : 0), 0));
+    simGroup.addProperty(persistentLayerProperty(
+        QStringLiteral("sandSim.sandSmoke"),
+        ArtifactCore::PropertyType::Integer,
+        QVariant(impl_->solverMode_==2 ? 1 : 0), 0));
     simGroup.addProperty(persistentLayerProperty(
         QStringLiteral("sandSim.liquidLighting"),
         ArtifactCore::PropertyType::Integer,
@@ -427,7 +464,13 @@ bool ArtifactSandSim2DLayer::setLayerPropertyValue(const QString& propertyPath, 
         return true;
     }
     if (propertyPath == QStringLiteral("sandSim.liquidFlip")) {
-        impl_->solverMode_=value.toInt()==1 ? 1 : 0;
+        if (value.toInt()==1) impl_->solverMode_=1;
+        else if (impl_->solverMode_==1) impl_->solverMode_=0;
+        return true;
+    }
+    if (propertyPath == QStringLiteral("sandSim.sandSmoke")) {
+        if (value.toInt()==1) impl_->solverMode_=2;
+        else if (impl_->solverMode_==2) impl_->solverMode_=0;
         return true;
     }
     if (propertyPath == QStringLiteral("sandSim.resolution")) {
