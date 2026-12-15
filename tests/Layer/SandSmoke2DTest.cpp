@@ -52,7 +52,56 @@ int main() {
         for (int y=0;y<24;++y)
             for (int x=7;x<13;++x) assert(a.dustAt(x,y)==0.f);
     }
-    for (auto m:{M::Air,M::Sand,M::Smoke,M::Wall}) {
+    auto column=[](int x,int y){return x>=20 && x<31 && y<22 ? M::Sand : M::Air;};
+    a.reset(w,h,column,-1);
+    b.reset(w,h,column,110);
+    assert(a.moisturePercent()==0 && b.moisturePercent()==100);
+    float dryDust=0;
+    for(int tick=0;tick<=320;++tick) {
+        a.seek(tick); b.seek(tick);
+        assert(a.grainCount()==968 && b.grainCount()==968);
+        for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
+            dryDust+=a.dustAt(x,y);
+            assert(b.dustAt(x,y)==0.f);
+        }
+    }
+    // Cohesive grains may take longer to release than dry grains.
+    for (int tick=321;tick<=600 && !(a.settled() && b.settled());++tick) {
+        a.seek(tick); b.seek(tick);
+    }
+    assert(dryDust>0 && a.settled() && b.settled());
+    assert(a.grainCount()==968 && b.grainCount()==968);
+    auto baseWidth=[&](Sim& sim) {
+        const auto data=image(sim,2);
+        int count=0;
+        for(int x=0;x<2*w;++x)
+            count+=data[4*((2*h-1)*2*w+x)+3]==1.f;
+        return count;
+    };
+    assert(baseWidth(a)>baseWidth(b));
+    auto burner=[](int x,int y) {
+        if (x==28) return M::Wall;
+        return x>=15 && x<21 && y==41 ? M::Fire : M::Air;
+    };
+    a.reset(w,h,burner);
+    bool lifted=false;
+    for (int tick=0;tick<180;++tick) {
+        a.seek(tick);
+        for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
+            const float heat=a.heatAt(x,y);
+            assert(heat>=0 && heat<=1.801f);
+            if (x>=28) assert(heat==0 && a.smokeAt(x,y)==0);
+            if (y<33 && heat>.1f && a.smokeAt(x,y)>.01f) lifted=true;
+        }
+    }
+    assert(lifted);
+    for (int tick:{120,55,178,0,250}) {
+        a.seek(tick);
+        b.reset(w,h,burner);
+        b.seek(tick);
+        assert(image(a,2)==image(b,2));
+    }
+    for (auto m:{M::Air,M::Sand,M::Smoke,M::Wall,M::Fire}) {
         a.reset(1,1,[=](int,int){return m;});
         a.seek(90);
         assert(image(a,4)==image(a,4));
