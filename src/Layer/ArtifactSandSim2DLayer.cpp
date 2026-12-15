@@ -47,12 +47,76 @@ namespace {
             return FloatRGBA(r, g, b, 1.0f);
         }
         case SandMaterial::Smoke: {
-            float alpha = (maxLife > 0) ? static_cast<float>(life) / maxLife * 0.7f : 0.5f;
+            float alpha = (maxLife > 0) ? std::min(1.0f, static_cast<float>(life) / maxLife) * 0.7f : 0.5f;
             return FloatRGBA(0.15f, 0.15f, 0.15f, alpha);
         }
         case SandMaterial::Acid: return FloatRGBA(0.0f, 1.0f, 0.2f, 1.0f);
         }
         return FloatRGBA(0, 0, 0, 1);
+    }
+
+    // Track optical depth per column. Submerged grains retain the water path.
+    // Integer coordinates keep grain detail stable on paused frames.
+    void shadeGrid(const SandSim2D& sim, float* bgra, std::vector<int>& depth,
+                   bool fromGpu) {
+        const int w = sim.width();
+        const int h = sim.height();
+        const auto& cells = sim.grid();
+        depth.assign(w, 0);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const int i = y * w + x;
+                const auto mat = cells[i];
+                const int above = depth[x];
+                if (mat == SandMaterial::Water) depth[x] = above + 1;
+                else if (mat != SandMaterial::Sand) depth[x] = 0;
+                const auto neighbor = [&](int dx, int dy) {
+                    return sim.getCell(x + dx, y + dy);
+                };
+                const auto color = [&]() -> FloatRGBA {
+                    if (mat == SandMaterial::Water) {
+                        const float d = static_cast<float>(above);
+                        const float transmission = 1.0f / (1.0f + d * 0.046f);
+                        const bool sky = y == 0 || neighbor(0, -1) == SandMaterial::Empty;
+                        const bool side = neighbor(-1, 0) == SandMaterial::Empty ||
+                                          neighbor(1, 0) == SandMaterial::Empty;
+                        const bool bed = neighbor(0, 1) == SandMaterial::Sand ||
+                                         neighbor(0, 1) == SandMaterial::Stone;
+                        const float rim = sky ? 0.54f : (side ? 0.16f : 0.0f);
+                        const float light = transmission * (bed ? 0.69f : 1.0f);
+                        return FloatRGBA(0.02f + 0.085f * light + rim,
+                                         0.16f + 0.55f * light + rim * 0.50f,
+                                         0.34f + 0.53f * light + rim * 0.24f,
+                                         sky ? 0.91f : 0.48f + 0.39f * (1.0f - transmission));
+                    }
+                    if (mat == SandMaterial::Sand) {
+                        unsigned hash = static_cast<unsigned>(x) * 0x9e3779b9u ^
+                                        static_cast<unsigned>(y) * 0x85ebca6bu;
+                        hash ^= hash >> 16;
+                        hash *= 0x7feb352du;
+                        hash ^= hash >> 15;
+                        const float grain = static_cast<float>(hash & 255u) / 255.0f;
+                        const bool wet = neighbor(0, -1) == SandMaterial::Water || neighbor(-1, 0) == SandMaterial::Water ||
+                                         neighbor(1, 0) == SandMaterial::Water ||
+                                         neighbor(0, 1) == SandMaterial::Water;
+                        const bool lit = neighbor(0, -1) == SandMaterial::Empty ||
+                                         neighbor(-1, 0) == SandMaterial::Empty;
+                        const float sparkle = (hash & 0x3f00u) == 0u ? 0.15f : 0.0f;
+                        const float value = (0.74f + grain * 0.29f + (lit ? 0.14f : 0.0f)) *
+                                            (wet ? 0.72f : 1.0f);
+                        return FloatRGBA(std::min(1.0f, 0.91f * value + sparkle),
+                                         0.70f * value + sparkle,
+                                         0.39f * value + sparkle + (wet ? 0.07f : 0.0f), 1.0f);
+                    }
+                    // GPU grid carries material IDs only, without remaining lifetime.
+                    return materialColor(mat, fromGpu ? 60 : sim.lifetime()[i], 80);
+                }();
+                bgra[4*i] = color.b();
+                bgra[4*i+1] = color.g();
+                bgra[4*i+2] = color.r();
+                bgra[4*i+3] = color.a();
+            }
+        }
     }
 
     constexpr int DEFAULT_SIM_SIZE = 160;
@@ -89,6 +153,10 @@ public:
             gpuCompute_->uploadFromCPU(context_.RawPtr(), gridData, sim_.width(), sim_.height());
         }
         releaseSharedRenderDevice();
+        if (!ok) {
+            gpuCompute_.reset();
+            gpuContext_.reset();
+        }
         return ok;
     }
 
@@ -107,6 +175,7 @@ public:
     }
 
     SandSim2D sim_;
+    std::vector<int> waterDepth_;
     SandMaterial toolMat_ = SandMaterial::Sand;
     int toolRadius_ = DEFAULT_TOOL_RADIUS;
     int simRes_ = DEFAULT_SIM_SIZE;
@@ -174,15 +243,6 @@ void ArtifactSandSim2DLayer::draw(ArtifactIRenderer* renderer)
                     impl_->sim_.setCell(i % w, i / w, static_cast<SandMaterial>(gpuGrid[i]));
                 }
 
-                // Render GPU grid to image buffer
-                float* bgra = impl_->renderBuffer_.rgba32fData();
-                for (int i = 0; i < w * h; ++i) {
-                    FloatRGBA c = materialColor(static_cast<SandMaterial>(gpuGrid[i]), 0, 80);
-                    bgra[i * 4 + 0] = c.b();
-                    bgra[i * 4 + 1] = c.g();
-                    bgra[i * 4 + 2] = c.r();
-                    bgra[i * 4 + 3] = c.a();
-                }
                 gpuSimulated = true;
             }
         }
@@ -192,19 +252,11 @@ void ArtifactSandSim2DLayer::draw(ArtifactIRenderer* renderer)
         // CPU fallback: update simulation (1 substep)
         impl_->sim_.update(1);
 
-        // Render CPU grid to image buffer
-        float* bgra = impl_->renderBuffer_.rgba32fData();
-        const auto& grid = impl_->sim_.grid();
-        const auto& lifetime = impl_->sim_.lifetime();
-
-        for (int i = 0; i < w * h; ++i) {
-            FloatRGBA c = materialColor(grid[i], lifetime[i], 80);
-            bgra[i * 4 + 0] = c.b();
-            bgra[i * 4 + 1] = c.g();
-            bgra[i * 4 + 2] = c.r();
-            bgra[i * 4 + 3] = c.a();
-        }
+        // Resync before returning to GPU after a transient readback failure.
+        impl_->paintPending_ = true;
     }
+    shadeGrid(impl_->sim_, impl_->renderBuffer_.rgba32fData(),
+              impl_->waterDepth_, gpuSimulated);
 
     // Draw the rendered buffer through the renderer
     Size_2D srcSize = sourceSize();
