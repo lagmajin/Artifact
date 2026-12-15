@@ -89,6 +89,21 @@ int main() {
     for(std::size_t i=3;i<initial.size();i+=4)
         edge|=initial[i]>0.f && initial[i]<1.f;
     assert(edge);
+    // A rounded edge extends beyond the seed rectangle, but never
+    // paints over the solid cell immediately beside it.
+    bool spill=false;
+    for(int y=16;y<46*8;++y)
+        spill|=initial[4*(800*y+38*8-1)+3]>0;
+    assert(spill);
+    Sim corner;
+    corner.reset(3,3,[](int x,int y){
+        return x==1 && y==1 ? M::Sand : (x==0 || y==0 ? M::Wall : M::Air);
+    });
+    for(int scale:{4,5,8,15}){
+        const auto pixels=image(corner,scale);
+        for(int y=0;y<3*scale;++y) for(int x=0;x<scale;++x)
+            assert(pixels[4*(3*scale*y+x)+3]==.5f);
+    }
     demo.seek(209);
     assert(demo.grainCount()==4224);
     const auto rendered=image(demo,8);

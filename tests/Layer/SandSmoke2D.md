@@ -57,3 +57,5 @@ Compile SmokePressureTest.cpp with C++20 and -O3 to compare 30 solves per field 
 At scale 4 and above, each occupied site samples up to four jittered grain centres. Exposed edges use fractional coverage over the gas layer. At small scales the solver keeps opaque grain sites. Jitter follows the grain seed. Packed sites remain opaque.
 
 Dry grains supported by sand can roll one extra site when the path is clear. Higher friction reduces runout and raises the local slide threshold. With breakable wood present, the previous slide rule is retained to preserve fracture timing. Re-render cached dry-sand clips after upgrading.
+
+At scale 4 or higher a single Jacobi pass offsets visible centres in continuous coordinates using adjacent grain contacts. Neighbours above and to the left cast stronger contact shadows. Edge coverage extends into nearby unoccupied sites. Static walls and debris take priority. These offsets affect only rendering. Physics and checkpoints remain on the grain grid. Render scratch storage includes three floats per grain site plus two integers per grain row.

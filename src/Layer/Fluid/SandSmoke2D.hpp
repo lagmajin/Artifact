@@ -16,6 +16,49 @@ public:
 private:
     struct Gas { float u{},v{},smoke{},dust{},heat{}; };
     struct Grain { unsigned char tone{},fall{}; };
+    struct Centre { float x,y,light; };
+    std::vector<Centre> centres_;
+    struct Span { int first,last; };
+    std::vector<Span> spans_;
+
+    // One Jacobi contact pass in grain units. Reconstruct from the current
+    // state only, so arbitrary timeline seeks need no render history.
+    void prepareCentres() {
+        const auto& grains=state_.grains;
+        centres_.resize(grains.size());
+        spans_.assign(2*h_,{gw_,0});
+        auto jitter=[](unsigned tone) {
+            const unsigned h=hash(tone);
+            return Centre{.0016f*(int(h&255)-127),.0016f*(int((h>>8)&255)-127),1.f};
+        };
+        for(int y=0;y<2*h_;++y) for(int x=0;x<gw_;++x) {
+            const int i=y*gw_+x;
+            if (!grains[i].tone) continue;
+            const auto c=jitter(grains[i].tone);
+            float ax=0,ay=0,shade=0;
+            for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx) {
+                if (!(dx||dy)) continue;
+                const int xx=x+dx, yy=y+dy;
+                if (xx<0 || xx>=gw_ || yy<0 || yy>=2*h_) continue;
+                const auto t=grains[yy*gw_+xx].tone;
+                if (!t) continue;
+                const auto q=jitter(t);
+                const float u=dx+q.x-c.x,v=dy+q.y-c.y;
+                const float r2=u*u+v*v;
+                if (r2>=2.25f) continue;
+                const float r=std::sqrt(r2);
+                const float push=.37f*std::max(0.f,.98f-r)/r;
+                ax-=u*push; ay-=v*push;
+                shade+=(1.5f-r)*(.055f-.023f*u-.032f*v);
+            }
+            centres_[i]={std::clamp(c.x+ax,-.24f,.24f),std::clamp(c.y+ay,-.24f,.24f),
+                         std::clamp(1.07f-shade,.70f,1.07f)};
+            for(int j=std::max(0,y-1);j<=std::min(2*h_-1,y+1);++j) {
+                spans_[j].first=std::min(spans_[j].first,x-1);
+                spans_[j].last=std::max(spans_[j].last,x+1);
+            }
+        }
+    }
     struct State {
         BreakableGrid::Frame rubble;
         long long tick{};
@@ -464,6 +507,8 @@ public:
                 }
             }
         }
+        const bool detailed=hasSand_ && scale>=4;
+        if (detailed) prepareCentres();
         const int width=w_*scale;
         const float inv=1.f/scale;
         for(int y=0;y<h_*scale;++y) for(int x=0;x<width;++x) {
@@ -486,41 +531,43 @@ public:
             float sandRGB[3]{}, coverage=0.f;
             if (hasSand_) {
                 const int sx=2*x/scale,sy=2*y/scale;
-                const auto grain=state_.grains[sy*gw_+sx];
-                if (grain.tone) {
-                    const bool top=openSite(sx,sy-1), side=openSite(sx-1,sy);
-                    const bool shadow=!openSite(sx-1,sy-1);
-                    const float u=scale<=2?0.f:(2*x+1-sx*scale)*inv-.5f;
-                    const float v=scale<=2?0.f:(2*y+1-sy*scale)*inv-.5f;
-                    // Jittered mineral centres follow the grain, not the frame.
-                    // Select a nearby facet without opening holes in packed sand.
-                    float best=10.f, nx=0,ny=0;
+                const int site=sy*gw_+sx;
+                const auto grain=state_.grains[site];
+                if (grain.tone || (detailed && sx>=spans_[sy].first && sx<=spans_[sy].last)) {
+                    const float u=(2*x+1-sx*scale)*inv-.5f;
+                    const float v=(2*y+1-sy*scale)*inv-.5f;
+                    float best=0.f, nx=0.f,ny=0.f,contact=1.f;
                     unsigned tone=grain.tone;
-                    auto facet=[&](int dx,int dy,unsigned seed) {
-                        if (!seed) return;
-                        const unsigned h=hash(seed);
-                        const float a=u-dx-.0015f*(int(h&255)-127);
-                        const float b=v-dy-.0015f*(int((h>>8)&255)-127);
-                        const float r=a*a+b*b;
-                        if (r<best) { best=r; nx=a; ny=b; tone=seed; }
-                    };
+                    int gx=sx,gy=sy;
                     coverage=1.f;
-                    if (scale>=4) {
-                        facet(0,0,grain.tone);
+                    if (detailed) {
+                        best=10.f;
                         const int dx=u<0?-1:1,dy=v<0?-1:1;
-                        auto neighbor=[&](int i,int j) {
-                            if (i>=0 && i<gw_ && j>=0 && j<2*h_)
-                                facet(i-sx,j-sy,state_.grains[j*gw_+i].tone);
+                        auto sampleGrain=[&](int i,int j) {
+                            if (i<0 || i>=gw_ || j<0 || j>=2*h_) return;
+                            const int k=j*gw_+i;
+                            if (!state_.grains[k].tone) return;
+                            const auto c=centres_[k];
+                            const float a=u-(i-sx)-c.x,b=v-(j-sy)-c.y;
+                            const float d=a*a+b*b;
+                            if (d<best) {
+                                best=d; nx=a; ny=b; contact=c.light;
+                                tone=state_.grains[k].tone; gx=i; gy=j;
+                            }
                         };
-                        neighbor(sx+dx,sy);
-                        neighbor(sx,sy+dy);
-                        const bool freeX=openSite(sx+dx,sy),freeY=openSite(sx,sy+dy);
-                        if (!freeX && !freeY) neighbor(sx+dx,sy+dy);
-                        if (freeX || freeY)
-                            coverage=std::clamp(.5f+(.32f-best)*.5f*scale,0.f,1.f);
-                    } else best=0;
+                        sampleGrain(sx,sy);
+                        sampleGrain(sx+dx,sy);
+                        sampleGrain(sx,sy+dy);
+                        if (sx+dx>=0 && sx+dx<gw_ && sy+dy>=0 && sy+dy<2*h_ &&
+                            !wallAt(cell((sx+dx)/2,sy/2)) && !wallAt(cell(sx/2,(sy+dy)/2)))
+                            sampleGrain(sx+dx,sy+dy);
+                        if (!grain.tone || openSite(sx+dx,sy) || openSite(sx,sy+dy))
+                            coverage=std::clamp(.5f+(.315f-best)*.45f*scale,0.f,1.f);
+                    }
+                    const bool top=openSite(gx,gy-1),side=openSite(gx-1,gy);
+                    const bool shadow=!openSite(gx-1,gy-1);
                     const float relief=std::clamp(1.05f-.25f*nx-.39f*ny-.65f*best,.50f,1.25f);
-                    const float exposure=.69f+.31f*light_[cell(cx,cy)];
+                    const float exposure=contact*(.69f+.31f*light_[cell(gx/2,gy/2)]);
                     const float value=(.64f+.32f*(tone/255.f)+.16f*top+.08f*side-.08f*shadow)
                                       *relief*exposure*(1.f-.31f*moisture_);
                     const float sparkle=tone>=246 && nx<=0 && ny<=0?.23f*exposure:0.f;
