@@ -1,4 +1,6 @@
 #pragma once
+#include "BreakableGrid.hpp"
+#include "SmokePressure.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -10,25 +12,64 @@ namespace Artifact::Atmosphere {
 // cell owns four grain sites. Particles carry their color seed as they move.
 class SandSmoke2D {
 public:
-    enum class Seed : unsigned char { Air, Sand, Smoke, Wall, Fire };
+    enum class Seed : unsigned char { Air, Sand, Smoke, Wall, Fire, Wood };
 private:
     struct Gas { float u{},v{},smoke{},dust{},heat{}; };
     struct Grain { unsigned char tone{},fall{}; };
     struct State {
+        BreakableGrid::Frame rubble;
         long long tick{};
         std::vector<Gas> gas;
         std::vector<Grain> grains;
         bool airborne{},settled{};
+        std::vector<unsigned char> awake;
     };
     int w_{},h_{},stride_{},gw_{};
     State state_;
+    BreakableGrid fracture_;
+    int strength_{};
+    int friction_=48, bounce_=28;
+    bool wallAt(int i) const {
+        return seed_[i]==Seed::Wall || state_.rubble.at(i)!=0;
+    }
+    void advanceRubble() {
+        auto blocked=[&](int i) {
+            if (seed_[i]==Seed::Wall) return true; // includes the halo
+            const int j=2*(i/stride_-1)*gw_+2*(i%stride_-1);
+            const auto& g=state_.grains;
+            return g[j].tone || g[j+1].tone || g[j+gw_].tone || g[j+gw_+1].tone;
+        };
+        auto dust=[&](int i,int power) {
+            const int x=i%stride_-1, y=i/stride_-1;
+            for(int dx:{-1,0,1}) {
+                for(int dy=1;dy<=6 && dy<=y;++dy) {
+                    const int j=cell(x+dx,y-dy);
+                    if (seed_[j]==Seed::Wall) break;
+                    if (state_.rubble.at(j) || !openSite(2*(x+dx),2*(y-dy))) continue;
+                    auto& a=state_.gas[j];
+                    a.dust=std::min(1.4f,a.dust+.016f*power);
+                    a.u+=.12f*dx;
+                    a.v-=.008f*power;
+                    state_.airborne=true;
+                    break;
+                }
+            }
+        };
+        if (fracture_.step(state_.rubble,strength_,blocked,dust)) {
+            state_.settled=false;
+            std::fill(state_.awake.begin(),state_.awake.end(),1);
+        }
+    }
     std::vector<State> history_;
     std::size_t limit_{};
     std::vector<Seed> seed_;
     std::vector<Gas> tmp_;
-    std::vector<float> curl_, light_;
+    std::vector<float> curl_, light_, fillLight_;
     std::vector<unsigned char> solid_;
     std::vector<float> pressure_, factor_, divergence_;
+    SmokePressure projection_;
+    int sandFriction_{};
+    std::vector<float> scatter_;
     float moisture_{};
     bool fire_{};
     std::vector<float> glow_, horizontal_;
@@ -36,10 +77,10 @@ private:
         const float impact=std::min(1.f,fall/32.f)*(1.f-moisture_)*(1.f-moisture_);
         if (impact==0.f) return;
         for (int sign:{-1,1}) {
-            if (seed_[cell(sx/2+sign,sy/2)]==Seed::Wall) continue;
+            if (wallAt(cell(sx/2+sign,sy/2))) continue;
             const int x=std::clamp(sx/2+sign*2,0,w_-1);
             for (int y=sy/2;y>=std::max(0,sy/2-5);--y) {
-                if (seed_[cell(x,y)]==Seed::Wall) break;
+                if (wallAt(cell(x,y))) break;
                 if (!openSite(2*x,2*y)) continue;
                 auto& air=state_.gas[cell(x,y)];
                 air.dust=std::min(1.4f,air.dust+.27f*impact);
@@ -59,7 +100,7 @@ private:
     int cell(int x,int y) const { return (y+1)*stride_+x+1; }
     bool openSite(int x,int y) const {
         return x>=0 && x<gw_ && y>=0 && y<2*h_ &&
-               seed_[cell(x/2,y/2)]!=Seed::Wall && !state_.grains[y*gw_+x].tone;
+               !wallAt(cell(x/2,y/2)) && !state_.grains[y*gw_+x].tone;
     }
     void sand(unsigned tick) {
         // A bottom-up pass lets a vacancy propagate through a falling column.
@@ -67,6 +108,9 @@ private:
         auto& grains=state_.grains;
         bool mobile=false;
         for (int y=2*h_-1;y>=0;--y) {
+            if (!state_.awake[y]) continue;
+            state_.awake[y]=0;
+            bool changed=false;
             const bool reverse=hash(unsigned(y)+tick*3559u)&1u;
             for (int col=0;col<gw_;++col) {
                 const int x=reverse?gw_-1-col:col;
@@ -74,14 +118,20 @@ private:
                 if (!g.tone) continue;
                 int nx=x;
                 if (!openSite(x,y+1)) {
-                    if (g.fall>=7) puff(x,y,g.fall);
+                    if (g.fall>=7) {
+                        if (strength_) fracture_.impact(state_.rubble,cell(x/2,(y+1)/2),g.fall,strength_);
+                        puff(x,y,g.fall);
+                    }
                     g.fall=0;
                     // Capillary cohesion is approximated by a local yield
                     // threshold. A damp ledge needs more clearance to fail.
-                    const int clearance=1+int(moisture_*(2.f+g.tone/128.f));
+                    // Discrete repose threshold. Grain identity dithers between
+                    // adjacent slope steps without adding frame noise.
+                    const int dry=1+(2*sandFriction_+int(hash(g.tone)%100))/100;
+                    const int clearance=std::max(dry,1+int(moisture_*(2.f+g.tone/128.f)));
                     const auto slide=[&](int dx) {
                         if (!openSite(x+dx,y+1) ||
-                            seed_[cell((x+dx)/2,y/2)]==Seed::Wall) return false;
+                            wallAt(cell((x+dx)/2,y/2))) return false;
                         for (int k=2;k<=clearance;++k)
                             if (!openSite(x+dx,y+k)) return false;
                         return true;
@@ -90,6 +140,7 @@ private:
                     if (slide(dir)) nx+=dir;
                     else if (slide(-dir)) nx-=dir;
                     else continue;
+                    state_.awake[y]=1;
                     mobile=true;
                     if ((hash(unsigned(x+gw_*y)^tick*21401u)&255u)<64u+unsigned(136*moisture_))
                         continue;
@@ -101,9 +152,14 @@ private:
                     }
                 }
                 mobile=true;
+                changed=true;
                 grains[(y+1)*gw_+nx]=g;
                 g={};
             }
+            // A vacated row can release even damp grains four rows up.
+            // Wake them before the bottom-up sweep reaches them.
+            if (changed)
+                std::fill(state_.awake.begin()+std::max(0,y-4),state_.awake.begin()+y+2,1);
         }
         // Static grains do not respond to gas. Editing the seed resets this flag.
         state_.settled=!mobile;
@@ -133,7 +189,7 @@ private:
             for (int y=0;y<h_;++y) for (int x=0;x<w_;++x) {
                 const int i=cell(x,y), j=2*y*gw_+2*x;
                 const auto& p=state_.grains;
-                solid_[i]=seed_[i]==Seed::Wall ||
+                solid_[i]=wallAt(i) ||
                     (p[j].tone && p[j+1].tone && p[j+gw_].tone && p[j+gw_+1].tone);
                 if (solid_[i]) gas[i]={};
             }
@@ -211,14 +267,17 @@ private:
             auto& p=gas[i];
             const float gx=std::abs(curl_[i+1])-std::abs(curl_[i-1]);
             const float gy=std::abs(curl_[i+s])-std::abs(curl_[i-s]);
-            const float k=.32f*curl_[i]/std::sqrt(gx*gx+gy*gy+.00001f);
+            // Confine visible wisps more strongly than dense cores.
+            const float edge=std::min(1.f, std::abs(gas[i+1].smoke-gas[i-1].smoke)
+                                      +std::abs(gas[i+s].smoke-gas[i-s].smoke));
+            const float k=(.32f+.19f*edge)*curl_[i]/std::sqrt(gx*gx+gy*gy+.00001f);
             p.u=solid_[i+1]?0.f:std::clamp(p.u+gy*k,-.94f,.94f);
             p.v=solid_[i+s]?0.f:std::clamp(p.v-gx*k,-.94f,.94f);
         }
         // Compute the divergence and the reciprocal diagonal once. Each
         // relaxation touches scalar pressure only, preserving the original
         // face-update order in exact arithmetic. Solid cells have zero pressure.
-        pressure_.assign(gas.size(),0.f);
+
         factor_.resize(gas.size());
         divergence_.resize(gas.size());
         for (int y=0;y<h_;++y) for (int x=0;x<w_;++x) {
@@ -227,18 +286,8 @@ private:
             factor_[i]=solid_[i] || degree==0 ? 0.f : 1.58f/degree;
             divergence_[i]=gas[i].u-gas[i-1].u+gas[i].v-gas[i-s].v;
         }
-        for (int pass=0;pass<16;++pass) {
-            float peak=0.f;
-            for (int y=0;y<h_;++y) for (int x=0;x<w_;++x) {
-                const int i=cell(x,y);
-                float* p=pressure_.data()+i;
-                const float next=(divergence_[i]+p[-1]+p[1]+p[-s]+p[s])*factor_[i]-.58f*(*p);
-                peak=std::max(peak,std::abs(next-(*p)));
-                *p=next;
-            }
-            // 1.58 / 4 is the smallest nonzero relaxation factor.
-            if (peak<.000395f) break;
-        }
+        projection_.solve(w_,h_,divergence_,factor_,pressure_,
+                          SmokePressure::eligible(w_,h_,solid_));
         for (int y=0;y<h_;++y) for (int x=0;x<w_;++x) {
             const int i=cell(x,y);
             if (solid_[i]) continue;
@@ -247,7 +296,13 @@ private:
         }
     }
 public:
-    template<class F> void reset(int width,int height,F material,int moisturePercent=0) {
+    template<class F> void reset(int width,int height,F material,int moisturePercent=0,int fractureStrength=0,
+                                 int friction=48,int bounce=28,int sandFriction=0) {
+        sandFriction_=std::clamp(sandFriction,0,100);
+        friction_=std::clamp(friction,0,100);
+        bounce_=std::clamp(bounce,0,100);
+        fracture_.setContact(friction_,bounce_);
+        strength_=std::clamp(fractureStrength,0,1000);
         moisture_=std::clamp(moisturePercent,0,100)*.01f;
         w_=std::max(1,width);h_=std::max(1,height);stride_=w_+2;gw_=2*w_;
         const auto n=std::size_t(stride_)*(h_+2);
@@ -261,18 +316,21 @@ public:
         for(int y=0;y<h_;++y) for(int x=0;x<w_;++x) {
             const int i=cell(x,y);
             seed_[i]=material(x,y);
-            solid_[i]=seed_[i]==Seed::Wall;
+            if (seed_[i]==Seed::Wood && !strength_) seed_[i]=Seed::Wall;
+            solid_[i]=seed_[i]==Seed::Wall || seed_[i]==Seed::Wood;
             fire_|=seed_[i]==Seed::Fire;
             hasSource_|=seed_[i]==Seed::Smoke || seed_[i]==Seed::Fire;
             hasSand_|=seed_[i]==Seed::Sand;
         }
         if (hasSand_) {
+            state_.awake.assign(2*h_,1);
             state_.grains.resize(std::size_t(gw_)*2*h_);
             for(int y=0;y<2*h_;++y) for(int x=0;x<gw_;++x)
                 if (seed_[cell(x/2,y/2)]==Seed::Sand)
                     state_.grains[y*gw_+x].tone=static_cast<unsigned char>(1+hash(y*gw_+x)%255);
         }
-        const auto bytes=n*sizeof(Gas)+state_.grains.size()*sizeof(Grain);
+        fracture_.reset(state_.rubble,stride_,int(n),[&](int i){return seed_[i]==Seed::Wood;});
+        const auto bytes=state_.awake.size()+n*sizeof(Gas)+state_.grains.size()*sizeof(Grain)+state_.rubble.bytes();
         limit_=std::clamp<std::size_t>((24u*1024u*1024u)/bytes,1,9);
         history_.clear();
         history_.push_back(state_);
@@ -284,7 +342,13 @@ public:
                              [](Grain g){return g.tone!=0;});
     }
     int moisturePercent() const { return int(moisture_*100.f+.5f); }
-    bool settled() const { return state_.settled; }
+    int friction() const { return friction_; }
+    int sandFriction() const { return sandFriction_; }
+    int bounce() const { return bounce_; }
+    int fractureStrength() const { return strength_; }
+    int pieceAt(int x,int y) const { return state_.rubble.at(cell(x,y)); }
+    std::size_t brokenCount() const { return state_.rubble.brokenCount(); }
+    bool settled() const { return state_.settled && !state_.rubble.active; }
     float heatAt(int x,int y) const { return state_.gas[cell(x,y)].heat; }
     float smokeAt(int x,int y) const { return state_.gas[cell(x,y)].smoke; }
     float dustAt(int x,int y) const { return state_.gas[cell(x,y)].dust; }
@@ -298,6 +362,11 @@ public:
         if (target<state_.tick || best->tick>state_.tick) state_=*best;
         while (state_.tick<target) {
             if (hasSand_ && !state_.settled) sand(unsigned(state_.tick));
+            if (hasSand_ && !state_.rubble.owner.empty()) {
+                if (!state_.settled && !state_.rubble.active && brokenCount())
+                    state_.rubble.active=true;
+                advanceRubble();
+            }
             if (hasSource_ || state_.airborne) {
                 updateGas();
                 if (!hasSource_ && state_.settled && state_.tick%16==0 &&
@@ -307,7 +376,7 @@ public:
                     std::fill(state_.gas.begin(),state_.gas.end(),Gas{});
                 }
             }
-            if (state_.settled && !hasSource_ && !state_.airborne) {
+            if (settled() && !hasSource_ && !state_.airborne) {
                 state_.tick=target;
                 break;
             }
@@ -330,7 +399,35 @@ public:
             const int i=cell(x,y);
             const float optical=.075f*gas[i].smoke+.14f*gas[i].dust;
             const float incident=.64f*light_[i-s]+.36f*light_[i-s-1];
-            light_[i]=seed_[i]==Seed::Wall?.38f:incident/(1.f+optical);
+            light_[i]=wallAt(i)?.38f:incident/(1.f+optical);
+        }
+        // Fill light from upper right. A single rolling row suffices
+        // because each sample only reads its own and the next column.
+        if (hasSource_ || state_.airborne) {
+            fillLight_.assign(s,1.f);
+            for(int y=0;y<h_;++y) for(int x=0;x<w_;++x) {
+                const int i=cell(x,y);
+                float& fill=fillLight_[x+1];
+                fill=wallAt(i)?.26f:(.46f*fill+.54f*fillLight_[x+2])/
+                    (1.f+.18f*gas[i].smoke+.25f*gas[i].dust);
+                light_[i]=.74f*light_[i]+.26f*fill;
+            }
+        }
+        // Two local scattering events. Blocked and empty cells carry
+        // no scattered energy. Alpha and the simulated density stay intact.
+        if (hasSource_ || state_.airborne) {
+            scatter_.assign(gas.size(),0.f);
+            for(int y=0;y<h_;++y) for(int x=0;x<w_;++x) {
+                const int i=cell(x,y);
+                if (!wallAt(i)) scatter_[i]=light_[i]*std::min(1.f,gas[i].smoke+.7f*gas[i].dust);
+            }
+            for(int y=0;y<h_;++y) for(int x=0;x<w_;++x) {
+                const int i=cell(x,y);
+                if (wallAt(i)) continue;
+                const float incoming=.25f*(scatter_[i-1]+scatter_[i+1]+scatter_[i-s]+scatter_[i+s]);
+                const float albedo=std::min(1.f,gas[i].smoke+.7f*gas[i].dust);
+                light_[i]+=.72f*(1.f-light_[i])*albedo*incoming;
+            }
         }
         // Two separable bidirectional exponential filters spread emitted
         // light in linear time. Reset each ray when it meets an obstacle.
@@ -343,7 +440,7 @@ public:
                     for (int j=0;j<w_;++j) {
                         const int i=cell(dir>0?j:w_-1-j,y);
                         const float e=std::max(0.f,gas[i].heat-.32f);
-                        ray=seed_[i]==Seed::Wall?0.f:.90f*ray+.10f*e;
+                        ray=wallAt(i)?0.f:.90f*ray+.10f*e;
                         horizontal_[i]+=.5f*ray;
                     }
                 }
@@ -353,7 +450,7 @@ public:
                     float ray=0;
                     for (int j=0;j<h_;++j) {
                         const int i=cell(x,dir>0?j:h_-1-j);
-                        ray=seed_[i]==Seed::Wall?0.f:.92f*ray+.08f*horizontal_[i];
+                        ray=wallAt(i)?0.f:.92f*ray+.08f*horizontal_[i];
                         glow_[i]+=.5f*ray;
                     }
                 }
@@ -365,6 +462,19 @@ public:
             const int cx=x/scale,cy=y/scale;
             float* out=dst+4*(y*width+x);
             if (seed_[cell(cx,cy)]==Seed::Wall) { wall(cx,cy,out); continue; }
+            const int id=pieceAt(cx,cy);
+            if (id) {
+                const bool loose=state_.rubble.cracked(id);
+                const bool rim=pieceAt(cx,cy-1)!=id && y%scale==0;
+                const int slice=(x%scale)+(y%scale)/2;
+                const bool seam=pieceAt(cx-1,cy)!=id && slice==1;
+                const float tone=loose?.64f+.003f*(hash(id)&127u):1.f;
+                const float bevel=loose && seam?.43f:(rim && loose?1.32f:1.f);
+                const float grain=.90f+.10f*float(hash(unsigned(y)%unsigned(scale))&255u)/255.f;
+                const float k=tone*grain*bevel;
+                out[0]=.17f*k; out[1]=.40f*k; out[2]=.69f*k; out[3]=1.f;
+                continue;
+            }
             if (hasSand_) {
                 const int sx=2*x/scale,sy=2*y/scale;
                 const auto grain=state_.grains[sy*gw_+sx];
@@ -372,8 +482,14 @@ public:
                     const bool top=openSite(sx,sy-1);
                     const bool side=openSite(sx-1,sy);
                     const bool shadow=!openSite(sx-1,sy-1);
-                    const float value=(.63f+.29f*(grain.tone/255.f)+.17f*top+.09f*side-.09f*shadow)*(1.f-.31f*moisture_);
-                    const float spec=grain.tone>=249?.16f:0.f;
+                    // Grain-local bevel and mineral variation follow the grain.
+                    const float u=(2*x+1-sx*scale)*inv-.5f;
+                    const float v=(2*y+1-sy*scale)*inv-.5f;
+                    const float facet=scale<=2?1.f:1.f-.17f*u-.25f*v-.31f*(u*u+v*v);
+                    const float exposure=.69f+.31f*light_[cell(cx,cy)];
+                    const float value=(.65f+.31f*(grain.tone/255.f)+.19f*top+.10f*side-.09f*shadow)
+                                      *facet*exposure*(1.f-.31f*moisture_);
+                    const float spec=grain.tone>=245 && u<=0 && v<=0?.22f*exposure:0.f;
                     out[0]=.32f*value+spec;
                     out[1]=std::min(1.f,.72f*value+spec);
                     out[2]=std::min(1.f,.99f*value+spec);
@@ -398,7 +514,7 @@ public:
             if (density<.001f) { std::fill_n(out,4,0.f); continue; }
             const float amber=2.5f*dust/density;
             const float lit=mix(light_[i],light_[i+1],light_[i+s],light_[i+s+1]);
-            const float energy=.22f+.76f*lit;
+            const float energy=.16f+.83f*lit;
             out[0]=energy*(1.f-.54f*amber);
             out[1]=energy*(.92f-.17f*amber);
             out[2]=energy*(.80f+.20f*amber);
@@ -418,4 +534,3 @@ public:
     }
 };
 } // namespace Artifact::Atmosphere
-

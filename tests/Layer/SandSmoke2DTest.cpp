@@ -79,6 +79,18 @@ int main() {
         return count;
     };
     assert(baseWidth(a)>baseWidth(b));
+    Sim rough;
+    rough.reset(w,h,column,0,0,48,28,100);
+    rough.seek(600);
+    assert(rough.grainCount()==968 && rough.settled());
+    assert(baseWidth(rough)<baseWidth(a));
+    Sim plumeReplay;
+    plumeReplay.reset(64,96,[](int x,int y){ return x==32 && y==83?M::Smoke:M::Air; });
+    plumeReplay.seek(149);
+    const auto expected=image(plumeReplay,2);
+    plumeReplay.seek(17);
+    plumeReplay.seek(149);
+    assert(image(plumeReplay,2)==expected);
     auto burner=[](int x,int y) {
         if (x==28) return M::Wall;
         return x>=15 && x<21 && y==41 ? M::Fire : M::Air;
@@ -101,6 +113,41 @@ int main() {
         b.seek(tick);
         assert(image(a,2)==image(b,2));
     }
+    // Cascading fracture. The lower board breaks before the first sand
+    // grain could reach it (one half-cell of vertical motion per tick).
+    auto boards=[](int x,int y) {
+        if ((y>=32 && y<36 && x>=23 && x<105) ||
+            (y>=59 && y<62 && x>=12 && x<116)) return M::Wood;
+        if ((y>=32 && y<36) || (y>=59 && y<62)) return M::Wall;
+        return (x-64)*(x-64)+(y-14)*(y-14)<169 ? M::Sand : M::Air;
+    };
+    a.reset(128,96,boards,0,65);
+    b.reset(128,96,boards);
+    bool cascade=false;
+    for (int frame=0;frame<210;++frame) {
+        a.seek(frame);
+        int wood=0;
+        for(int y=0;y<96;++y) for(int x=0;x<128;++x) {
+            if (boards(x,y)==M::Wall) assert(!a.pieceAt(x,y));
+            if (a.pieceAt(x,y)) {
+                ++wood;
+                if (frame<66 && y>=62) cascade=true;
+            }
+        }
+        assert(wood==640 && a.grainCount()==2068);
+    }
+    assert(cascade && a.brokenCount()>0);
+    b.seek(209);
+    assert(b.brokenCount()==0 && b.grainCount()==2068);
+    const auto finalImage=image(a,2);
+    for(int frame:{80,0,43,209}) {
+        a.seek(frame);
+        b.reset(128,96,boards,0,65);
+        b.seek(frame);
+        assert(a.brokenCount()==b.brokenCount());
+        assert(image(a,2)==image(b,2));
+    }
+    assert(image(a,2)==finalImage);
     for (auto m:{M::Air,M::Sand,M::Smoke,M::Wall,M::Fire}) {
         a.reset(1,1,[=](int,int){return m;});
         a.seek(90);
