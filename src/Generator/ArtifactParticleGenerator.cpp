@@ -82,6 +82,13 @@ float remapParticleLife(const float t, const ParticleLifeCurve curve)
     case ParticleLifeCurve::Pulse:
         return x < 0.5f ? 2.0f * x * x
                         : 1.0f - 2.0f * (1.0f - x) * (1.0f - x);
+    case ParticleLifeCurve::Smoother:
+        return std::clamp(x * x * x * (x * (6.0f * x - 15.0f) + 10.0f), 0.0f, 1.0f);
+    case ParticleLifeCurve::Early: {
+        const float rest = 1.0f - x;
+        return 1.0f - rest * rest * rest;
+    }
+    case ParticleLifeCurve::Late: return x * x * x;
     case ParticleLifeCurve::Linear:
     default: return x;
     }
@@ -132,6 +139,16 @@ QColor evaluateTriStageColor(const QColor& startColor,
         std::clamp(lerpChannel(startColor.green(), midColor.green(), endColor.green()), 0, 255),
         std::clamp(lerpChannel(startColor.blue(), midColor.blue(), endColor.blue()), 0, 255),
         std::clamp(lerpChannel(startColor.alpha(), midColor.alpha(), endColor.alpha()), 0, 255));
+}
+
+void applyBirthKeys(Particle& p, const EmitterParams& params)
+{
+    if (params.sizeKeys.count()) p.scale = p.scaleStart * params.sizeKeys.sample(0.0f);
+    if (params.opacityKeys.count()) p.opacity = p.opacityStart * params.opacityKeys.sample(0.0f);
+    if (params.colorKeys.count()) {
+        p.color = evaluateTriStageColor(p.colorStart, p.colorMid, p.colorEnd,
+                                        params.colorMidPosition, params.colorKeys.sample(0.0f));
+    }
 }
 
 float particleStretchFactor(const QVector3D& velocity)
@@ -550,6 +567,23 @@ void KillZoneEffector::apply(Particle& particle, float deltaTime)
 
 class ParticleEmitter::Impl {
 public:
+    struct Trail {
+        int nextFree = -1;
+        int head = 0;
+        int count = 0;
+    };
+    ArtifactCore::ArtifactArray<Trail> trails;
+    ArtifactCore::ArtifactArray<QVector3D> points;
+    int length = 1;
+    int freeHead = -1;
+    int nextUnused = 0;
+    double curlTime = 0.0;
+
+    void resetTrails() {
+        freeHead = -1;
+        nextUnused = 0;
+    }
+
     mutable QRandomGenerator rng;
     float fixedStepAccumulator = 0.0f;
     bool seeded = false;
@@ -569,6 +603,32 @@ ParticleEmitter::ParticleEmitter(QObject* parent)
     impl_->rng.seed(params_.randomSeed);
     impl_->seeded = true;
     impl_->currentSeed = params_.randomSeed;
+}
+
+void ParticleEmitter::configureTrailHistory(int length, int slotCount)
+{
+    length = std::clamp(length, 1, 64);
+    slotCount = length == 1 ? 0 : std::clamp(slotCount, 0, std::min(10000, 160000 / length));
+    if (length == impl_->length && slotCount == static_cast<int>(impl_->trails.size())) return;
+    for (auto& p : particles_) p.trailSlot = -1;
+    impl_->length = length;
+    impl_->trails = ArtifactCore::ArtifactArray<Impl::Trail>();
+    impl_->points = ArtifactCore::ArtifactArray<QVector3D>();
+    impl_->trails.reserve(slotCount);
+    impl_->points.reserve(slotCount * length);
+    impl_->trails.resize(slotCount);
+    impl_->points.resize(slotCount * length);
+    impl_->resetTrails();
+}
+
+bool ParticleEmitter::trailPoint(int slot, int age, QVector3D& point) const noexcept
+{
+    if (slot < 0 || slot >= impl_->nextUnused) return false;
+    const auto& trail = impl_->trails[slot];
+    if (age < 0 || age >= trail.count) return false;
+    point = impl_->points[slot * impl_->length +
+        (trail.head + impl_->length - 1 - age) % impl_->length];
+    return true;
 }
 
 ParticleEmitter::~ParticleEmitter()
@@ -898,6 +958,15 @@ void ParticleEmitter::applyEmitterLocalSpaceDelta()
             ? oldInverse.map(particle.prevPosition - oldPosition)
             : (particle.prevPosition - oldPosition);
 
+        if (particle.trailSlot >= 0) {
+            const auto& trail = impl_->trails[particle.trailSlot];
+            for (int i = 0; i < trail.count; ++i) {
+                auto& point = impl_->points[particle.trailSlot * impl_->length + i];
+                const auto local = invertible ? oldInverse.map(point - oldPosition)
+                                              : point - oldPosition;
+                point = newPosition + newRotationMatrix.map(local);
+            }
+        }
         particle.position = newPosition + newRotationMatrix.map(localPosition);
         particle.prevPosition = newPosition + newRotationMatrix.map(localPrevPosition);
         particle.velocity = newRotationMatrix.mapVector(
@@ -1035,6 +1104,7 @@ void ParticleEmitter::emitParticles(int count)
     for (int i = 0; i < toEmit; i++) {
         Particle p;
         initializeParticle(p);
+        applyBirthKeys(p, params_);
         particles_.push_back(p);
         if (params_.auxEnabled && params_.auxTrigger == AuxTriggerMode::Birth) {
             const Particle source = particles_.back();
@@ -1082,6 +1152,7 @@ void ParticleEmitter::emitAuxParticlesFromParticle(const Particle& source, int c
         p.life = 1.0f;
         p.customData[2] = std::max(0.001f, params_.auxInterval);
         p.customData[3] = 1.0f;
+        applyBirthKeys(p, params_);
         particles_.push_back(p);
     }
 
@@ -1152,6 +1223,21 @@ void ParticleEmitter::updateParticle(Particle& p, float deltaTime)
         const float noiseZ = std::sin(p.position.z() * frequency * 0.5f + evolution * 0.7f);
         p.velocity += QVector3D(noiseX, noiseY, noiseZ) * params_.turbulenceAmplitude * deltaTime * inverseMass;
     }
+    if (params_.curlStrength > 0.0f && std::isfinite(params_.curlStrength) &&
+        std::isfinite(params_.curlSpeed) && finiteVector(p.position)) {
+        // Rotated gradient of a seeded three-wave scalar potential.
+        // Each term is perpendicular to its wave vector, so divergence is zero.
+        const double scale = std::max(1.0f, params_.curlScale);
+        const double x = p.position.x() / scale;
+        const double y = p.position.y() / scale;
+        const double t = impl_->curlTime * params_.curlSpeed;
+        const double phase = (params_.randomSeed * 2654435761u) * 1.4629180792671596e-9;
+        const float u = static_cast<float>(std::cos(x + y + t + phase));
+        const float v = static_cast<float>(std::cos(2*x - y - 0.71*t + 2*phase));
+        const float w = static_cast<float>(std::cos(x - 3*y + 0.43*t - phase));
+        p.velocity += QVector3D(u - 0.5f*v - 0.75f*w, -u - v - 0.25f*w, 0.0f)
+            * (0.4f * params_.curlStrength * deltaTime * inverseMass);
+    }
     p.velocity += p.acceleration * deltaTime;
 
     if (shapeTargetStrength_ > 0.0f && !shapeTargetPoints_.isEmpty()) {
@@ -1185,6 +1271,23 @@ void ParticleEmitter::updateParticle(Particle& p, float deltaTime)
     }
     
     p.prevPosition = p.position;
+    if (impl_->length > 1) {
+        if (p.trailSlot < 0) {
+            if (impl_->freeHead >= 0) {
+                p.trailSlot = impl_->freeHead;
+                impl_->freeHead = impl_->trails[p.trailSlot].nextFree;
+            } else if (impl_->nextUnused < static_cast<int>(impl_->trails.size())) {
+                p.trailSlot = impl_->nextUnused++;
+            }
+            if (p.trailSlot >= 0) impl_->trails[p.trailSlot] = Impl::Trail{};
+        }
+        if (p.trailSlot >= 0) {
+            auto& trail = impl_->trails[p.trailSlot];
+            impl_->points[p.trailSlot * impl_->length + trail.head] = p.position;
+            trail.head = (trail.head + 1) % impl_->length;
+            trail.count = std::min(trail.count + 1, impl_->length);
+        }
+    }
     p.position += p.velocity * deltaTime;
     p.acceleration = QVector3D(0, 0, 0);
     
@@ -1200,19 +1303,21 @@ void ParticleEmitter::updateParticle(Particle& p, float deltaTime)
     const float normalizedLife = 1.0f - p.life;
     const float sharedLife = remapParticleLife(normalizedLife, params_.lifeCurve);
     const auto channelLife = [&](int overrideMode) {
-        return overrideMode >= 1 && overrideMode <= 5
+        return overrideMode >= 1 && overrideMode <= 8
             ? remapParticleLife(normalizedLife,
                 static_cast<ParticleLifeCurve>(overrideMode - 1))
             : sharedLife;
     };
     
     // Scale interpolation
-    p.scale = evaluateTriStageLinear(
-        p.scaleStart,
-        p.customData[0],
-        p.scaleEnd,
-        params_.scaleMidPosition,
-        channelLife(params_.scaleLifeCurve));
+    p.scale = params_.sizeKeys.count()
+        ? p.scaleStart * params_.sizeKeys.sample(normalizedLife)
+        : evaluateTriStageLinear(
+            p.scaleStart,
+            p.customData[0],
+            p.scaleEnd,
+            params_.scaleMidPosition,
+            channelLife(params_.scaleLifeCurve));
     
     // Color interpolation
     p.color = evaluateTriStageColor(
@@ -1220,15 +1325,18 @@ void ParticleEmitter::updateParticle(Particle& p, float deltaTime)
         p.colorMid,
         p.colorEnd,
         params_.colorMidPosition,
-        channelLife(params_.colorLifeCurve));
+        params_.colorKeys.count() ? params_.colorKeys.sample(normalizedLife)
+                                  : channelLife(params_.colorLifeCurve));
     
     // Opacity interpolation
-    p.opacity = evaluateTriStageLinear(
-        p.opacityStart,
-        p.customData[1],
-        p.opacityEnd,
-        params_.opacityMidPosition,
-        channelLife(params_.opacityLifeCurve));
+    p.opacity = params_.opacityKeys.count()
+        ? p.opacityStart * params_.opacityKeys.sample(normalizedLife)
+        : evaluateTriStageLinear(
+            p.opacityStart,
+            p.customData[1],
+            p.opacityEnd,
+            params_.opacityMidPosition,
+            channelLife(params_.opacityLifeCurve));
     p.scale = std::isfinite(p.scale)
         ? std::clamp(p.scale, 0.0f, 1000000.0f)
         : 0.0f;
@@ -1302,7 +1410,14 @@ void ParticleEmitter::removeDeadParticles()
 {
     particles_.erase(
         std::remove_if(particles_.begin(), particles_.end(),
-            [](const Particle& p) { return !p.alive; }),
+            [this](const Particle& p) {
+                if (!p.alive && p.trailSlot >= 0) {
+                    impl_->trails[p.trailSlot].count = 0;
+                    impl_->trails[p.trailSlot].nextFree = impl_->freeHead;
+                    impl_->freeHead = p.trailSlot;
+                }
+                return !p.alive;
+            }),
         particles_.end()
     );
 }
@@ -1480,6 +1595,7 @@ void ParticleEmitter::simulateStep(float deltaTime)
     // Phase 2: broad-phase collision (deterministic ordered grid)
     applySelfCollisionBroadPhase(deltaTime);
 
+    impl_->curlTime += deltaTime;
     // Phase 3: compact dead particles
     removeDeadParticles();
 }
@@ -1577,6 +1693,8 @@ void ParticleEmitter::update(float deltaTime)
 void ParticleEmitter::clear()
 {
     particles_.clear();
+    impl_->resetTrails();
+    impl_->curlTime = 0.0;
     nextParticleId_ = 0;
     time_ = 0.0f;
     emitAccumulator_ = 0.0f;
@@ -1645,11 +1763,27 @@ ParticleSystem::~ParticleSystem()
 {
 }
 
+void ParticleSystem::configureTrailHistory()
+{
+    // Shared budget of 160k positions. Handle = 1 + emitter * 10000 + slot.
+    // Limit emitter index so the handle is exactly representable in float.
+    const int length = renderSettings_.trailEnabled
+        ? std::clamp(renderSettings_.trailLength, 1, 64) : 1;
+    const int count = std::min(1024, emitterCount());
+    const int capacity = count > 0 && length > 1
+        ? std::min(10000, 160000 / length) / count : 0;
+    for (int i = 0; i < count; ++i) {
+        if (emitters_[i]) emitters_[i]->configureTrailHistory(length, capacity);
+    }
+}
+
 ParticleEmitter* ParticleSystem::createEmitter()
 {
     auto emitter = std::make_unique<ParticleEmitter>(this);
     ParticleEmitter* ptr = emitter.get();
     emitters_.push_back(std::move(emitter));
+    if (renderSettings_.trailEnabled && renderSettings_.trailLength > 1)
+        configureTrailHistory();
     Q_EMIT emitterAdded(ptr);
     return ptr;
 }
@@ -1665,6 +1799,7 @@ void ParticleSystem::removeEmitter(ParticleEmitter* emitter)
     if (found == emitters_.end()) return;
     auto removed = std::move(*found);
     emitters_.erase(found);
+    configureTrailHistory();
     Q_EMIT emitterRemoved(removed.get());
 }
 
@@ -1675,6 +1810,7 @@ void ParticleSystem::removeEmitter(int index)
         if (!removed) return;
         ParticleEmitter* ptr = removed.get();
         emitters_.erase(emitters_.begin() + index);
+        configureTrailHistory();
         Q_EMIT emitterRemoved(ptr);
     }
 }
@@ -1821,7 +1957,8 @@ ParticleRenderData ParticleSystem::captureRenderData() const
     data.particles.reserve(static_cast<std::size_t>(std::min(
         totalParticleCount(), kCaptureReserveLimit)));
     
-    for (const auto& emitter : emitters_) {
+    for (int index = 0; index < emitterCount(); ++index) {
+        const auto& emitter = emitters_[index];
         if (!emitter) continue;
         const bool texturedEmitter = !emitter->params().texturePath.isEmpty();
         for (const auto& p : emitter->particles()) {
@@ -1839,6 +1976,8 @@ ParticleRenderData ParticleSystem::captureRenderData() const
                         : fallback;
                 };
                 ParticleRenderData::Vertex v;
+                if (p.trailSlot >= 0 && index < 1024)
+                    v.trailHandle = 1 + index * 10000 + p.trailSlot;
                 v.px = p.position.x();
                 v.py = p.position.y();
                 v.pz = p.position.z();

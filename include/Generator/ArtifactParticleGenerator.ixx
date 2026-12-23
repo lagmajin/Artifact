@@ -65,6 +65,7 @@ struct Particle {
     // Index
     int id = 0;
     int emitterIndex = 0;
+    int trailSlot = -1;
     
     // Custom data
     float customData[4] = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -98,6 +99,7 @@ struct ParticleRenderData {
         // GPU path uses this per-particle flag to sample the layer atlas only
         // for textured emitters and keep procedural shapes for the others.
         float textureWeight = 0.0f;
+        int trailHandle = 0;
     };
     std::vector<Vertex> particles;
     int64_t frameNumber = 0;
@@ -156,12 +158,49 @@ enum class ParticleBlendMode {
     Multiply        // 乗算
 };
 
+// Normalized piecewise-linear keys. Empty channels retain the legacy curve.
+class ParticleLifeKeys {
+public:
+    struct Key { float time; float value; };
+    static constexpr int capacity = 16;
+
+    bool append(float time, float value) noexcept {
+        if (count_ >= capacity || !std::isfinite(time) || !std::isfinite(value) ||
+            time < 0.0f || time > 1.0f || value < 0.0f || value > 1.0f ||
+            (count_ > 0 && time <= keys_[count_ - 1].time)) return false;
+        keys_[count_++] = {time, value};
+        return true;
+    }
+    int count() const noexcept { return count_; }
+    Key key(int index) const noexcept { return keys_[index]; }
+    float sample(float time) const noexcept {
+        if (count_ == 0) return 0.0f;
+        if (!std::isfinite(time) || time <= keys_[0].time) return keys_[0].value;
+        for (int i = 1; i < count_; ++i) {
+            const Key& right = keys_[i];
+            if (time > right.time) continue;
+            if (time == right.time) return right.value;
+            const Key& left = keys_[i - 1];
+            const float t = (time - left.time) / (right.time - left.time);
+            return left.value + t * (right.value - left.value);
+        }
+        return keys_[count_ - 1].value;
+    }
+
+private:
+    Key keys_[capacity]{};
+    int count_ = 0;
+};
+
 enum class ParticleLifeCurve {
     Linear = 0,
     EaseIn = 1,
     EaseOut = 2,
     Smooth = 3,
-    Pulse = 4
+    Pulse = 4,
+    Smoother = 5,
+    Early = 6,
+    Late = 7
 };
 
 /**
@@ -218,12 +257,15 @@ public:
     QColor colorEnd = QColor(255, 255, 255, 0);
     float colorMidPosition = 0.5f;
     ParticleLifeCurve lifeCurve = ParticleLifeCurve::Linear;
-    // 0 inherits lifeCurve; 1..5 select ParticleLifeCurve values 0..4.
+    // 0 inherits lifeCurve; 1..8 select ParticleLifeCurve values 0..7.
     // Inheritance preserves the appearance of projects saved before these
     // independent controls existed.
     int scaleLifeCurve = 0;
     int colorLifeCurve = 0;
     int opacityLifeCurve = 0;
+    ParticleLifeKeys sizeKeys;
+    ParticleLifeKeys opacityKeys;
+    ParticleLifeKeys colorKeys;
     float colorVariation = 0.0f;
     
     // Opacity
@@ -244,6 +286,9 @@ public:
     float turbulenceFrequency = 0.0f;
     float turbulenceAmplitude = 0.0f;
     float turbulenceEvolution = 0.0f;
+    float curlStrength = 0.0f;
+    float curlScale = 128.0f;
+    float curlSpeed = 1.0f;
     
     // Advanced
     bool inheritVelocity = false;
@@ -452,6 +497,9 @@ private:
     std::vector<float> emissionCumulativeAreas_;
     float emissionTotalArea_ = 0.0f;
     
+    friend class ParticleSystem;
+    void configureTrailHistory(int length, int slotCount);
+
     int nextParticleId_ = 0;
     float emitAccumulator_ = 0.0f;
     float burstTimer_ = 0.0f;
@@ -465,6 +513,8 @@ public:
     // Parameters
     EmitterParams& params() { return params_; }
     const EmitterParams& params() const { return params_; }
+    // Samples are read synchronously before the next step.
+    bool trailPoint(int slot, int age, QVector3D& point) const noexcept;
     // Supply triangle vertices in emitter-local space (mesh or triangulated
     // shape path). This cold-path source update caches an area distribution.
     bool setEmissionTriangles(const QVector<QVector3D>& triangleVertices);
@@ -486,10 +536,10 @@ public:
         params_.auxTrigger = static_cast<AuxTriggerMode>(
             std::clamp(static_cast<int>(params_.auxTrigger), 0, 2));
         params_.lifeCurve = static_cast<ParticleLifeCurve>(
-            std::clamp(static_cast<int>(params_.lifeCurve), 0, 4));
-        params_.scaleLifeCurve = std::clamp(params_.scaleLifeCurve, 0, 5);
-        params_.colorLifeCurve = std::clamp(params_.colorLifeCurve, 0, 5);
-        params_.opacityLifeCurve = std::clamp(params_.opacityLifeCurve, 0, 5);
+            std::clamp(static_cast<int>(params_.lifeCurve), 0, 7));
+        params_.scaleLifeCurve = std::clamp(params_.scaleLifeCurve, 0, 8);
+        params_.colorLifeCurve = std::clamp(params_.colorLifeCurve, 0, 8);
+        params_.opacityLifeCurve = std::clamp(params_.opacityLifeCurve, 0, 8);
         const auto safeNonNegative = [](float value, float fallback = 0.0f) {
             return std::isfinite(value)
                 ? std::clamp(value, 0.0f, 1000000.0f)
@@ -562,6 +612,9 @@ public:
         params_.mass = safeRange(params_.mass, 1.0f, 0.0f, 1000000.0f);
         params_.drag = safeRange(params_.drag, 0.0f, 0.0f, 1000000.0f);
         params_.windStrength = safeRange(params_.windStrength, 0.0f, 0.0f, 1000000.0f);
+        params_.curlStrength = safeRange(params_.curlStrength, 0.0f, 0.0f, 1000000.0f);
+        params_.curlScale = safeRange(params_.curlScale, 128.0f, 1.0f, 1000000.0f);
+        params_.curlSpeed = safeRange(params_.curlSpeed, 1.0f, -100.0f, 100.0f);
         params_.turbulenceFrequency = safeRange(params_.turbulenceFrequency, 0.0f, 0.0f, 1000000.0f);
         params_.turbulenceAmplitude = safeRange(params_.turbulenceAmplitude, 0.0f, 0.0f, 1000000.0f);
         params_.turbulenceEvolution = safeRange(params_.turbulenceEvolution, 0.0f, -1000000.0f, 1000000.0f);
@@ -698,7 +751,7 @@ public:
     
     // Trail
     bool trailEnabled = false;
-    int trailLength = 10;
+    int trailLength = 1;
     float trailWidth = 1.0f;
     float trailFade = 0.5f;
 };
@@ -719,6 +772,8 @@ private:
     float timeScale_ = 1.0f;
     float time_ = 0.0f;
     
+    void configureTrailHistory();
+
 public:
     explicit ParticleSystem(QObject* parent = nullptr);
     ~ParticleSystem() override;
@@ -763,7 +818,8 @@ public:
         renderSettings_.colorIntensity = std::isfinite(renderSettings_.colorIntensity)
             ? std::clamp(renderSettings_.colorIntensity, 0.0f, 16.0f) : 1.0f;
         renderSettings_.minLength = safeNonNegative(renderSettings_.minLength);
-        renderSettings_.trailLength = std::clamp(renderSettings_.trailLength, 1, 1024);
+        renderSettings_.trailLength = std::clamp(renderSettings_.trailLength, 1, 64);
+        configureTrailHistory();
         renderSettings_.trailWidth = std::isfinite(renderSettings_.trailWidth)
             ? std::clamp(renderSettings_.trailWidth, 0.1f, 1000000.0f)
             : 1.0f;

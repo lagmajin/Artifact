@@ -1,7 +1,10 @@
 module;
+#include <QPointF>
+#include <QVector3D>
 #include <QObject>
 #include <QImage>
 #include <QString>
+#include <QStringView>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QPainter>
@@ -89,6 +92,46 @@ static_assert(offsetof(ArtifactCore::ParticleVertex, size) == 48);
 static_assert(offsetof(ArtifactCore::ParticleVertex, lifetime) == 64);
 static_assert(offsetof(ArtifactCore::ParticleVertex, spriteFrame) == 68);
 static_assert(offsetof(ArtifactCore::ParticleVertex, ppx) == 80);
+
+// Parse only at property/JSON boundaries. A failed edit leaves the old curve intact.
+std::optional<ParticleLifeKeys> parseLifeKeys(QStringView text)
+{
+    ParticleLifeKeys keys;
+    if (text.size() > 1024) return std::nullopt;
+    text = text.trimmed();
+    if (text.isEmpty()) return keys;
+    while (true) {
+        const auto comma = text.indexOf(u',');
+        const auto pair = comma < 0 ? text : text.left(comma);
+        const auto colon = pair.indexOf(u':');
+        if (colon <= 0) return std::nullopt;
+        bool timeOk = false;
+        bool valueOk = false;
+        const float time = pair.left(colon).trimmed().toFloat(&timeOk);
+        const float value = pair.mid(colon + 1).trimmed().toFloat(&valueOk);
+        if (!timeOk || !valueOk || !keys.append(time, value)) return std::nullopt;
+        if (comma < 0) return keys;
+        text = text.mid(comma + 1);
+    }
+}
+
+QString formatLifeKeys(const ParticleLifeKeys& keys)
+{
+    // Keep common inputs such as 0.2 readable without losing binary32 precision.
+    const auto number = [](float value) {
+        const auto compact = QString::number(value, 'g', 6);
+        return compact.toFloat() == value ? compact : QString::number(value, 'g', 9);
+    };
+    QString text;
+    for (int index = 0; index < keys.count(); ++index) {
+        const auto key = keys.key(index);
+        if (index) text += QStringLiteral(", ");
+        text += number(key.time);
+        text += u':';
+        text += number(key.value);
+    }
+    return text;
+}
 
 ParticleEmitter* firstEmitterOrCreate(ParticleSystem* system)
 {
@@ -314,6 +357,8 @@ ArtifactCore::ParticleRenderData toCoreParticleRenderData(
         vertex.pz = finiteClamped(particle.pz, 0.0f, -10000000.0f, 10000000.0f);
         vertex.ppx = finiteClamped(particle.ppx, 0.0f, -10000000.0f, 10000000.0f);
         vertex.ppy = finiteClamped(particle.ppy, 0.0f, -10000000.0f, 10000000.0f);
+        // Shader ignores prevPosition.w. Preserve history identity through LOD and sorting.
+        vertex.pad2 = static_cast<float>(particle.trailHandle);
         vertex.ppz = finiteClamped(particle.ppz, 0.0f, -10000000.0f, 10000000.0f);
         vertex.vx = finiteClamped(particle.vx, 0.0f, -1000000.0f, 1000000.0f);
         vertex.vy = finiteClamped(particle.vy, 0.0f, -1000000.0f, 1000000.0f);
@@ -479,17 +524,15 @@ void sortCoreParticleRenderData(
     }
 }
 
-// Emits trail segments for the GPU path through line packets (batched and
-// rasterized downstream). Without this the GPU path silently drops
-// ParticleRenderSettings::trailEnabled, which the software path honors.
-// Lines batch separately from the particle indirect draw, so in the GPU path
-// trails composite on top; with additive blending (the common trail setup)
-// the result matches the software order exactly.
+// Trails are submitted after the accepted particle draw. Read the emitter's
+// history synchronously here, never through a queued pointer. Software keeps
+// its legacy single segment, as do particles outside the history budget.
 void emitParticleTrails(ArtifactIRenderer* renderer,
                         const ArtifactCore::ParticleRenderData& data,
-                        const ParticleRenderSettings& settings,
-                        float widthScale)
+                        const ParticleSystem& system,
+                        const QTransform& transform, float widthScale)
 {
+    const auto& settings = system.renderSettings();
     if (!renderer || !settings.trailEnabled || data.particles.empty()) {
         return;
     }
@@ -509,6 +552,38 @@ void emitParticleTrails(ArtifactIRenderer* renderer,
         return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
     };
     for (const auto& particle : data.particles) {
+        if (settings.trailLength > 1 && particle.pad2 >= 1.0f && particle.pad2 <= 10240000.0f) {
+            const int handle = static_cast<int>(particle.pad2) - 1;
+            const int index = handle / 10000;
+            const int slot = handle % 10000;
+            const auto* emitter = index < system.emitterCount()
+                ? system.emitters()[index].get() : nullptr;
+            const int length = std::min(settings.trailLength, 64);
+            float x = particle.px;
+            float y = particle.py;
+            const float opacity = finiteColor(particle.a) * trailFade;
+            if (opacity <= 0.0f) continue;
+            for (int age = 0; age < length; ++age) {
+                QVector3D sample;
+                if (!emitter || !emitter->trailPoint(slot, age, sample)) break;
+                const QPointF mapped = transform.map(QPointF(sample.x(), sample.y()));
+                const float sx = static_cast<float>(mapped.x());
+                const float sy = static_cast<float>(mapped.y());
+                if (!std::isfinite(sx) || !std::isfinite(sy)) break;
+                const float dx = x - sx;
+                const float dy = y - sy;
+                if (dx * dx + dy * dy >= 1e-10f) {
+                    const float weight = 1.0f - static_cast<float>(age) / length;
+                    renderer->drawSolidLine(Detail::float2{sx, sy}, Detail::float2{x, y},
+                        FloatColor(finiteColor(particle.r), finiteColor(particle.g),
+                                   finiteColor(particle.b), opacity * weight),
+                        scaledWidth * weight);
+                }
+                x = sx;
+                y = sy;
+            }
+            continue;
+        }
         const float dx = particle.px - particle.ppx;
         const float dy = particle.py - particle.ppy;
         if (!std::isfinite(dx) || !std::isfinite(dy) ||
@@ -1254,8 +1329,7 @@ void ArtifactParticleLayer::draw(ArtifactIRenderer* renderer)
                 // later frame (the software fallback redraws trails itself).
                 if (renderer->particleDrawQueued()) {
                     emitParticleTrails(renderer, renderData,
-                                       impl_->particleSystem->renderSettings(),
-                                       screenScale);
+                                       *impl_->particleSystem, globalTransform, screenScale);
                 }
             }
             gpuParticleDrawAccepted =
@@ -1371,7 +1445,7 @@ bool ArtifactParticleLayer::drawSurfaceGPU(ArtifactIRenderer* renderer,
         return false;
     }
     emitParticleTrails(renderer, renderData,
-                       impl_->particleSystem->renderSettings(), surfaceScale);
+                       *impl_->particleSystem, surfaceMap, surfaceScale);
     return true;
 }
 
@@ -1458,6 +1532,7 @@ QJsonObject ArtifactParticleLayer::toJson() const
     renderJson["ringInnerRadiusEnd"] = safeRenderValue(rs.ringInnerRadiusEnd, 0.6, 0.0, 0.98);
     renderJson["colorIntensity"] = safeRenderValue(rs.colorIntensity, 1.0, 0.0, 16.0);
     renderJson["fullParticleDensity"] = rs.fullParticleDensity;
+    renderJson["trailLength"] = std::clamp(rs.trailLength, 1, 64);
     renderJson["trailEnabled"] = rs.trailEnabled;
     renderJson["trailWidth"] = safeRenderValue(rs.trailWidth, 1.0, 0.1, 1000000.0);
     renderJson["trailFade"] = safeRenderValue(rs.trailFade, 0.5, 0.0, 1.0);
@@ -1584,11 +1659,17 @@ QJsonObject ArtifactParticleLayer::toJson() const
             safeEmitterColor(params.colorEnd).name(QColor::HexArgb);
         emitterJson["colorMidPosition"] = safeEmitterValue(
             params.colorMidPosition, 0.5, 0.0, 1.0);
+        if (!is3D() && params.sizeKeys.count())
+            emitterJson["sizeKeys"] = formatLifeKeys(params.sizeKeys);
+        if (!is3D() && params.opacityKeys.count())
+            emitterJson["opacityKeys"] = formatLifeKeys(params.opacityKeys);
+        if (!is3D() && params.colorKeys.count())
+            emitterJson["colorKeys"] = formatLifeKeys(params.colorKeys);
         emitterJson["lifeCurve"] = std::clamp(
-            static_cast<int>(params.lifeCurve), 0, 4);
-        emitterJson["scaleLifeCurve"] = std::clamp(params.scaleLifeCurve, 0, 5);
-        emitterJson["colorLifeCurve"] = std::clamp(params.colorLifeCurve, 0, 5);
-        emitterJson["opacityLifeCurve"] = std::clamp(params.opacityLifeCurve, 0, 5);
+            static_cast<int>(params.lifeCurve), 0, 7);
+        emitterJson["scaleLifeCurve"] = std::clamp(params.scaleLifeCurve, 0, 8);
+        emitterJson["colorLifeCurve"] = std::clamp(params.colorLifeCurve, 0, 8);
+        emitterJson["opacityLifeCurve"] = std::clamp(params.opacityLifeCurve, 0, 8);
         emitterJson["colorVariation"] = safeEmitterValue(
             params.colorVariation, 0.0, 0.0, 1.0);
         
@@ -1618,6 +1699,9 @@ QJsonObject ArtifactParticleLayer::toJson() const
             params.windStrength, 0.0, 0.0, 1000000.0);
         emitterJson["turbulenceFrequency"] = safeEmitterValue(
             params.turbulenceFrequency, 0.0, 0.0, 1000000.0);
+        emitterJson["curlStrength"] = safeEmitterValue(params.curlStrength, 0.0, 0.0, 1000000.0);
+        emitterJson["curlScale"] = safeEmitterValue(params.curlScale, 128.0, 1.0, 1000000.0);
+        emitterJson["curlSpeed"] = safeEmitterValue(params.curlSpeed, 1.0, -100.0, 100.0);
         emitterJson["turbulenceAmplitude"] = safeEmitterValue(
             params.turbulenceAmplitude, 0.0, 0.0, 1000000.0);
         emitterJson["turbulenceEvolution"] = safeEmitterValue(
@@ -1845,6 +1929,7 @@ void ArtifactParticleLayer::applyPropertiesFromJson(const QJsonObject& obj)
         rs.colorIntensity = std::isfinite(intensity)
             ? static_cast<float>(std::clamp(intensity, 0.0, 16.0)) : 1.0f;
         rs.fullParticleDensity = renderJson["fullParticleDensity"].toBool(false);
+        rs.trailLength = is3D() ? 1 : std::clamp(renderJson["trailLength"].toInt(1), 1, 64);
         rs.trailEnabled = renderJson["trailEnabled"].toBool(false);
         const double trailWidth = renderJson["trailWidth"].toDouble(1.0);
         rs.trailWidth = std::isfinite(trailWidth)
@@ -2039,16 +2124,24 @@ void ArtifactParticleLayer::applyPropertiesFromJson(const QJsonObject& obj)
             if (emitterJson.contains("colorMidPosition")) {
                 params.colorMidPosition = emitterJson["colorMidPosition"].toDouble();
             }
+            if (!is3D()) {
+                params.sizeKeys = parseLifeKeys(emitterJson["sizeKeys"].toString())
+                    .value_or(ParticleLifeKeys{});
+                params.opacityKeys = parseLifeKeys(emitterJson["opacityKeys"].toString())
+                    .value_or(ParticleLifeKeys{});
+                params.colorKeys = parseLifeKeys(emitterJson["colorKeys"].toString())
+                    .value_or(ParticleLifeKeys{});
+            }
             if (emitterJson.contains("lifeCurve")) {
                 params.lifeCurve = static_cast<ParticleLifeCurve>(std::clamp(
-                    emitterJson["lifeCurve"].toInt(), 0, 4));
+                    emitterJson["lifeCurve"].toInt(), 0, 7));
             }
             params.scaleLifeCurve = std::clamp(
-                emitterJson["scaleLifeCurve"].toInt(0), 0, 5);
+                emitterJson["scaleLifeCurve"].toInt(0), 0, 8);
             params.colorLifeCurve = std::clamp(
-                emitterJson["colorLifeCurve"].toInt(0), 0, 5);
+                emitterJson["colorLifeCurve"].toInt(0), 0, 8);
             params.opacityLifeCurve = std::clamp(
-                emitterJson["opacityLifeCurve"].toInt(0), 0, 5);
+                emitterJson["opacityLifeCurve"].toInt(0), 0, 8);
             if (emitterJson.contains("colorVariation")) {
                 params.colorVariation = emitterJson["colorVariation"].toDouble();
             }
@@ -2102,6 +2195,9 @@ void ArtifactParticleLayer::applyPropertiesFromJson(const QJsonObject& obj)
             if (emitterJson.contains("turbulenceFrequency")) {
                 params.turbulenceFrequency = emitterJson["turbulenceFrequency"].toDouble();
             }
+            params.curlStrength = is3D() ? 0.0f : emitterJson["curlStrength"].toDouble(0.0);
+            params.curlScale = emitterJson["curlScale"].toDouble(128.0);
+            params.curlSpeed = emitterJson["curlSpeed"].toDouble(1.0);
             if (emitterJson.contains("turbulenceAmplitude")) {
                 params.turbulenceAmplitude = emitterJson["turbulenceAmplitude"].toDouble();
             }
@@ -3244,9 +3340,18 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactParticleLayer::getLayerProperty
                                      ArtifactCore::PropertyType::Boolean, rs.trailEnabled, -36);
     trailEnabledProp->setDisplayLabel(QStringLiteral("Particle Trail"));
     trailEnabledProp->setTooltip(QStringLiteral(
-        "2D particle trail: draw from the previous simulation position to the current position. "
-        "This is a single segment, not a multi-frame trail."));
+        "Draw a trail behind each particle. Longer trails require the 2D GPU path."));
     particleGroup.addProperty(trailEnabledProp);
+    if (!is3D()) {
+        auto length = makeProp(QStringLiteral("particle.render.trailLength"),
+                               ArtifactCore::PropertyType::Integer, rs.trailLength, -37);
+        length->setDisplayLabel(QStringLiteral("Trail Steps"));
+        length->setHardRange(1, 64);
+        length->setSoftRange(1, 64);
+        length->setTooltip(QStringLiteral(
+            "Simulation steps per trail. Software and overflow particles use one segment."));
+        particleGroup.addProperty(length);
+    }
     auto trailWidthProp = makeProp(QStringLiteral("particle.render.trailWidth"),
                                    ArtifactCore::PropertyType::Float, rs.trailWidth, -35);
     trailWidthProp->setDisplayLabel(QStringLiteral("Trail Width"));
@@ -3811,17 +3916,17 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactParticleLayer::getLayerProperty
                                   ArtifactCore::PropertyType::Integer,
                                   static_cast<int>(emitter.lifeCurve), -211);
     lifeCurveProp->setDisplayLabel(QStringLiteral("Life Curve"));
-    lifeCurveProp->setHardRange(0, 4);
+    lifeCurveProp->setHardRange(0, 7);
     lifeCurveProp->setTooltip(QStringLiteral(
-        "0=Linear, 1=Ease In, 2=Ease Out, 3=Smooth, 4=Pulse"));
+        "0=Linear, 1=Ease In, 2=Ease Out, 3=Smooth, 4=Pulse, 5=Smoother, 6=Early, 7=Late"));
     particleLookGroup.addProperty(lifeCurveProp);
     const auto addChannelLifeCurve = [&](const QString& path, const QString& label,
                                          int mode, int order) {
         auto property = makeProp(path, ArtifactCore::PropertyType::Integer, mode, order);
         property->setDisplayLabel(label);
-        property->setHardRange(0, 5);
+        property->setHardRange(0, 8);
         property->setTooltip(QStringLiteral(
-            "0=Use Life Curve, 1=Linear, 2=Ease In, 3=Ease Out, 4=Smooth, 5=Pulse"));
+            "0=Use Life Curve, 1=Linear, 2=Ease In, 3=Ease Out, 4=Smooth, 5=Pulse, 6=Smoother, 7=Early, 8=Late"));
         particleLookGroup.addProperty(property);
     };
     addChannelLifeCurve(QStringLiteral("particle.particle.scaleLifeCurve"),
@@ -3830,12 +3935,30 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactParticleLayer::getLayerProperty
                         QStringLiteral("Color Curve"), emitter.colorLifeCurve, -209);
     addChannelLifeCurve(QStringLiteral("particle.particle.opacityLifeCurve"),
                         QStringLiteral("Opacity Curve"), emitter.opacityLifeCurve, -208);
+    if (!is3D()) {
+        const auto addKeys = [&](const QString& path, const QString& label,
+                                 const ParticleLifeKeys& keys, const QString& meaning, int order) {
+            auto prop = makeProp(path, ArtifactCore::PropertyType::String,
+                                 formatLifeKeys(keys), order);
+            prop->setDisplayLabel(label);
+            prop->setTooltip(meaning + QStringLiteral(
+                " Up to 16 time:value pairs in [0,1], increasing times. Example: "
+                "0:0, 0.2:1, 0.8:0.5, 1:0. Clear to use the existing curve."));
+            particleLookGroup.addProperty(prop);
+        };
+        addKeys(QStringLiteral("particle.particle.sizeKeys"), QStringLiteral("Size Keys"),
+                emitter.sizeKeys, QStringLiteral("Multiplier of birth size."), -207);
+        addKeys(QStringLiteral("particle.particle.opacityKeys"), QStringLiteral("Opacity Keys"),
+                emitter.opacityKeys, QStringLiteral("Multiplier of birth opacity."), -206);
+        addKeys(QStringLiteral("particle.particle.colorKeys"), QStringLiteral("Color Keys"),
+                emitter.colorKeys, QStringLiteral("Position along the start, middle and end colors."), -205);
+    }
     auto resetLifeCurveProp = makeProp(
         QStringLiteral("particle.particle.resetLifeCurve"),
         ArtifactCore::PropertyType::Boolean, false, -210);
     resetLifeCurveProp->setDisplayLabel(QStringLiteral("Reset Life Curve"));
     resetLifeCurveProp->setTooltip(QStringLiteral(
-        "Reset Size, Opacity, Color life points, positions, and curve mode to defaults."));
+        "Clear custom keys and reset size, opacity, color and curve settings."));
     particleLookGroup.addProperty(resetLifeCurveProp);
 
     auto colorEndProp = makeProp(QStringLiteral("particle.particle.colorEnd"), ArtifactCore::PropertyType::Color, emitter.colorEnd, -211);
@@ -3908,6 +4031,32 @@ std::vector<ArtifactCore::PropertyGroup> ArtifactParticleLayer::getLayerProperty
     turbulenceFrequencyProp->setStep(0.001);
     physicsGroup.addProperty(turbulenceFrequencyProp);
 
+    if (!is3D()) {
+        auto curlStrength = makeProp(QStringLiteral("particle.physics.curlStrength"),
+            ArtifactCore::PropertyType::Float, emitter.curlStrength, -199);
+        curlStrength->setDisplayLabel(QStringLiteral("Curl Strength"));
+        curlStrength->setUnit(QStringLiteral("px/s2"));
+        curlStrength->setHardRange(0.0, 1000000.0);
+        curlStrength->setSoftRange(0.0, 500.0);
+        curlStrength->setStep(0.1);
+        physicsGroup.addProperty(curlStrength);
+        auto curlScale = makeProp(QStringLiteral("particle.physics.curlScale"),
+            ArtifactCore::PropertyType::Float, emitter.curlScale, -198);
+        curlScale->setDisplayLabel(QStringLiteral("Curl Scale"));
+        curlScale->setUnit(QStringLiteral("px"));
+        curlScale->setHardRange(1.0, 1000000.0);
+        curlScale->setSoftRange(1.0, 1000.0);
+        curlScale->setStep(0.1);
+        physicsGroup.addProperty(curlScale);
+        auto curlSpeed = makeProp(QStringLiteral("particle.physics.curlSpeed"),
+            ArtifactCore::PropertyType::Float, emitter.curlSpeed, -197);
+        curlSpeed->setDisplayLabel(QStringLiteral("Curl Speed"));
+        curlSpeed->setUnit(QStringLiteral("rad/s"));
+        curlSpeed->setHardRange(-100.0, 100.0);
+        curlSpeed->setSoftRange(-10.0, 10.0);
+        curlSpeed->setStep(0.1);
+        physicsGroup.addProperty(curlSpeed);
+    }
     auto turbulenceAmplitudeProp = makeProp(QStringLiteral("particle.physics.turbulenceAmplitude"), ArtifactCore::PropertyType::Float, emitter.turbulenceAmplitude, -203);
     turbulenceAmplitudeProp->setDisplayLabel(QStringLiteral("Turbulence Amp"));
     turbulenceAmplitudeProp->setUnit(QStringLiteral("px/s2"));
@@ -4125,6 +4274,20 @@ bool ArtifactParticleLayer::setLayerPropertyValue(const QString& propertyPath, c
         return true;
     }
 
+    if (!is3D() && (propertyPath == QStringLiteral("particle.particle.sizeKeys") ||
+                    propertyPath == QStringLiteral("particle.particle.opacityKeys") ||
+                    propertyPath == QStringLiteral("particle.particle.colorKeys"))) {
+        const auto keys = parseLifeKeys(value.toString());
+        if (!keys) return false;
+        return applyPrimaryEmitterValue([&](EmitterParams& params) {
+            if (propertyPath == QStringLiteral("particle.particle.sizeKeys"))
+                params.sizeKeys = *keys;
+            else if (propertyPath == QStringLiteral("particle.particle.opacityKeys"))
+                params.opacityKeys = *keys;
+            else
+                params.colorKeys = *keys;
+        });
+    }
     if (propertyPath == QStringLiteral("particle.particle.resetLifeCurve")) {
         if (!value.toBool()) return true;
         const EmitterParams defaults{};
@@ -4147,6 +4310,9 @@ bool ArtifactParticleLayer::setLayerPropertyValue(const QString& propertyPath, c
             params.colorMid = defaults.colorMid;
             params.colorMidPosition = defaults.colorMidPosition;
             params.colorEnd = defaults.colorEnd;
+            params.sizeKeys = {};
+            params.opacityKeys = {};
+            params.colorKeys = {};
             params.lifeCurve = defaults.lifeCurve;
             params.scaleLifeCurve = defaults.scaleLifeCurve;
             params.colorLifeCurve = defaults.colorLifeCurve;
@@ -4271,6 +4437,13 @@ bool ArtifactParticleLayer::setLayerPropertyValue(const QString& propertyPath, c
     if (propertyPath == QStringLiteral("particle.render.trailEnabled")) {
         auto rs = renderSettings();
         rs.trailEnabled = value.toBool();
+        setRenderSettings(rs);
+        Q_EMIT changed();
+        return true;
+    }
+    if (!is3D() && propertyPath == QStringLiteral("particle.render.trailLength")) {
+        auto rs = renderSettings();
+        rs.trailLength = std::clamp(value.toInt(), 1, 64);
         setRenderSettings(rs);
         Q_EMIT changed();
         return true;
@@ -4717,6 +4890,21 @@ bool ArtifactParticleLayer::setLayerPropertyValue(const QString& propertyPath, c
             params.turbulenceFrequency = safeParticleFloat(value, 0.0f, 0.0f, 1000.0f);
         });
     }
+    if (!is3D() && propertyPath == QStringLiteral("particle.physics.curlStrength")) {
+        return applyPrimaryEmitterValue([&](EmitterParams& params) {
+            params.curlStrength = safeParticleFloat(value, 0.0f, 0.0f, 1000000.0f);
+        });
+    }
+    if (!is3D() && propertyPath == QStringLiteral("particle.physics.curlScale")) {
+        return applyPrimaryEmitterValue([&](EmitterParams& params) {
+            params.curlScale = safeParticleFloat(value, 128.0f, 1.0f, 1000000.0f);
+        });
+    }
+    if (!is3D() && propertyPath == QStringLiteral("particle.physics.curlSpeed")) {
+        return applyPrimaryEmitterValue([&](EmitterParams& params) {
+            params.curlSpeed = safeParticleFloat(value, 1.0f, -100.0f, 100.0f);
+        });
+    }
     if (propertyPath == QStringLiteral("particle.physics.turbulenceAmplitude")) {
         return applyPrimaryEmitterValue([&](EmitterParams& params) {
             params.turbulenceAmplitude = safeParticleFloat(value, 0.0f, 0.0f, 1000000.0f);
@@ -4793,14 +4981,14 @@ bool ArtifactParticleLayer::setLayerPropertyValue(const QString& propertyPath, c
     if (propertyPath == QStringLiteral("particle.particle.lifeCurve")) {
         return applyPrimaryEmitterValue([&](EmitterParams& params) {
             params.lifeCurve = static_cast<ParticleLifeCurve>(
-                std::clamp(value.toInt(), 0, 4));
+                std::clamp(value.toInt(), 0, 7));
         });
     }
     if (propertyPath == QStringLiteral("particle.particle.scaleLifeCurve") ||
         propertyPath == QStringLiteral("particle.particle.colorLifeCurve") ||
         propertyPath == QStringLiteral("particle.particle.opacityLifeCurve")) {
         return applyPrimaryEmitterValue([&](EmitterParams& params) {
-            const int mode = std::clamp(value.toInt(), 0, 5);
+            const int mode = std::clamp(value.toInt(), 0, 8);
             if (propertyPath == QStringLiteral("particle.particle.scaleLifeCurve"))
                 params.scaleLifeCurve = mode;
             else if (propertyPath == QStringLiteral("particle.particle.colorLifeCurve"))
