@@ -863,8 +863,23 @@ std::vector<MaskPath> MaskPath::fromAlphaMask(
 
     std::vector<std::vector<cv::Point>> contours;
     std::vector<cv::Vec4i> hierarchy;
-    cv::findContours(binary, contours, hierarchy, cv::RETR_CCOMP,
+    // RETR_CCOMP only reports two hierarchy levels. With a foreground island
+    // inside a hole, that flattens the nesting and can misclassify the island
+    // as subtractive. Keep the full tree and classify contours by depth parity.
+    cv::findContours(binary, contours, hierarchy, cv::RETR_TREE,
                      cv::CHAIN_APPROX_NONE);
+    const auto contourDepth = [&hierarchy, &contours](std::size_t index) {
+        int depth = 0;
+        int parent = hierarchy[index][3];
+        for (std::size_t guard = 0;
+             parent >= 0 && parent < static_cast<int>(hierarchy.size()) &&
+                 guard <= contours.size();
+             ++guard) {
+            ++depth;
+            parent = hierarchy[static_cast<std::size_t>(parent)][3];
+        }
+        return depth;
+    };
     const double tolerance = std::isfinite(params.simplificationTolerance)
         ? std::max(0.0f, params.simplificationTolerance) : 0.0;
     const float cornerThreshold = std::isfinite(params.cornerThreshold)
@@ -879,8 +894,8 @@ std::vector<MaskPath> MaskPath::fromAlphaMask(
 
         MaskPath path;
         path.setClosed(params.closedPath);
-        path.setMode(hierarchy.empty() || hierarchy[index][3] < 0
-                         ? MaskMode::Add : MaskMode::Subtract);
+        path.setMode(contourDepth(index) % 2 == 0 ? MaskMode::Add
+                                                  : MaskMode::Subtract);
         const float scaleX = 1.0f / static_cast<float>(input.cols);
         const float scaleY = 1.0f / static_cast<float>(input.rows);
         for (std::size_t vertex = 0; vertex < simplified.size(); ++vertex) {
